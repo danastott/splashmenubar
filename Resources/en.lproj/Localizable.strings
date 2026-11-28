@@ -453,3 +453,4 @@
 "auto" = "auto";
 "--weights: how the model's weights load. original (default) loads them as published; auto reduces memory use for supported weights. Changing it on splash 1.7.4+ starts the persistent SSD cache cold once." = "--weights: how the model's weights load. original (default) loads them as published; auto reduces memory use for supported weights. Changing it on splash 1.7.4+ starts the persistent SSD cache cold once.";
 "Model's default (auto)" = "Model's default (auto)";
+"In-flight requests finish within the stop grace (Settings), then the model is unloaded." = "In-flight requests finish within the stop grace (Settings), then the model is unloaded.";

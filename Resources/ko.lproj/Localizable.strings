@@ -411,7 +411,6 @@
 "--sampling-default: the value of a sampling parameter for requests that set none — NAME=VALUE pairs, space separated, one of: temperature, top_p, top_k, min_p, presence_penalty, frequency_penalty, repetition_penalty. Blank = the served model's published sampling." = "--sampling-default: 요청이 값을 설정하지 않은 경우 사용할 샘플링 매개변수의 값 — 공백으로 구분한 NAME=VALUE 쌍, 다음 중 하나: temperature, top_p, top_k, min_p, presence_penalty, frequency_penalty, repetition_penalty. 비어 있음 = 서빙된 모델의 공개 샘플링.";
 "Activations" = "액티베이션";
 "auto (default)" = "자동(기본)";
-"--activations: auto (default) rounds activations to 8 bits where the GPU multiplies them twice as fast (M5 and later) — faster, but outputs can differ at near ties; bf16 keeps every activation exact, for evaluations and parity." = "--activations: 자동(기본)은 GPU가 2배 빠르게 곱할 수 있는 곳(M5 이후)에서 액티베이션을 8비트로 반올림합니다 — 빠지지만, 팽팽한 경합에서는 출력이 달라질 수 있습니다; bf16은 모든 액티베이션을 정확히 유지하여 평가와 일치성에 사용합니다.";
 "Verify rows" = "검증 행";
 "all" = "전체";
 "--verify-rows: auto (default) picks each decode cycle's verified rows by the costs the start measured — faster, but greedy and seeded outputs can differ from run to run; all verifies every row, so those outputs repeat." = "--verify-rows: 자동(기본)은 시작 시 측정한 비용으로 각 디코드 사이클의 검증 행을 고릅니다 — 빠지지만, greedy 및 시드 출력이 실행마다 달라질 수 있습니다; 전체는 모든 행을 검증하므로 그 출력들이 반복됩니다.";
@@ -442,3 +441,15 @@
 "Post a notification when, after idleness, splash frees the model weights from memory to give the RAM back; the next request restores them and is slower. Changing it does not restart the server." = "유휴 후 splash가 RAM을 반환하기 위해 메모리에서 모델 가중치를 해제하면 알림을 게시합니다. 다음 요청은 이를 복원하므로 더 느립니다. 이 항목만 변경해도 서버는 다시 시작되지 않습니다.";
 "Post a notification with a Start splash action when splash exits on its own. A crash that is being auto-restarted stays silent either way. Changing it does not restart the server." = "splash가 스스로 종료되면 splash 시작 작업이 포함된 알림을 게시합니다. 자동 재시작 중인 충돌은 항상 조용한 채로 남습니다. 이 항목만 변경해도 서버는 다시 시작되지 않습니다.";
 "Post a notification when a request that ran at least %lld seconds finishes, with its output tokens and speed. Shorter requests stay silent. App-launched servers only — a server started outside the app has no log for the app to read. Changing it does not restart the server." = "최소 %lld초 이상 걸린 요청이 끝나면 출력 토큰 수와 속도와 함께 알림을 표시합니다. 더 짧은 요청은 알림을 보내지 않습니다. 앱이 시작한 서버만 대상입니다 — 앱 밖에서 시작한 서버는 앱이 읽을 로그가 없습니다. 변경해도 서버는 다시 시작되지 않습니다.";
+"Stop grace" = "중지 유예";
+"Stop at once (0)" = "즉시 중지 (0)";
+"5 s (default)" = "5초(기본)";
+"10 s" = "10초";
+"15 s" = "15초";
+"--shutdown-timeout: seconds splash gives in-flight requests to finish after a stop (splash 1.7.4+; 5 s by default, at most 15; 0 stops at once, as before). Longer lets a running reply finish when you press Stop, at the cost of a slower stop." = "--shutdown-timeout: 중지 후 splash가 처리 중인 요청에 완료까지 주는 시간(초)입니다(splash 1.7.4+; 기본 5초, 최대 15; 0은 이전처럼 즉시 중지). 길게 하면 중지를 눌렀을 때 진행 중인 응답을 끝낼 수 있지만 중지가 느려집니다.";
+"original (default)" = "original (기본)";
+"auto" = "auto";
+"--weights: how the model's weights load. original (default) loads them as published; auto reduces memory use for supported weights. Changing it on splash 1.7.4+ starts the persistent SSD cache cold once." = "--weights: 모델 가중치를 로드하는 방식입니다. original (기본)은 게시된 그대로 로드하고, auto는 지원되는 가중치의 메모리 사용량을 줄입니다. splash 1.7.4+에서 변경하면 영속 SSD 캐시가 한 번 콜드 상태로 시작됩니다.";
+"Model's default (auto)" = "모델 기본값 (auto)";
+"--activations: the model's own default (auto) — Inkling-2 models run bf16 on splash 1.7.4+; other models round activations to 8 bits where the GPU multiplies them twice as fast (M5 and later) — faster, but outputs can differ at near ties. bf16 keeps every activation exact, for evaluations and parity." = "--activations: 모델 자체의 기본값(auto) — Inkling-2 모델은 splash 1.7.4+에서 bf16으로 실행됩니다. 다른 모델은 GPU가 2배 빠르게 곱할 수 있는 곳(M5 이후)에서 액티베이션을 8비트로 반올림합니다 — 빠르지만 팽팽한 경합에서는 출력이 달라질 수 있습니다. bf16은 모든 액티베이션을 정확히 유지하여 평가와 일치성에 사용합니다.";
+"In-flight requests finish within the stop grace (Settings), then the model is unloaded." = "진행 중인 요청은 중지 유예(설정) 내에 완료된 후 모델이 언로드됩니다.";
