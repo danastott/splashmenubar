@@ -8,6 +8,10 @@ final class SplashProcessTests: XCTestCase {
     private var prefix: String!
     private var serverExecutable: String!
     private var serverProc: Process?
+    /// A long-running process whose command line matches splash's server
+    /// (…/engine/splash with a --port), for the serve-record tests.
+    private var engineSplashProc: Process?
+    private var engineExecutable: String!
 
     override func setUpWithError() throws {
         prefix = NSTemporaryDirectory()
@@ -31,6 +35,28 @@ final class SplashProcessTests: XCTestCase {
             .appendingPathComponent("libexec/python/bin/python3")
         try FileManager.default.copyItem(
             atPath: "/bin/sleep", toPath: serverExecutable)
+        // The copy still carries /bin/sleep's signature (whose launch
+        // constraint makes AMFI SIGKILL it, sometimes after launch already
+        // succeeded) and its com.apple.provenance xattr, which — combined
+        // with a foreign signature — makes syspolicyd Gatekeeper-scan the
+        // modified "system-derived" binary asynchronously and kill it when
+        // the scan fails (e.g. the file is unlinked mid-scan). An ad-hoc
+        // re-sign plus a clean xattr set turns it into plain local code.
+        let sign = Process()
+        sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        sign.arguments = ["--force", "--sign", "-", serverExecutable]
+        sign.standardOutput = FileHandle.nullDevice
+        sign.standardError = FileHandle.nullDevice
+        try? sign.run()
+        sign.waitUntilExit()
+        // Strip the xattrs copied from /bin/sleep (com.apple.provenance).
+        let clean = Process()
+        clean.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+        clean.arguments = ["-c", serverExecutable]
+        clean.standardOutput = FileHandle.nullDevice
+        clean.standardError = FileHandle.nullDevice
+        try? clean.run()
+        clean.waitUntilExit()
 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: serverExecutable)
@@ -39,11 +65,43 @@ final class SplashProcessTests: XCTestCase {
         p.standardError = FileHandle.nullDevice
         try p.run()
         serverProc = p
+        try FileManager.default.createDirectory(
+            atPath: (prefix as NSString).appendingPathComponent("libexec/engine"),
+            withIntermediateDirectories: true)
+        // A script, not a copied binary: renamed copies of Apple's signed
+        // /bin/sleep are SIGKILL'd (AMFI launch constraint), sometimes
+        // after the launch already succeeded. ps shows the script's path
+        // as a token ending in /splash, like the real engine binary; the
+        // --port argument stands in for the real server's.
+        engineExecutable = (prefix as NSString)
+            .appendingPathComponent("libexec/engine/splash")
+        try "#!/bin/sh\nsleep 300\n".write(
+            toFile: engineExecutable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755], ofItemAtPath: engineExecutable)
+        let e = Process()
+        e.executableURL = URL(fileURLWithPath: engineExecutable)
+        e.arguments = ["--port", "8123", "300"]
+        e.standardOutput = FileHandle.nullDevice
+        e.standardError = FileHandle.nullDevice
+        try e.run()
+        engineSplashProc = e
     }
 
     override func tearDownWithError() throws {
         serverProc?.terminate()
         serverProc = nil
+        if let e = engineSplashProc {
+            // The script's sleep child: sh doesn't forward the terminate.
+            if let kids = SplashProcess.runCapture(
+                "/usr/bin/pgrep", ["-P", "\(e.processIdentifier)"]) {
+                for kid in kids.split(separator: "\n") {
+                    if let k = Int(kid) { kill(pid_t(k), SIGTERM) }
+                }
+            }
+            e.terminate()
+        }
+        engineSplashProc = nil
         try? FileManager.default.removeItem(atPath: prefix)
     }
 
@@ -58,6 +116,11 @@ final class SplashProcessTests: XCTestCase {
     func testServerVersionAfterBinaryRemoved() throws {
         // A brew upgrade removes the old install's files; the process keeps
         // running and ps still knows its launch command.
+        // Give any in-flight security-policy scan of the freshly launched
+        // binary time to finish before the unlink, else the scan fails on
+        // the missing file and syspolicyd kills the (already running)
+        // process mid-test.
+        Thread.sleep(forTimeInterval: 1)
         try? FileManager.default.removeItem(atPath: serverExecutable)
         // Some test hosts (sandboxed runners) can't read the launch command
         // of a process whose binary is unlinked; the production app context
@@ -88,6 +151,62 @@ final class SplashProcessTests: XCTestCase {
         }
         let canonical = recorded.replacingOccurrences(of: "/private/var/", with: "/var/")
         XCTAssertEqual(canonical, serverExecutable)
+    }
+
+    /// The serve record (splash 1.7.4+) is how the app knows a splash owns
+    /// a port while it's still starting, before the port listens: the
+    /// recorded pid must be alive and a splash process.
+    func testServeRecordPID() throws {
+        let base = URL(fileURLWithPath: (prefix as NSString)
+            .appendingPathComponent("runtime"))
+        try FileManager.default.createDirectory(
+            at: base, withIntermediateDirectories: true)
+        let record = base.appendingPathComponent("serve-8123.json")
+        // No record: nothing.
+        XCTAssertNil(SplashProcess.serveRecordPID(port: 8123, base: base))
+        // Malformed record: nothing.
+        try "not json".write(to: record, atomically: true, encoding: .utf8)
+        XCTAssertNil(SplashProcess.serveRecordPID(port: 8123, base: base))
+        // A record whose pid is gone is stale: nothing.
+        let dead = Process()
+        dead.executableURL = URL(fileURLWithPath: "/bin/echo")
+        dead.standardOutput = FileHandle.nullDevice
+        dead.standardError = FileHandle.nullDevice
+        try dead.run()
+        dead.waitUntilExit()
+        let deadPID = pid_t(dead.processIdentifier)
+        try #"{"pid":\#(deadPID),"phase":"ready"}"#.write(
+            to: record, atomically: true, encoding: .utf8)
+        XCTAssertNil(SplashProcess.serveRecordPID(port: 8123, base: base))
+        // A live pid with a splash command line for this port is honored.
+        let live = pid_t(engineSplashProc!.processIdentifier)
+        try #"{"pid":\#(live),"phase":"loading"}"#.write(
+            to: record, atomically: true, encoding: .utf8)
+        XCTAssertEqual(SplashProcess.serveRecordPID(port: 8123, base: base), live)
+        // A live splash for another port does not own this port.
+        let other = Process()
+        other.executableURL = URL(fileURLWithPath: engineExecutable)
+        other.arguments = ["--port", "9999", "300"]
+        other.standardOutput = FileHandle.nullDevice
+        other.standardError = FileHandle.nullDevice
+        try other.run()
+        defer {
+            if let kids = SplashProcess.runCapture(
+                "/usr/bin/pgrep", ["-P", "\(other.processIdentifier)"]) {
+                for kid in kids.split(separator: "\n") {
+                    if let k = Int(kid) { kill(pid_t(k), SIGTERM) }
+                }
+            }
+            other.terminate()
+        }
+        let otherPID = pid_t(other.processIdentifier)
+        try #"{"pid":\#(otherPID),"phase":"loading"}"#.write(
+            to: record, atomically: true, encoding: .utf8)
+        XCTAssertNil(SplashProcess.serveRecordPID(port: 8123, base: base))
+        // An out-of-range pid is malformed, not a crash.
+        try #"{"pid":2147483648,"phase":"ready"}"#.write(
+            to: record, atomically: true, encoding: .utf8)
+        XCTAssertNil(SplashProcess.serveRecordPID(port: 8123, base: base))
     }
 
     func testCellarVersion() {

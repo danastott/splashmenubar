@@ -287,6 +287,7 @@ edits the full `splash serve` command line, persisted to
 | Port | `--port` | e.g. `8000` |
 | Max memory | `--max-memory` | e.g. `28G` (blank = auto) |
 | Idle release | `--idle-release` | e.g. `off` (blank = default 10m) |
+| Stop grace | `--shutdown-timeout` | seconds in-flight requests get to finish after a stop (splash 1.7.4+); `0` (stop at once) to `15`, `5` (default) omits the flag |
 | Max context | `--max-context` | e.g. `100K` (blank = auto) |
 | KV format | `--kv-format` | `int8` (default) or `bf16` |
 | State format | `--state-format` | `fp32` (default) or `bf16` |
@@ -296,9 +297,10 @@ edits the full `splash serve` command line, persisted to
 | Persistent cache | `--persistent-cache` | keep the SSD cache across restarts |
 | Concurrency limit | `--max-concurrent-requests` | `1`–`8` (`4` (default) omits the flag) |
 | Sampling defaults | `--sampling-default` | `NAME=VALUE` pairs for requests that set none, e.g. `temperature=0.7 top_p=0.9` (blank = the model's published sampling) |
-| Activations | `--activations` | `auto` (default, omits the flag) or `bf16`; on M5 and later, splash 1.7.2+ runs GGUF Q8_0 projections' prefill on int8 by default, and `bf16` keeps the old behavior |
+| Activations | `--activations` | the model's own default (`auto`, omits the flag) or `bf16`; on splash 1.7.4+ Inkling-2 models default to `bf16`, and other models round activations to 8 bits where the GPU multiplies them twice as fast (M5 and later) |
 | Verify rows | `--verify-rows` | `auto` (default, omits the flag) or `all` |
 | Cached states | `--cached-states` | `int8` (default, omits the flag) or `exact` |
+| Weights | `--weights` | `original` (default, omits the flag) or `auto` (reduces memory use for supported weights; splash 1.7.4+, and changing it starts the persistent SSD cache cold once) |
 | Recalibrate Neural Engine | `--recalibrate-ane` | off by default (which omits the flag); recalibrates the Neural Engine's share of long prompts at every start; unavailable while the Neural Engine is disabled |
 | Pin model version | `--revision` | off by default, when splash follows the repository's default branch; on, splash starts with `--revision` set to the commit of the model's newest complete snapshot in the Hugging Face cache, so a new commit upstream is not re-downloaded over the copy on disk. With no complete copy cached there is no version to pin, so the first start downloads as usual. With splash 1.7.3, a text-only Inkling-2-Mini install takes its vision tower in at the next online start; a `--revision`-pinned start asks the Hub for the commit's listing until it has it |
 

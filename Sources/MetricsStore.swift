@@ -133,6 +133,8 @@ final class MetricsStore: ObservableObject {
     @Published var prefillTokensPerSecond: Double?
     /// Speed of the prefill batch running now (nil when nothing prefills).
     @Published var livePrefillTokensPerSecond: Double?
+    /// The server's KV hit rate since startup (splash 1.7.4+ in tokens,
+    /// older builds per request); the CACHED ring's only source.
     @Published var cacheHitRate: Double?
     @Published var ttftP50: Double?
     @Published var ttftP95: Double?
@@ -488,7 +490,9 @@ final class MetricsStore: ObservableObject {
         }
 
         if let cache = doc.cache {
-            if let h = cache.hit_rate { cacheHitRate = h }
+            // splash 1.7.4+ reports the rate in tokens; prefer it, and fall
+            // back to the per-request rate on older servers.
+            cacheHitRate = cache.token_hit_rate ?? cache.hit_rate
             kvHitTokens = cache.kv_hit_tokens
         }
         if let r = doc.requests {

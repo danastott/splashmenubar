@@ -34,6 +34,8 @@ final class SettingsModel: ObservableObject {
     @Published var verifyRows: String
     @Published var cachedStates: String
     @Published var recalibrateANE: Bool
+    @Published var weights: String
+    @Published var shutdownTimeout: Int?
     @Published var pinModelVersion: Bool
     @Published var refreshInterval: Double
     @Published var graphMinutes: Int
@@ -155,6 +157,16 @@ final class SettingsModel: ObservableObject {
         verifyRows = config.verifyRows ?? "auto"
         cachedStates = config.cachedStates ?? "int8"
         recalibrateANE = config.recalibrateANE
+        // A hand-edited file can carry a value the pickers don't offer
+        // (any weights string, any 0–15 grace); snap to the nearest offered
+        // one, else the Picker has no matching tag.
+        weights = config.weights == "auto" ? "auto" : "original"
+        if let n = config.shutdownTimeout {
+            let nearest = [0, 5, 10, 15].min { abs($0 - n) < abs($1 - n) }
+            shutdownTimeout = nearest == 5 ? nil : nearest
+        } else {
+            shutdownTimeout = nil
+        }
         pinModelVersion = config.pinModelVersion
         refreshInterval = config.refreshInterval
         graphMinutes = config.graphMinutes
@@ -211,6 +223,8 @@ final class SettingsModel: ObservableObject {
         c.verifyRows = verifyRows == "auto" ? nil : verifyRows
         c.cachedStates = cachedStates == "int8" ? nil : cachedStates
         c.recalibrateANE = recalibrateANE
+        c.weights = weights == "original" ? nil : weights
+        c.shutdownTimeout = shutdownTimeout
         c.pinModelVersion = pinModelVersion
         c.refreshInterval = refreshInterval
         c.graphMinutes = graphMinutes
@@ -294,6 +308,8 @@ final class SettingsModel: ObservableObject {
         verifyRows = d.verifyRows ?? "auto"
         cachedStates = d.cachedStates ?? "int8"
         recalibrateANE = d.recalibrateANE
+        weights = d.weights ?? "original"
+        shutdownTimeout = d.shutdownTimeout
         pinModelVersion = d.pinModelVersion
         refreshInterval = d.refreshInterval
         graphMinutes = d.graphMinutes
@@ -499,6 +515,13 @@ struct SettingsView: View {
                     .help("--max-memory: Metal memory budget, e.g. 28G. It can only lower the automatic budget. Blank = auto.")
                 TextField("Idle release", text: $settings.idleRelease, prompt: Text("10m default (e.g. off)"))
                     .help("--idle-release: time without a request before splash frees the model weights and memory, e.g. 30m, 1h; off keeps them loaded. Blank = 10m.")
+                Picker("Stop grace", selection: $settings.shutdownTimeout) {
+                    Text("Stop at once (0)").tag(Int?.some(0))
+                    Text("5 s (default)").tag(Int?.none)
+                    Text("10 s").tag(Int?.some(10))
+                    Text("15 s").tag(Int?.some(15))
+                }
+                .help("--shutdown-timeout: seconds splash gives in-flight requests to finish after a stop (splash 1.7.4+; 5 s by default, at most 15; 0 stops at once, as before). Longer lets a running reply finish when you press Stop, at the cost of a slower stop.")
                 TextField("Max context", text: $settings.maxContext, prompt: Text("auto (e.g. 100K)"))
                     .help("--max-context: context token limit, e.g. 100K or 1M. Past the model's native window (256K) it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto.")
                 Picker("KV format", selection: $settings.kvFormat) {
@@ -511,6 +534,11 @@ struct SettingsView: View {
                     Text("bf16").tag("bf16")
                 }
                 .help("--state-format: storage for recurrent state. fp32 (default); bf16 halves each state, so memory and the SSD cache hold about twice as many.")
+                Picker("Weights", selection: $settings.weights) {
+                    Text("original (default)").tag("original")
+                    Text("auto").tag("auto")
+                }
+                .help("--weights: how the model's weights load. original (default) loads them as published; auto reduces memory use for supported weights. Changing it on splash 1.7.4+ starts the persistent SSD cache cold once.")
                 TextField("Max cache disk", text: $settings.maxCacheDisk, prompt: Text("auto (e.g. 16G; 0 = off)"))
                     .help("--max-cache-disk: SSD quota for cached KV pages and states, e.g. 16G; 0 disables the SSD cache. Blank = auto (a quarter of free space, at most 32G).")
                 Toggle("Language only", isOn: $settings.languageOnly)
@@ -544,10 +572,10 @@ struct SettingsView: View {
                         .foregroundColor(.orange)
                 }
                 Picker("Activations", selection: $settings.activations) {
-                    Text("auto (default)").tag("auto")
+                    Text("Model's default (auto)").tag("auto")
                     Text("bf16").tag("bf16")
                 }
-                .help("--activations: auto (default) rounds activations to 8 bits where the GPU multiplies them twice as fast (M5 and later) — faster, but outputs can differ at near ties; bf16 keeps every activation exact, for evaluations and parity.")
+                .help("--activations: the model's own default (auto) — Inkling-2 models run bf16 on splash 1.7.4+; other models round activations to 8 bits where the GPU multiplies them twice as fast (M5 and later) — faster, but outputs can differ at near ties. bf16 keeps every activation exact, for evaluations and parity.")
                 Picker("Verify rows", selection: $settings.verifyRows) {
                     Text("auto (default)").tag("auto")
                     Text("all").tag("all")

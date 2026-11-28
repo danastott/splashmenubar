@@ -411,7 +411,6 @@
 "--sampling-default: the value of a sampling parameter for requests that set none — NAME=VALUE pairs, space separated, one of: temperature, top_p, top_k, min_p, presence_penalty, frequency_penalty, repetition_penalty. Blank = the served model's published sampling." = "--sampling-default:请求未设置某个采样参数时使用的值——空格分隔的 NAME=VALUE 对,取以下之一:temperature、top_p、top_k、min_p、presence_penalty、frequency_penalty、repetition_penalty。留空 = 所服务模型发布的采样参数。";
 "Activations" = "激活值";
 "auto (default)" = "自动(默认)";
-"--activations: auto (default) rounds activations to 8 bits where the GPU multiplies them twice as fast (M5 and later) — faster, but outputs can differ at near ties; bf16 keeps every activation exact, for evaluations and parity." = "--activations:auto(默认)在 GPU 能以两倍速度做乘法的场合(M5 及更新机型)将激活值舍入为 8 位——更快,但输出在接近平局时可能有差异;bf16 保持每个激活值精确,用于评测和一致性。";
 "Verify rows" = "校验行数";
 "all" = "全部";
 "--verify-rows: auto (default) picks each decode cycle's verified rows by the costs the start measured — faster, but greedy and seeded outputs can differ from run to run; all verifies every row, so those outputs repeat." = "--verify-rows:auto(默认)按启动时测得的成本选择每个解码周期校验的行数——更快,但贪心和带种子的输出每次运行可能有差异;all 校验每一行,因此这些输出可重复。";
@@ -442,3 +441,15 @@
 "Post a notification when, after idleness, splash frees the model weights from memory to give the RAM back; the next request restores them and is slower. Changing it does not restart the server." = "空闲之后 splash 从内存中释放模型权重以归还 RAM 时发布通知;下一个请求会重新加载它们,速度会变慢。只更改此项不会重启服务器。";
 "Post a notification with a Start splash action when splash exits on its own. A crash that is being auto-restarted stays silent either way. Changing it does not restart the server." = "splash 自行退出时发布通知,其中带有启动 splash 的操作。正在自动重启的崩溃无论设置如何都保持安静。只更改此项不会重启服务器。";
 "Post a notification when a request that ran at least %lld seconds finishes, with its output tokens and speed. Shorter requests stay silent. App-launched servers only — a server started outside the app has no log for the app to read. Changing it does not restart the server." = "请求运行至少 %lld 秒后完成时，发一条通知，附上输出 token 数和速度。更短的请求不通知。仅适用于应用启动的服务器——在应用外启动的服务器没有可供应用读取的日志。更改此选项不会重启服务器。";
+"Stop grace" = "停止宽限";
+"Stop at once (0)" = "立即停止 (0)";
+"5 s (default)" = "5 s(默认)";
+"10 s" = "10 s";
+"15 s" = "15 s";
+"--shutdown-timeout: seconds splash gives in-flight requests to finish after a stop (splash 1.7.4+; 5 s by default, at most 15; 0 stops at once, as before). Longer lets a running reply finish when you press Stop, at the cost of a slower stop." = "--shutdown-timeout:停止后 splash 给进行中请求完成的时间(秒)(splash 1.7.4+;默认 5 s,最多 15;0 立即停止,与之前一样)。更长的时间让你按下停止时正在进行的回复能够完成,代价是停止更慢。";
+"original (default)" = "original(默认)";
+"auto" = "auto";
+"--weights: how the model's weights load. original (default) loads them as published; auto reduces memory use for supported weights. Changing it on splash 1.7.4+ starts the persistent SSD cache cold once." = "--weights:模型权重的加载方式。original(默认)按发布原样加载;auto 会减少受支持权重的内存占用。在 splash 1.7.4+ 上更改会让持久 SSD 缓存冷启动一次。";
+"Model's default (auto)" = "模型默认值(auto)";
+"--activations: the model's own default (auto) — Inkling-2 models run bf16 on splash 1.7.4+; other models round activations to 8 bits where the GPU multiplies them twice as fast (M5 and later) — faster, but outputs can differ at near ties. bf16 keeps every activation exact, for evaluations and parity." = "--activations:模型自身的默认值(auto)——Inkling-2 模型在 splash 1.7.4+ 上以 bf16 运行;其他模型在 GPU 能以两倍速度做乘法的场合(M5 及更新机型)将激活值舍入为 8 位——更快,但输出在接近平局时可能有差异。bf16 保持每个激活值精确,用于评测和一致性。";
+"In-flight requests finish within the stop grace (Settings), then the model is unloaded." = "进行中的请求会在停止宽限（设置）内完成，然后卸载模型。";
