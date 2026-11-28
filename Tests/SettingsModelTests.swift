@@ -64,6 +64,8 @@ final class SettingsModelTests: XCTestCase {
         c.verifyRows = "all"
         c.cachedStates = "exact"
         c.recalibrateANE = true
+        c.weights = "auto"
+        c.shutdownTimeout = 10
         let m = SettingsModel(config: c)
         XCTAssertEqual(m.maxConcurrentRequests, 6)
         XCTAssertEqual(m.samplingDefaults, "top_k=4096")
@@ -71,6 +73,8 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(m.verifyRows, "all")
         XCTAssertEqual(m.cachedStates, "exact")
         XCTAssertTrue(m.recalibrateANE)
+        XCTAssertEqual(m.weights, "auto")
+        XCTAssertEqual(m.shutdownTimeout, 10)
         let out = m.asConfig
         XCTAssertEqual(out.maxConcurrentRequests, 6)
         XCTAssertEqual(out.samplingDefaults, "top_k=4096")
@@ -78,6 +82,8 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(out.verifyRows, "all")
         XCTAssertEqual(out.cachedStates, "exact")
         XCTAssertTrue(out.recalibrateANE)
+        XCTAssertEqual(out.weights, "auto")
+        XCTAssertEqual(out.shutdownTimeout, 10)
     }
 
     func testNewFlagFieldsDefaultsNormalizeToNil() {
@@ -87,6 +93,8 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(m.verifyRows, "auto")
         XCTAssertEqual(m.cachedStates, "int8")
         XCTAssertFalse(m.recalibrateANE)
+        XCTAssertEqual(m.weights, "original")
+        XCTAssertNil(m.shutdownTimeout)
         let out = m.asConfig
         XCTAssertNil(out.maxConcurrentRequests)
         XCTAssertNil(out.samplingDefaults)
@@ -94,6 +102,8 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertNil(out.verifyRows)
         XCTAssertNil(out.cachedStates)
         XCTAssertFalse(out.recalibrateANE)
+        XCTAssertNil(out.weights)
+        XCTAssertNil(out.shutdownTimeout)
         // Reset lands on the same defaults.
         m.maxConcurrentRequests = 2
         m.samplingDefaults = "temperature=1"
@@ -101,6 +111,8 @@ final class SettingsModelTests: XCTestCase {
         m.verifyRows = "all"
         m.cachedStates = "exact"
         m.recalibrateANE = true
+        m.weights = "auto"
+        m.shutdownTimeout = 10
         m.resetToDefaults()
         let reset = m.asConfig
         XCTAssertNil(reset.maxConcurrentRequests)
@@ -109,6 +121,23 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertNil(reset.verifyRows)
         XCTAssertNil(reset.cachedStates)
         XCTAssertFalse(reset.recalibrateANE)
+        XCTAssertNil(reset.weights)
+        XCTAssertNil(reset.shutdownTimeout)
+    }
+
+    /// A hand-edited config file can carry values the pickers don't offer;
+    /// the form snaps them to the nearest offered one so a tag always
+    /// matches and no invalid value survives to the serve line.
+    func testPickerValuesSnapToOffered() {
+        var c = SplashConfig.default
+        c.shutdownTimeout = 7    // offered: 0, 5 (default), 10, 15
+        c.weights = "bf16"       // offered: original, auto
+        let m = SettingsModel(config: c)
+        XCTAssertNil(m.shutdownTimeout)   // 7 snaps to 5 = the default
+        XCTAssertEqual(m.weights, "original")
+        var near = SplashConfig.default
+        near.shutdownTimeout = 8
+        XCTAssertEqual(SettingsModel(config: near).shutdownTimeout, 10)
     }
 
     /// --sampling-default accepts only the server's seven sampling fields

@@ -92,6 +92,9 @@ struct StatusDoc: Decodable {
 
     struct Cache: Decodable {
         let hit_rate: Double?
+        /// Hit rate in tokens, since startup (splash 1.7.4+): the share of
+        /// prompt tokens served from the cache.
+        let token_hit_rate: Double?
         let reused_tokens: Int?
         /// Prompt tokens served from the KV cache instead of re-prefilled,
         /// since the server started.

@@ -94,6 +94,8 @@ struct SplashConfig: Codable, Equatable {
     var verifyRows: String?             // --verify-rows: "all" (nil = auto)
     var cachedStates: String?           // --cached-states: "exact" (nil = int8)
     var recalibrateANE: Bool = false    // --recalibrate-ane (never with --disable-ane)
+    var weights: String?                // --weights: "auto" (nil = original)
+    var shutdownTimeout: Int?           // --shutdown-timeout in seconds (nil = 5 s)
     /// Start with `--revision` set to the commit of the model's newest
     /// complete snapshot in the Hugging Face cache, so a new commit on the
     /// repository's default branch is not downloaded over the copy already
@@ -204,6 +206,8 @@ struct SplashConfig: Codable, Equatable {
          verifyRows: String? = nil,
          cachedStates: String? = nil,
          recalibrateANE: Bool = false,
+         weights: String? = nil,
+         shutdownTimeout: Int? = nil,
          pinModelVersion: Bool = false,
          refreshInterval: Double = 2,
          graphMinutes: Int = 5,
@@ -233,6 +237,8 @@ struct SplashConfig: Codable, Equatable {
         self.verifyRows = verifyRows
         self.cachedStates = cachedStates
         self.recalibrateANE = recalibrateANE
+        self.weights = weights
+        self.shutdownTimeout = shutdownTimeout
         self.pinModelVersion = pinModelVersion
         self.refreshInterval = refreshInterval
         self.graphMinutes = graphMinutes
@@ -268,6 +274,10 @@ struct SplashConfig: Codable, Equatable {
         verifyRows = try c.decodeIfPresent(String.self, forKey: .verifyRows)
         cachedStates = try c.decodeIfPresent(String.self, forKey: .cachedStates)
         recalibrateANE = try c.decodeIfPresent(Bool.self, forKey: .recalibrateANE) ?? false
+        weights = try c.decodeIfPresent(String.self, forKey: .weights)
+        // A hand-edited file can carry any number: clamp to splash's 0–15.
+        shutdownTimeout = try c.decodeIfPresent(Int.self, forKey: .shutdownTimeout)
+            .map { min(max($0, 0), 15) }
         pinModelVersion = try c.decodeIfPresent(Bool.self, forKey: .pinModelVersion) ?? false
         let interval = try c.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 2
         refreshInterval = min(max(interval, 0.25), 60)
@@ -384,8 +394,10 @@ struct SplashConfig: Codable, Equatable {
         if let v = clean(activations) { args += ["--activations", v] }
         if let v = clean(verifyRows) { args += ["--verify-rows", v] }
         if let v = clean(cachedStates) { args += ["--cached-states", v] }
+        if let v = clean(weights) { args += ["--weights", v] }
         // splash refuses the pair: --recalibrate-ane needs the Neural Engine.
         if recalibrateANE, !disableANE { args.append("--recalibrate-ane") }
+        if let n = shutdownTimeout { args += ["--shutdown-timeout", String(n)] }
         // Only a complete copy in the cache gives a commit to pin; without
         // one the first start downloads the default branch as usual.
         if pinModelVersion, let revision = SplashModels.cachedCommit(for: model) {
@@ -397,6 +409,13 @@ struct SplashConfig: Codable, Equatable {
     private func clean(_ s: String?) -> String? {
         guard let s, !s.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         return s.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// SIGKILL grace for a Stop: at least 5 s, and long enough for splash's
+    /// own --shutdown-timeout drain (splash 1.7.4+; 5 s default, 15 at most)
+    /// to finish in-flight requests before the escalation kills them.
+    var stopGraceSeconds: TimeInterval {
+        max(5, Double(shutdownTimeout ?? 5) + 2)
     }
 }
 
@@ -539,11 +558,12 @@ final class SplashProcess {
     }
 
     /// Schedules an auto-restart, first re-checking the port: when a splash
-    /// we didn't start is serving it, the child died with "address in use"
-    /// and spawning would only crash-loop behind the healthy external
-    /// server — the app adopts it instead (the flyout shows the "external"
-    /// chip). The token is held across the probe so a Stop in the meantime
-    /// cancels the restart, as it does for the 2 s delay.
+    /// we didn't start owns it (serving it, or still starting under splash
+    /// 1.7.4+'s serve record), the child died with "address in use" and
+    /// spawning would only crash-loop behind it — the app adopts it instead
+    /// (the flyout shows the "external" chip). The token is held across the
+    /// probe so a Stop in the meantime cancels the restart, as it does for
+    /// the 2 s delay.
     private func maybeScheduleAutoRestart() {
         let token = UUID()
         autoRestartToken = token
@@ -551,7 +571,13 @@ final class SplashProcess {
             guard let self, self.autoRestartToken == token,
                   self.proc == nil, !self.intentionalStop
             else { return }
-            if await StatusClient.fetch(port: self.lastConfig.port, timeout: 1) != nil {
+            let port = self.lastConfig.port
+            let recordPID: pid_t? = await Task.detached(priority: .utility) {
+                Self.serveRecordPID(port: port)
+            }.value
+            let fetchOK = await StatusClient.fetch(port: port, timeout: 1) != nil
+            let serving = recordPID != nil || fetchOK
+            if serving {
                 self.autoRestartToken = nil
                 return
             }
@@ -596,7 +622,7 @@ final class SplashProcess {
             setState(.stopped)
         }
         if proc != nil {
-            stopOwnChild()
+            stopOwnChild(grace: lastConfig.stopGraceSeconds)
             return
         }
         // No child of ours: shut down a splash serving the port (started
@@ -604,20 +630,24 @@ final class SplashProcess {
         stopExternalServer(on: externalPort ?? lastConfig.port)
     }
 
-    /// SIGTERM our child and the engine under it, SIGKILL whatever is left
-    /// after 5 s. The termination handler then updates the state.
-    private func stopOwnChild() {
+    /// SIGTERM our child. Splash itself drains in-flight requests
+    /// (--shutdown-timeout) and stops the engine under it afterwards — a
+    /// direct SIGTERM to the engine would kill it before the drain — so the
+    /// engine is only touched here by the escalation: SIGKILL, if it
+    /// outlives the wrapper plus the stop grace (5 s plus the configured
+    /// drain, splash 1.7.4+). The termination handler updates the state.
+    private func stopOwnChild(grace: TimeInterval) {
         guard let p = proc else { return }
         intentionalStop = true
         // Already exited: its termination handler is queued and finishes up.
         guard p.isRunning else { return }
         let pid = p.processIdentifier
-        // Collect the engine before the wrapper exits and it is reparented.
+        // Collect the engine before the wrapper exits and it is reparented,
+        // so the escalation can reach it.
         let tree = Self.descendants(of: pid)
         p.terminate()
-        for child in tree { kill(child, SIGTERM) }
         DispatchQueue.global(qos: .utility).async {
-            Self.killAfterGrace([pid] + tree, grace: 5)
+            Self.killAfterGrace([pid] + tree, grace: grace)
         }
     }
 
@@ -634,11 +664,19 @@ final class SplashProcess {
     }
 
     private func stopExternalServer(on port: Int) {
-        let pids = Self.findServerPIDs(port: port)
-        guard !pids.isEmpty else { return }
-        for pid in pids { kill(pid, SIGTERM) }
+        let grace = lastConfig.stopGraceSeconds
+        // findServerPIDs and serveRecordPID run lsof/ps and block: keep the
+        // whole sequence off the main thread (see discoverServerPorts' doc).
         DispatchQueue.global(qos: .utility).async {
-            Self.killAfterGrace(pids, grace: 5)
+            var pids = Self.findServerPIDs(port: port)
+            if pids.isEmpty, let rec = Self.serveRecordPID(port: port) {
+                // Not listening yet (splash 1.7.4+ still starting): the serve
+                // record names the pid; stop it there.
+                pids = [rec] + Self.descendants(of: rec)
+            }
+            guard !pids.isEmpty else { return }
+            for pid in pids { kill(pid, SIGTERM) }
+            Self.killAfterGrace(pids, grace: grace)
         }
     }
 
@@ -690,6 +728,36 @@ final class SplashProcess {
             ports.formUnion(portsByPID[p] ?? [])
         }
         return ports.sorted()
+    }
+
+    /// The live splash pid that owns `port`'s serve record (splash 1.7.4+):
+    /// splash writes `~/Library/Application Support/Splash/runtime/
+    /// serve-<port>.json` early in startup and refuses another serve for
+    /// the port while that pid is alive — even while the model is still
+    /// loading and the port isn't listening yet. nil when the record is
+    /// missing (older splash), the pid is gone, or the pid is no longer a
+    /// splash process (recycled). Blocking (ps), so call it off the main
+    /// thread.
+    static func serveRecordPID(port: Int, base: URL? = nil) -> pid_t? {
+        let dir = base ?? FileManager.default
+            .urls(for: .libraryDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Application Support/Splash/runtime")
+        guard let dir,
+              let data = try? Data(contentsOf: dir
+                  .appendingPathComponent("serve-\(port).json")),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let raw = obj["pid"] as? Int,
+              let pid = pid_t(exactly: raw), pid > 0,
+              let args = runCapture("/bin/ps", ["-o", "args=", "-p", "\(pid)"]),
+              isSplashCommandLine(args)
+        else { return nil }
+        // The recorded pid must own this port: a recycled pid that a splash
+        // for another port now occupies is not the owner.
+        let tokens = args.split(whereSeparator: { $0 == " " || $0 == "\t" })
+            .map(String.init)
+        guard let i = tokens.firstIndex(of: "--port"), i + 1 < tokens.count,
+              tokens[i + 1] == String(port) else { return nil }
+        return pid
     }
 
     static func findServerPIDs(port: Int) -> [pid_t] {
@@ -844,9 +912,12 @@ final class SplashProcess {
     func restart(with config: SplashConfig) {
         // Our own child: stop it; the termination handler starts lastConfig.
         if proc != nil {
+            // The running server drains with its own settings, so the grace
+            // is the old config's, read before the overwrite.
+            let grace = lastConfig.stopGraceSeconds
             lastConfig = config
             pendingRestart = true
-            stopOwnChild()
+            stopOwnChild(grace: grace)
             return
         }
 
@@ -855,21 +926,30 @@ final class SplashProcess {
         // Only splash processes are stopped; if something else holds the new
         // port, splash fails to start and the crash card says why.
         let oldPorts = Set([lastConfig.port, config.port] + (externalPort.map { [$0] } ?? []))
+        // The stopping server drains with its own settings: the old
+        // config's grace, read before the overwrite.
+        let grace = lastConfig.stopGraceSeconds
         lastConfig = config
         externalPort = nil
         let token = UUID()
         externalRestartToken = token
         setState(.starting)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            // findServerPIDs runs lsof/ps/pgrep and blocks, so keep it off
-            // the main thread (see discoverServerPorts' doc).
+            // findServerPIDs and serveRecordPID run lsof/ps and block, so
+            // keep them off the main thread (see discoverServerPorts' doc).
             var pids = Set<pid_t>()
-            for port in oldPorts { pids.formUnion(Self.findServerPIDs(port: port)) }
+            for port in oldPorts {
+                pids.formUnion(Self.findServerPIDs(port: port))
+                if let rec = Self.serveRecordPID(port: port) {
+                    // A starting splash isn't listening yet: the record
+                    // names it.
+                    pids.formUnion([rec] + Self.descendants(of: rec))
+                }
+            }
             let all = Array(pids)
             if !all.isEmpty {
                 for pid in all { kill(pid, SIGTERM) }
-                // Give it 5 s to exit cleanly, then force it.
-                Self.killAfterGrace(all, grace: 5)
+                Self.killAfterGrace(all, grace: grace)
                 Thread.sleep(forTimeInterval: 0.5)   // let the port free up
             }
             DispatchQueue.main.async {

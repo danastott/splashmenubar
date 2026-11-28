@@ -841,6 +841,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let timeout = min(max(interval * 2, 2), 10)
                 if let doc = await StatusClient.fetch(port: port, timeout: timeout) {
                     self.store.apply(status: doc)
+                    // An adopted server that was still starting has answered.
+                    // state tracks our child only, so it settles back to
+                    // stopped; "running" for it is the live endpoint.
+                    if self.store.state == .starting {
+                        self.store.state = .stopped
+                    }
                     // Feed the flyout's TODAY section: daily stats derive
                     // from the lifetime counters, so this works for adopted
                     // external servers too (which have no log to parse).
@@ -869,9 +875,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .stop:
             dismissPanel()
             guard confirm("Stop the splash server?",
-                          info: "Requests in progress are cancelled and the model is unloaded.",
+                          info: "In-flight requests finish within the stop grace (Settings), then the model is unloaded.",
                           button: "Stop") else { return }
             store.resetForRestart()
+            if !proc.ownsRunningChild {
+                // An adopted server has no termination handler to report its
+                // exit: settle the state now, else it keeps saying running.
+                store.state = .stopped
+            }
             proc.stop()
         case .restart:
             dismissPanel()
@@ -959,41 +970,75 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.store.state = .crashed(CrashInfo(
                     code: 0, bySignal: false, note: "port in use"))
             case .nothing:
-                // Our own server, on the configured port.
-                self.store.serverPort = nil
-                self.proc.externalPort = nil
-                self.proc.start(self.config)
+                let port = self.config.port
+                let recordPID: pid_t? = await Task.detached(priority: .utility) {
+                    SplashProcess.serveRecordPID(port: port)
+                }.value
+                if recordPID != nil {
+                    // A splash for our port is starting (or is a leftover of
+                    // a killed app): a new child would die on the serve
+                    // record, so adopt it and let the poll loop pick it up
+                    // when it's ready.
+                    self.adopt(port: port, starting: true)
+                } else {
+                    // Our own server, on the configured port.
+                    self.store.serverPort = nil
+                    self.proc.externalPort = nil
+                    self.proc.start(self.config)
+                }
             }
         }
     }
 
     // MARK: - Finding a running splash
 
-    /// The port of a splash server that's already running, if any: the
-    /// configured port first, then any port a splash process listens on
-    /// (each confirmed with a /status probe).
-    private func findRunningServer() async -> Int? {
+    /// A splash server that's already running, if any: the configured port
+    /// first, then any port a splash process listens on (each confirmed
+    /// with a /status probe). `starting`: the port isn't listening yet,
+    /// only splash 1.7.4+'s serve record knew of it.
+    private func findRunningServer() async -> (port: Int, starting: Bool)? {
         let configured = config.port
-        if case .splash = await StatusClient.probe(port: configured, timeout: 1.5) {
-            return configured
+        switch await StatusClient.probe(port: configured, timeout: 1.5) {
+        case .splash:
+            return (configured, false)
+        case .other:
+            break   // a non-splash holds the port; the record can't own it
+        case .nothing:
+            // splash 1.7.4+ refuses a second serve for a port whose serve
+            // record has a live pid — even while the model is still loading
+            // and the port isn't listening yet. Treat such a starting
+            // server as running so we adopt it instead of racing it with a
+            // doomed child.
+            let recordPID: pid_t? = await Task.detached(priority: .utility) {
+                SplashProcess.serveRecordPID(port: configured)
+            }.value
+            if recordPID != nil {
+                return (configured, true)
+            }
         }
         let candidates = await Task.detached(priority: .utility) {
             SplashProcess.discoverServerPorts()
         }.value
         for port in candidates where port != configured {
             if case .splash = await StatusClient.probe(port: port, timeout: 1.5) {
-                return port
+                return (port, false)
             }
         }
         return nil
     }
 
     /// Watch the splash on `port` (the poll loop, Stop and Restart follow it).
-    private func adopt(port: Int) {
+    /// `starting`: the record knew of it before its port listened (splash
+    /// 1.7.4+), so the state shows starting until the first /status answers
+    /// (the poll loop settles it back — state tracks our child only).
+    private func adopt(port: Int, starting: Bool = false) {
         let external = port == config.port ? nil : port
         store.serverPort = external
         proc.externalPort = external
         store.showSetupTip = false
+        if starting, !store.endpointReady {
+            store.state = .starting
+        }
         startPolling()   // poll it now rather than after the interval
     }
 
@@ -1003,8 +1048,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func connectOrSetUp(openFlyout: Bool, startIfNone: Bool) {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            if let port = await self.findRunningServer() {
-                self.adopt(port: port)
+            if let found = await self.findRunningServer() {
+                self.adopt(port: found.port, starting: found.starting)
                 return
             }
             if startIfNone {
@@ -1031,9 +1076,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard !self.store.effectiveRunning, !self.store.isStartingUp,
                       SplashInstaller.isSplashInstalled
                 else { continue }
-                if let port = await self.findRunningServer(),
+                if let found = await self.findRunningServer(),
                    !self.store.effectiveRunning {   // nothing else connected meanwhile
-                    self.adopt(port: port)
+                    self.adopt(port: found.port, starting: found.starting)
                 }
             }
         }

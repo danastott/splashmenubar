@@ -11,6 +11,8 @@ final class SplashConfigTests: XCTestCase {
         c.launchAtLogin = true
         c.startServerOnLaunch = true
         c.pinModelVersion = true
+        c.weights = "auto"
+        c.shutdownTimeout = 10
         c.panelPinned = true
         c.pinnedPanelTopLeft = SplashConfig.PanelTopLeft(x: 123.5, y: 640.0)
         // Toggle away from the default so a field missing from the encoded
@@ -234,6 +236,8 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertEqual(m.asConfig.model, d.model)
         XCTAssertEqual(m.asConfig.port, d.port)
         XCTAssertNil(m.asConfig.maxMemory)
+        XCTAssertEqual(m.asConfig.weights, d.weights)
+        XCTAssertEqual(m.asConfig.shutdownTimeout, d.shutdownTimeout)
         XCTAssertFalse(m.asConfig.notificationsEnabled(.requestFinished))
         XCTAssertTrue(m.asConfig.notificationsEnabled(.crash))
         XCTAssertEqual(m.theme, d.theme)
@@ -363,6 +367,8 @@ final class SplashConfigTests: XCTestCase {
         c.verifyRows = "all"
         c.cachedStates = "exact"
         c.recalibrateANE = true
+        c.weights = "auto"
+        c.shutdownTimeout = 10
         XCTAssertEqual(c.serveArguments, [
             "splash", "serve",
             "--model", "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M",
@@ -373,14 +379,16 @@ final class SplashConfigTests: XCTestCase {
             "--activations", "bf16",
             "--verify-rows", "all",
             "--cached-states", "exact",
+            "--weights", "auto",
             "--recalibrate-ane",
+            "--shutdown-timeout", "10",
         ])
 
         // Default config passes none of the new flags.
         let a = SplashConfig.default.serveArguments
         for flag in ["--max-concurrent-requests", "--sampling-default",
                      "--activations", "--verify-rows", "--cached-states",
-                     "--recalibrate-ane"] {
+                     "--weights", "--recalibrate-ane", "--shutdown-timeout"] {
             XCTAssertFalse(a.contains(flag), "unexpected \(flag)")
         }
 
@@ -415,5 +423,40 @@ final class SplashConfigTests: XCTestCase {
         old.maxConcurrentRequests = nil
         try JSONEncoder().encode(old).write(to: SplashConfig.configURL)
         XCTAssertNil(SplashConfig.load().config.maxConcurrentRequests)
+    }
+
+    /// A hand-edited config file can carry an out-of-range stop grace:
+    /// load clamps it into splash's 0–15 instead of failing the start.
+    func testLoadClampsShutdownTimeout() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("splashmb-cfg-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        SplashConfig.configURLOverride = dir.appendingPathComponent(".splashmenubar.json")
+        defer { SplashConfig.configURLOverride = nil }
+        var c = SplashConfig.default
+        c.shutdownTimeout = 99
+        try JSONEncoder().encode(c).write(to: SplashConfig.configURL)
+        XCTAssertEqual(SplashConfig.load().config.shutdownTimeout, 15)
+        c.shutdownTimeout = -3
+        try JSONEncoder().encode(c).write(to: SplashConfig.configURL)
+        XCTAssertEqual(SplashConfig.load().config.shutdownTimeout, 0)
+        // An older file without the field decodes as nil (= splash's 5 s).
+        var old = SplashConfig.default
+        old.shutdownTimeout = nil
+        try JSONEncoder().encode(old).write(to: SplashConfig.configURL)
+        XCTAssertNil(SplashConfig.load().config.shutdownTimeout)
+    }
+
+    /// A Stop SIGKILLs survivors only after splash's own --shutdown-timeout
+    /// drain has had a chance to finish in-flight requests (splash 1.7.4+;
+    /// 5 s default, 15 at most, 0 for the old instant stop).
+    func testStopGraceCoversShutdownTimeout() {
+        var c = SplashConfig.default
+        XCTAssertEqual(c.stopGraceSeconds, 7)   // 5 s default drain + 2
+        c.shutdownTimeout = 0
+        XCTAssertEqual(c.stopGraceSeconds, 5)   // instant stop keeps the old grace
+        c.shutdownTimeout = 15
+        XCTAssertEqual(c.stopGraceSeconds, 17)  // the longest drain
     }
 }
