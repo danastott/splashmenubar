@@ -15,6 +15,9 @@ final class SplashConfigTests: XCTestCase {
         c.shutdownTimeout = 10
         c.panelPinned = true
         c.pinnedPanelTopLeft = SplashConfig.PanelTopLeft(x: 123.5, y: 640.0)
+        c.gaugesExpanded = false
+        c.graphExpanded = false
+        c.statsExpanded = false
         // Toggle away from the default so a field missing from the encoded
         // JSON would be caught (the decoder's default would restore it).
         c.notifications[NotificationKind.requestFinished.rawValue] = true
@@ -72,6 +75,10 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertFalse(c.pinModelVersion)
         XCTAssertFalse(c.panelPinned)
         XCTAssertNil(c.pinnedPanelTopLeft)
+        // Files from before the sections were collapsible load expanded.
+        XCTAssertTrue(c.gaugesExpanded)
+        XCTAssertTrue(c.graphExpanded)
+        XCTAssertTrue(c.statsExpanded)
         // No `notifications` map: the kind defaults apply (request-finished
         // off, the rest on).
         XCTAssertFalse(c.notificationsEnabled(.requestFinished))
@@ -202,7 +209,9 @@ final class SplashConfigTests: XCTestCase {
         c.startServerOnLaunch = true
         c.notifications[NotificationKind.requestFinished.rawValue] = true
         c.theme = .dark
+        c.temperatureUnit = .fahrenheit
         c.gaugeColors = ["tok": "#123456"]
+        c.gaugesExpanded = false
         let m = SettingsModel(config: c)
         // Before a reset, a Save carries the form's gauge colors through.
         XCTAssertEqual(m.asConfig.gaugeColors, ["tok": "#123456"])
@@ -241,9 +250,22 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertFalse(m.asConfig.notificationsEnabled(.requestFinished))
         XCTAssertTrue(m.asConfig.notificationsEnabled(.crash))
         XCTAssertEqual(m.theme, d.theme)
+        XCTAssertEqual(m.temperatureUnit, d.temperatureUnit)
         // A reset clears the gauge colors a following Save would carry.
         XCTAssertTrue(m.resetToDefaultsApplied)
         XCTAssertTrue(m.asConfig.gaugeColors.isEmpty)
+        // The flyout's section choices aren't form fields: the reset leaves
+        // them as saved, and the reset form carries them through on Save.
+        XCTAssertEqual(m.asConfig.gaugesExpanded, c.gaugesExpanded)
+        XCTAssertEqual(m.asConfig.graphExpanded, c.graphExpanded)
+        XCTAssertEqual(m.asConfig.statsExpanded, c.statsExpanded)
+
+        // Reloading from a saved config clears resetToDefaultsApplied and discards unsaved edits.
+        m.reload(from: c)
+        XCTAssertFalse(m.resetToDefaultsApplied)
+        XCTAssertEqual(m.port, "9000")
+        XCTAssertEqual(m.temperatureUnit, .fahrenheit)
+        XCTAssertEqual(m.asConfig.gaugeColors, ["tok": "#123456"])
     }
 
     /// Starting the server on launch is opt-in, and the form carries it

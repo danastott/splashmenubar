@@ -52,8 +52,8 @@ struct DailyStats: Codable, Equatable {
     mutating func updateBaselines(completed: Int?, output: Int?, serverPort: Int?) {
         if self.serverPort != serverPort {
             self.serverPort = serverPort
-            if let c = completed { baselineCompleted = c }
-            if let o = output { baselineOutputTokens = o }
+            baselineCompleted = completed
+            baselineOutputTokens = output
             return
         }
         if let c = completed {
@@ -115,14 +115,5 @@ struct DailyStats: Codable, Equatable {
         let variance = (ttftSumSq - (ttftSum * ttftSum / Double(ttftCount))) / Double(ttftCount - 1)
         let stddev = sqrt(max(0, variance))
         return avgTTFT.map { $0 + 1.645 * stddev }
-    }
-
-    static func == (lhs: DailyStats, rhs: DailyStats) -> Bool {
-        lhs.date == rhs.date
-            && lhs.baselineCompleted == rhs.baselineCompleted
-            && lhs.baselineOutputTokens == rhs.baselineOutputTokens
-            && lhs.serverPort == rhs.serverPort
-            && lhs.ttftCount == rhs.ttftCount
-            && lhs.tpsCount == rhs.tpsCount
     }
 }

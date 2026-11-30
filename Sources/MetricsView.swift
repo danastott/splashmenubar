@@ -90,28 +90,47 @@ struct MetricsView: View {
             if store.appUpdateAvailable {
                 appUpdateCard
             }
-            gauges
+            sectionHeader("GAUGES", expanded: store.gaugesExpanded,
+                          help: "Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches.") {
+                store.gaugesExpanded.toggle()
+            }
+            if store.gaugesExpanded {
+                gauges
+            }
             if store.lowPowerMode {
                 lowPowerLine
             }
-            graphSection
-            // Log-derived; an adopted (external) server has no log for the
-            // app to parse, and /status carries no per-request record — show
-            // the section only once a request has actually finished.
-            if store.last != nil {
-                sectionLabel("LAST REQUEST",
-                             help: "Figures for the most recently finished request, from splash's Done log line.")
-                lastRequest
+            sectionHeader("GRAPH", expanded: store.graphExpanded,
+                          help: "Hide or show the metric graph. Your choice is remembered between launches.") {
+                store.graphExpanded.toggle()
             }
-            sectionLabel("LOAD",
-                         help: "Server-wide totals and averages since splash started.")
-            load
-            sectionLabel("TODAY",
-                         help: "Aggregates since midnight for today's requests, persisted across server restarts.")
-            todayStats
-            sectionLabel("SERVER",
-                         help: "What splash is serving and where.")
-            serverInfo
+            if store.graphExpanded {
+                graphSection
+            }
+            sectionHeader("STATS", expanded: store.statsExpanded,
+                          help: "Hide or show the stats — last request, load, today and server. Your choice is remembered between launches.") {
+                store.statsExpanded.toggle()
+            }
+            if store.statsExpanded {
+                // Log-derived; an adopted (external) server has no log for
+                // the app to parse, and /status carries no per-request
+                // record — show the section only once a request has
+                // actually finished.
+                if store.last != nil {
+                    sectionLabel("LAST REQUEST",
+                                 help: "Figures for the most recently finished request, from splash's Done log line.")
+                    lastRequest
+                }
+                sectionLabel("LOAD",
+                             help: "Server-wide totals and averages since splash started.")
+                load
+                sectionLabel("TODAY",
+                             help: "Aggregates since midnight for today's requests, persisted across server restarts.")
+                todayStats
+                sectionLabel("SERVER",
+                             help: "What splash is serving and where.")
+                serverInfo
+            }
         }
         .padding(12)
     }
@@ -364,7 +383,7 @@ struct MetricsView: View {
                 }
             }
             if let f = store.startupFraction {
-                ProgressView(value: f)
+                ProgressView(value: min(max(f, 0), 1))
                     .progressViewStyle(.linear)
             } else {
                 ProgressView()
@@ -1314,6 +1333,31 @@ struct MetricsView: View {
             .foregroundColor(.secondary)
             .frame(maxWidth: .infinity, alignment: .center)
             .help(help)
+    }
+
+    /// A collapsible section's header: the section's centered label with a
+    /// chevron, in the section labels' style (small caps, centered,
+    /// secondary). Clicking the row toggles the section; the choice persists
+    /// between launches. The chevron points where the content will go.
+    private func sectionHeader(_ text: LocalizedStringKey,
+                               expanded: Bool,
+                               help: LocalizedStringKey,
+                               toggle: @escaping () -> Void) -> some View {
+        Button(action: toggle) {
+            HStack(spacing: 4) {
+                Text(text)
+                    .font(.system(size: 9, weight: .semibold))
+                    .tracking(1.2)
+                    .foregroundColor(.secondary)
+                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 7, weight: .semibold))
+                    .foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 }
 

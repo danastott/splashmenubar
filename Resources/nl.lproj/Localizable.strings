@@ -390,6 +390,12 @@
 "%lld finished" = "%lld afgerond";
 "Finished requests from this server's log; the newest 200 are listed." = "Afgeronde verzoeken uit het logboek van deze server; de 200 nieuwste worden weergegeven.";
 "TODAY" = "VANDAAG";
+"GAUGES" = "METERS";
+"GRAPH" = "GRAFIEK";
+"STATS" = "STATISTIEK";
+"Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "Toon of verberg de meterrij — de snelheidsringen en de GPU/CPU/RAM-balken. Je keuze wordt onthouden tussen starts.";
+"Hide or show the metric graph. Your choice is remembered between launches." = "Toon of verberg het metriekdiagram. Je keuze wordt onthouden tussen starts.";
+"Hide or show the stats — last request, load, today and server. Your choice is remembered between launches." = "Toon of verberg de statistieken — laatste aanvraag, belasting, vandaag en server. Je keuze wordt onthouden tussen starts.";
 "Aggregates since midnight for today's requests, persisted across server restarts." = "Totaal sinds middernacht voor de verzoeken van vandaag, behouden na herstarts van de server.";
 "Requests completed today, from the server's lifetime counter minus the day's baseline. Works for adopted external servers too." = "Vandaag afgeronde verzoeken, uit de levensduurteller van de server minus het dagreferentiepunt. Werkt ook voor overgenomen externe servers.";
 "Output tokens generated today, from the server's lifetime counter minus the day's baseline." = "Vandaag gegenereerde uitvoertokens, uit de levensduurteller van de server minus het dagreferentiepunt.";

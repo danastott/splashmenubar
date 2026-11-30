@@ -250,6 +250,18 @@ enum HarnessConnector {
         return s
     }
 
+    /// Strips an optional `#` comment, leading whitespace, and surrounding
+    /// double quotes from a TOML/YAML scalar.
+    private static func stripScalarValue(_ raw: Substring) -> String {
+        var v = raw
+        if let hash = v.firstIndex(of: "#") { v = v[..<hash] }
+        v = v.drop(while: { $0 == " " || $0 == "\t" })
+        if v.hasPrefix("\""), let close = v.lastIndex(of: "\""), close > v.startIndex {
+            return String(v[v.index(after: v.startIndex)..<close])
+        }
+        return String(v).trimmingCharacters(in: .whitespaces)
+    }
+
     /// The scalar value of `key` in a table block's lines: surrounding
     /// quotes and a trailing comment stripped; nil when the key is absent.
     /// Managed values never carry `#`, so comment stripping is plain.
@@ -258,13 +270,7 @@ enum HarnessConnector {
             let t = $0.trimmingCharacters(in: .whitespaces)
             return t.hasPrefix(key + "=") || t.hasPrefix(key + " =")
         }), let eq = line.firstIndex(of: "=") else { return nil }
-        var v = line[line.index(after: eq)...]
-        if let hash = v.firstIndex(of: "#") { v = v[..<hash] }
-        v = v.drop(while: { $0 == " " || $0 == "\t" })
-        if v.hasPrefix("\"") , let close = v.lastIndex(of: "\"") {
-            v = v[v.index(after: v.startIndex)..<close]
-        }
-        return String(v)
+        return stripScalarValue(line[line.index(after: eq)...])
     }
 
     /// The value of `key` in a 2-space-indented mapping block of `lines`
@@ -277,14 +283,7 @@ enum HarnessConnector {
         guard let idx = lines[start...].firstIndex(where: {
             $0.hasPrefix(prefix) || $0.hasPrefix(prefix + " ")
         }) else { return nil }
-        var v = lines[idx].dropFirst(prefix.count)
-        v = v.drop(while: { $0 == " " })
-        if let hash = v.firstIndex(of: "#") { v = v[..<hash] }
-        v = v.drop(while: { $0 == " " || $0 == "\t" })
-        if v.hasPrefix("\"") , let close = v.lastIndex(of: "\"") {
-            v = v[v.index(after: v.startIndex)..<close]
-        }
-        return String(v)
+        return stripScalarValue(lines[idx].dropFirst(prefix.count))
     }
 
     /// A parsed config file: `object` nil when the file is absent, `map`
@@ -399,12 +398,7 @@ enum HarnessConnector {
             guard let idx = lines[..<topEnd].firstIndex(
                 where: { $0.hasPrefix(key + " ") || $0.hasPrefix(key + "=") }),
                 let eq = lines[idx].firstIndex(of: "=") else { return nil }
-            var v = lines[idx][lines[idx].index(after: eq)...]
-            v = v.drop(while: { $0 == " " || $0 == "\t" })
-            if v.hasPrefix("\"") , let close = v.lastIndex(of: "\"") {
-                v = v[v.index(after: v.startIndex)..<close]
-            }
-            return String(v)
+            return stripScalarValue(lines[idx][lines[idx].index(after: eq)...])
         }
         // Follow the pointer: the harness points where model_provider
         // points, whichever splash* table that names.
@@ -412,18 +406,9 @@ enum HarnessConnector {
               selected.hasPrefix("splash"),
               let range = codexTableRange(selected, in: lines)
         else { return .notConfigured }
-        var base: String?
-        for line in lines[range] where line.hasPrefix("base_url") {
-            guard let eq = line.firstIndex(of: "=") else { continue }
-            var v = line[line.index(after: eq)...]
-            v = v.drop(while: { $0 == " " || $0 == "\t" })
-            if v.hasPrefix("\"") , let close = v.lastIndex(of: "\"") {
-                v = v[v.index(after: v.startIndex)..<close]
-            }
-            base = String(v)
-            break
+        guard let base = tomlValue("base_url", in: Array(lines[range])) else {
+            return .notConfigured
         }
-        guard let base else { return .notConfigured }
         return base == c.endpoint ? .connected : .elsewhere(base)
     }
 
@@ -579,9 +564,9 @@ enum HarnessConnector {
             $0 == "providers:" || $0.hasPrefix("providers:#")
         }) else { return nil }
         let header = "  \(name):"
-        guard let start = lines.firstIndex(where: {
+        guard let start = lines[(prov + 1)...].firstIndex(where: {
             $0 == header || $0.hasPrefix(header + " ") || $0.hasPrefix(header + "\t")
-        }), start > prov else { return nil }
+        }) else { return nil }
         var end = lines.count
         var i = start + 1
         while i < lines.count {
@@ -807,9 +792,13 @@ enum HarnessConnector {
         p.standardError = err
         p.standardOutput = err
         do { try p.run() }
-        catch { throw NSError(domain: "HarnessConnector", code: 3,
-            userInfo: [NSLocalizedDescriptionKey:
-                "Couldn't run \(binary): \(error.localizedDescription)"]) }
+        catch {
+            err.fileHandleForReading.readabilityHandler = nil
+            throw NSError(domain: "HarnessConnector", code: 3,
+                userInfo: [NSLocalizedDescriptionKey:
+                    "Couldn't run \(binary): \(error.localizedDescription)"])
+        }
+        defer { err.fileHandleForReading.readabilityHandler = nil }
         let deadline = Date().addingTimeInterval(120)
         while p.isRunning, Date() < deadline {
             Thread.sleep(forTimeInterval: 0.2)

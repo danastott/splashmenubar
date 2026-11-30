@@ -151,6 +151,16 @@ struct SplashConfig: Codable, Equatable {
     /// gauges, by gauge id (tok/prefill/cached/gpu/cpu/mem/graph) as
     /// "#RRGGBB" hex — nil for a gauge = its default color.
     var gaugeColors: [String: String] = [:]
+    /// App setting, not a splash flag: whether the flyout's gauge section
+    /// (the tok/s, prefill and cached rings plus the GPU/CPU/RAM bars) is
+    /// expanded — the user's show/hide choice, remembered between launches.
+    var gaugesExpanded: Bool = true
+    /// App setting, not a splash flag: whether the flyout's graph section
+    /// (the tabbed metric sparkline) is expanded.
+    var graphExpanded: Bool = true
+    /// App setting, not a splash flag: whether the flyout's stats section
+    /// (LAST REQUEST, LOAD, TODAY and SERVER) is expanded.
+    var statsExpanded: Bool = true
 
     /// A persisted top-left screen corner.
     struct PanelTopLeft: Codable, Equatable {
@@ -219,7 +229,10 @@ struct SplashConfig: Codable, Equatable {
          theme: UITheme = .system,
          temperatureUnit: TemperatureUnit = .system,
          gaugeColors: [String: String] = [:],
-         notifications: [String: Bool] = [:]) {
+         notifications: [String: Bool] = [:],
+         gaugesExpanded: Bool = true,
+         graphExpanded: Bool = true,
+         statsExpanded: Bool = true) {
         self.model = model
         self.port = port
         self.maxMemory = maxMemory
@@ -251,6 +264,9 @@ struct SplashConfig: Codable, Equatable {
         self.temperatureUnit = temperatureUnit
         self.gaugeColors = gaugeColors
         self.notifications = notifications
+        self.gaugesExpanded = gaugesExpanded
+        self.graphExpanded = graphExpanded
+        self.statsExpanded = statsExpanded
     }
 
     /// Tolerates older/minimal config files: every field beyond model and
@@ -292,6 +308,10 @@ struct SplashConfig: Codable, Equatable {
         theme = (try? c.decodeIfPresent(UITheme.self, forKey: .theme)) ?? .system
         temperatureUnit = (try? c.decodeIfPresent(TemperatureUnit.self, forKey: .temperatureUnit)) ?? .system
         gaugeColors = try c.decodeIfPresent([String: String].self, forKey: .gaugeColors) ?? [:]
+        // Files from before the sections were collapsible load expanded.
+        gaugesExpanded = try c.decodeIfPresent(Bool.self, forKey: .gaugesExpanded) ?? true
+        graphExpanded = try c.decodeIfPresent(Bool.self, forKey: .graphExpanded) ?? true
+        statsExpanded = try c.decodeIfPresent(Bool.self, forKey: .statsExpanded) ?? true
     }
 
     /// The user-picked color for a gauge, parsed from its stored hex; nil =
@@ -753,10 +773,11 @@ final class SplashProcess {
         else { return nil }
         // The recorded pid must own this port: a recycled pid that a splash
         // for another port now occupies is not the owner.
-        let tokens = args.split(whereSeparator: { $0 == " " || $0 == "\t" })
-            .map(String.init)
-        guard let i = tokens.firstIndex(of: "--port"), i + 1 < tokens.count,
-              tokens[i + 1] == String(port) else { return nil }
+        let tokens = args.split(whereSeparator: \.isWhitespace).map(String.init)
+        let portStr = String(port)
+        let ownsPort = tokens.contains("--port=\(portStr)")
+            || (tokens.firstIndex(of: "--port").map { $0 + 1 < tokens.count && tokens[$0 + 1] == portStr } ?? false)
+        guard ownsPort else { return nil }
         return pid
     }
 
@@ -786,7 +807,7 @@ final class SplashProcess {
     /// `…/Cellar/splash/…/python3 -m server.server`) — not merely containing
     /// it (`java -splash:icon.gif`, `…/splashmenubar/…`).
     static func isSplashCommandLine(_ args: String) -> Bool {
-        for token in args.lowercased().split(whereSeparator: { $0 == " " || $0 == "\t" }) {
+        for token in args.lowercased().split(whereSeparator: \.isWhitespace) {
             if token == "splash" || token.hasSuffix("/splash") || token.contains("/splash/") {
                 return true
             }
@@ -887,7 +908,11 @@ final class SplashProcess {
         var dir = (path as NSString).deletingLastPathComponent
         let fm = FileManager.default
         for _ in 0..<10 {
-            if fm.isExecutableFile(atPath: (dir as NSString).appendingPathComponent("bin/splash")) {
+            let bin = (dir as NSString).appendingPathComponent("bin/splash")
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: bin, isDirectory: &isDir),
+               !isDir.boolValue,
+               fm.isExecutableFile(atPath: bin) {
                 return dir
             }
             let parent = (dir as NSString).deletingLastPathComponent

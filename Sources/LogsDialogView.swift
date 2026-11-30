@@ -373,6 +373,9 @@ struct LogsDialogView: View {
     }
 
     private func export() {
+        let lines = visibleLines
+        let text = lines.isEmpty ? "" : lines.map(\.formatted).joined(separator: "\n") + "\n"
+        let count = lines.count
         let panel = NSSavePanel()
         panel.canCreateDirectories = true
         panel.nameFieldStringValue = "splash-menubar-logs.txt"
@@ -380,10 +383,10 @@ struct LogsDialogView: View {
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             do {
-                try exportText().write(to: url, atomically: true, encoding: .utf8)
+                try text.write(to: url, atomically: true, encoding: .utf8)
                 AppLog.shared.log(String(
                     format: String(localized: "Exported %lld lines to %@"),
-                    visibleLines.count, url.lastPathComponent))
+                    count, url.lastPathComponent))
             } catch {
                 AppLog.shared.log(String(
                     format: String(localized: "Export failed: %@"),

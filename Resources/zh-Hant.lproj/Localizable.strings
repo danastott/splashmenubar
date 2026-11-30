@@ -390,6 +390,12 @@
 "%lld finished" = "%lld 個已完成";
 "Finished requests from this server's log; the newest 200 are listed." = "來自此伺服器日誌的已完成請求；列出最新的 200 條。";
 "TODAY" = "今天";
+"GAUGES" = "儀表板";
+"GRAPH" = "圖表";
+"STATS" = "統計";
+"Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "顯示或隱藏儀表板列——速度圓環和 GPU/CPU/RAM 長條。選擇會在啟動之間記住。";
+"Hide or show the metric graph. Your choice is remembered between launches." = "顯示或隱藏指標圖表。選擇會在啟動之間記住。";
+"Hide or show the stats — last request, load, today and server. Your choice is remembered between launches." = "顯示或隱藏統計——最近請求、負載、今天和伺服器。選擇會在啟動之間記住。";
 "Aggregates since midnight for today's requests, persisted across server restarts." = "今天 0 點以來今日請求的匯總，跨伺服器重啟持久保存。";
 "Requests completed today, from the server's lifetime counter minus the day's baseline. Works for adopted external servers too." = "今天完成的請求數，來自伺服器累計計數器減去當日的基準值。對外部接管的伺服器同樣有效。";
 "Output tokens generated today, from the server's lifetime counter minus the day's baseline." = "今天產生的輸出 token 數，來自伺服器累計計數器減去當日的基準值。";

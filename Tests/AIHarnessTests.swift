@@ -855,4 +855,22 @@ final class AIHarnessTests: XCTestCase {
         XCTAssertEqual(obj["a"] as? String, "http://x//y")
         XCTAssertEqual(obj["b"] as? Int, 1)
     }
+
+    func testMalformedSingleQuoteDoesNotCrash() throws {
+        try withHome { home in
+            let codex = AIHarnesses.all.first { $0.id == "codex" }!
+            try seed(Data("model_provider = \"\n".utf8),
+                     home.appendingPathComponent(".codex/config.toml"))
+            XCTAssertEqual(
+                HarnessConnector.status(codex, connection: connection(), home: home),
+                .notConfigured)
+
+            let hermes = AIHarnesses.all.first { $0.id == "hermes" }!
+            try seed(Data("model:\n  provider: \"\n".utf8),
+                     home.appendingPathComponent(".hermes/profiles/splash/config.yaml"))
+            XCTAssertEqual(
+                HarnessConnector.status(hermes, connection: connection(), home: home),
+                .notConfigured)
+        }
+    }
 }

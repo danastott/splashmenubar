@@ -28,6 +28,7 @@ final class ModelManageModel: ObservableObject {
     @Published private(set) var removeError: String?
 
     private var proc: Process?
+    private var rescanGeneration = 0
 
     /// Whether downloads are possible at all: splash (and its bundled
     /// Python) is on the PATH.
@@ -37,11 +38,13 @@ final class ModelManageModel: ObservableObject {
 
     /// Re-reads the cache on a background queue.
     func rescan() {
+        rescanGeneration += 1
+        let gen = rescanGeneration
         scanning = true
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let repos = ModelCache.repos()
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.rescanGeneration == gen else { return }
                 self.repos = repos
                 self.scanning = false
             }
@@ -92,6 +95,7 @@ final class ModelManageModel: ObservableObject {
             }
         }
         p.terminationHandler = { [weak self] finished in
+            pipe.fileHandleForReading.readabilityHandler = nil
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.proc = nil

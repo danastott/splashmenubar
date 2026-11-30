@@ -389,6 +389,12 @@
 "%lld finished" = "%lld concluídas";
 "Finished requests from this server's log; the newest 200 are listed." = "Requisições concluídas do log deste servidor; as 200 mais recentes são listadas.";
 "TODAY" = "HOJE";
+"GAUGES" = "MEDIDORES";
+"GRAPH" = "GRÁFICO";
+"STATS" = "ESTATÍSTICAS";
+"Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "Mostra ou oculta a linha de medidores — os anéis de velocidade e as barras de GPU/CPU/RAM. Sua escolha é lembrada entre inicializações.";
+"Hide or show the metric graph. Your choice is remembered between launches." = "Mostra ou oculta o gráfico de métricas. Sua escolha é lembrada entre inicializações.";
+"Hide or show the stats — last request, load, today and server. Your choice is remembered between launches." = "Mostra ou oculta as estatísticas — última requisição, carga, hoje e servidor. Sua escolha é lembrada entre inicializações.";
 "Aggregates since midnight for today's requests, persisted across server restarts." = "Totais desde a meia-noite para as requisições de hoje; permanecem após reinícios do servidor.";
 "Requests completed today, from the server's lifetime counter minus the day's baseline. Works for adopted external servers too." = "Requisições concluídas hoje, do contador de tempo de vida do servidor menos a referência do dia. Também funciona com servidores externos adotados.";
 "Output tokens generated today, from the server's lifetime counter minus the day's baseline." = "Tokens de saída gerados hoje, do contador de tempo de vida do servidor menos a referência do dia.";

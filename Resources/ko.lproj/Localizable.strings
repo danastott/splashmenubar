@@ -389,6 +389,12 @@
 "%lld finished" = "%lld 완료";
 "Finished requests from this server's log; the newest 200 are listed." = "이 서버 로그의 완료된 요청; 최신 200개를 표시합니다.";
 "TODAY" = "오늘";
+"GAUGES" = "게이지";
+"GRAPH" = "차트";
+"STATS" = "통계";
+"Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "게이지 행(속도 링과 GPU/CPU/RAM 막대)을 표시하거나 숨깁니다. 선택 사항은 시작 사이에 기억됩니다.";
+"Hide or show the metric graph. Your choice is remembered between launches." = "메트릭 차트를 표시하거나 숨깁니다. 선택 사항은 시작 사이에 기억됩니다.";
+"Hide or show the stats — last request, load, today and server. Your choice is remembered between launches." = "통계(마지막 요청, 부하, 오늘, 서버)를 표시하거나 숨깁니다. 선택 사항은 시작 사이에 기억됩니다.";
 "Aggregates since midnight for today's requests, persisted across server restarts." = "오늘 자정부터의 오늘 요청 집계 값으로, 서버 재시작에도 유지됩니다.";
 "Requests completed today, from the server's lifetime counter minus the day's baseline. Works for adopted external servers too." = "오늘 완료된 요청 수(서버 lifetime 카운터에서 당일 기준선을 뺀 값). 외부 서버에서도 동작합니다.";
 "Output tokens generated today, from the server's lifetime counter minus the day's baseline." = "오늘 생성된 출력 토큰(서버 lifetime 카운터에서 당일 기준선을 뺀 값).";

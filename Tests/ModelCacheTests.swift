@@ -289,8 +289,9 @@ final class ModelCacheTests: XCTestCase {
 
         let r = try XCTUnwrap(
             ModelCache.downloadCommand(repo: "owner/repo", revision: "abc123"))
-        XCTAssertEqual(r.arguments.count, 4)
-        XCTAssertEqual(r.arguments[3], "abc123")
+        XCTAssertEqual(r.arguments.count, 5)
+        XCTAssertEqual(r.arguments[3], "--revision")
+        XCTAssertEqual(r.arguments[4], "abc123")
         XCTAssertTrue(r.display.contains("abc123"))
 
         // A ":VARIANT" suffix scopes the download: the id handed to
@@ -298,24 +299,41 @@ final class ModelCacheTests: XCTestCase {
         // suffix), the variant only feeds allow_patterns.
         let v = try XCTUnwrap(ModelCache.downloadCommand(
             repo: "unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M", revision: nil))
-        XCTAssertEqual(v.arguments.count, 4)
+        XCTAssertEqual(v.arguments.count, 5)
         XCTAssertEqual(v.arguments[2], "unsloth/Inkling-2-Mini-GGUF")
-        XCTAssertEqual(v.arguments[3],
+        XCTAssertEqual(v.arguments[3], "--patterns")
+        XCTAssertEqual(v.arguments[4],
                        "*-UD-Q4_K_M.gguf,*-UD-Q4_K_M-*-of-*.gguf," +
                        "UD-Q4_K_M/*.gguf,mmproj-*.gguf")
         XCTAssertTrue(v.display.contains("unsloth/Inkling-2-Mini-GGUF"))
         XCTAssertTrue(v.display.contains("UD-Q4_K_M"))
         XCTAssertFalse(v.display.contains("unsloth/Inkling-2-Mini-GGUF:"))
 
-        // Variant and revision together: revision stays argv[2], the
-        // patterns follow as argv[3].
+        // Variant and revision together: both flags appear cleanly.
         let vr = try XCTUnwrap(ModelCache.downloadCommand(
             repo: "owner/repo:Q4_K_M", revision: "abc123"))
-        XCTAssertEqual(vr.arguments.count, 5)
+        XCTAssertEqual(vr.arguments.count, 7)
         XCTAssertEqual(vr.arguments[2], "owner/repo")
-        XCTAssertEqual(vr.arguments[3], "abc123")
-        XCTAssertEqual(vr.arguments[4],
+        XCTAssertEqual(vr.arguments[3], "--revision")
+        XCTAssertEqual(vr.arguments[4], "abc123")
+        XCTAssertEqual(vr.arguments[5], "--patterns")
+        XCTAssertEqual(vr.arguments[6],
                        "*-Q4_K_M.gguf,*-Q4_K_M-*-of-*.gguf,Q4_K_M/*.gguf," +
                        "mmproj-*.gguf")
+    }
+
+    func testReposIgnoresHiddenFilesInSnapshots() throws {
+        try withCacheDir { cache in
+            try addSnapshot(cache, repo: "owner/repo",
+                            commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                            files: [("model.gguf", 10, nil)],
+                            date: Date())
+            let dsStore = cache.appendingPathComponent("models--owner--repo/snapshots/.DS_Store")
+            try Data([0x01]).write(to: dsStore)
+            let repos = ModelCache.repos(home: home)
+            XCTAssertEqual(repos.count, 1)
+            XCTAssertEqual(repos[0].versions.map(\.commit),
+                           ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"])
+        }
     }
 }

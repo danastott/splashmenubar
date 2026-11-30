@@ -119,6 +119,12 @@ final class MetricsStore: ObservableObject {
     /// "gpu", "cpu", "mem", "graph"), as "#RRGGBB" hex — the live copy the
     /// flyout renders from; the app persists it on every change.
     @Published var gaugeColors: [String: String] = [:]
+    /// The flyout's collapsible sections: the user's show/hide choice for
+    /// the gauge, graph and stats blocks (UI state, not from splash; the
+    /// app persists it to the config on every change).
+    @Published var gaugesExpanded = true
+    @Published var graphExpanded = true
+    @Published var statsExpanded = true
     /// Consecutive failed /status polls: the ready/alive flip waits for two,
     /// so one slow poll can't blip the menu bar's dot to yellow.
     private var pollFailureStreak = 0
