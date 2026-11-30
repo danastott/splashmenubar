@@ -13,6 +13,17 @@ With [Homebrew](https://brew.sh):
 brew install danastott/tap/splashmenubar
 ```
 
+Newer Homebrew versions refuse to load from a tap you haven't explicitly
+trusted. If the install fails with "Refusing to load cask
+`danastott/tap/splashmenubar` from untrusted tap `danastott/tap`", trust
+the tap first, then retry:
+
+```sh
+brew trust danastott/tap
+```
+
+(`brew trust --cask danastott/tap/splashmenubar` trusts just this cask.)
+
 To update to a newer release:
 
 ```sh
