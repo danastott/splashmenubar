@@ -805,13 +805,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Pinned flyout
 
     /// The flyout's section show/hide choices back onto the config and to
-    /// disk (app-only; the running server is untouched).
+    /// disk (app-only; the running server is untouched), and into the shared
+    /// SettingsModel, so an open Settings window can't Save a stale copy.
     private func persistSectionState() {
+        guard config.gaugesExpanded != store.gaugesExpanded ||
+              config.graphExpanded != store.graphExpanded ||
+              config.loadExpanded != store.loadExpanded ||
+              config.todayExpanded != store.todayExpanded ||
+              config.serverExpanded != store.serverExpanded else { return }
         config.gaugesExpanded = store.gaugesExpanded
         config.graphExpanded = store.graphExpanded
         config.loadExpanded = store.loadExpanded
         config.todayExpanded = store.todayExpanded
         config.serverExpanded = store.serverExpanded
+        settingsModel.gaugesExpanded = store.gaugesExpanded
+        settingsModel.graphExpanded = store.graphExpanded
+        settingsModel.loadExpanded = store.loadExpanded
+        settingsModel.todayExpanded = store.todayExpanded
+        settingsModel.serverExpanded = store.serverExpanded
         config.save()
     }
 
@@ -1563,13 +1574,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !settingsModel.resetToDefaultsApplied {
             new.gaugeColors = store.gaugeColors
         }
-        // The flyout's section show/hide choices live with the flyout (the
-        // header chevrons), not the form.
-        new.gaugesExpanded = store.gaugesExpanded
-        new.graphExpanded = store.graphExpanded
-        new.loadExpanded = store.loadExpanded
-        new.todayExpanded = store.todayExpanded
-        new.serverExpanded = store.serverExpanded
         // Saving Settings is the step the setup tip asks for.
         store.showSetupTip = false
         if new != config {
@@ -1579,6 +1583,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let themeChanged = new.theme != config.theme
             config = new
             store.gaugeColors = new.gaugeColors
+            // The flyout's collapsible sections take the form's choices live
+            // (after the config assignment, so the persist sinks see them as
+            // already saved).
+            store.gaugesExpanded = new.gaugesExpanded
+            store.graphExpanded = new.graphExpanded
+            store.loadExpanded = new.loadExpanded
+            store.todayExpanded = new.todayExpanded
+            store.serverExpanded = new.serverExpanded
             settingsModel.reload(from: new)
             if !new.save() {
                 let alert = NSAlert()

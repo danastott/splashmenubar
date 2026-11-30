@@ -247,6 +247,9 @@ final class SplashConfigTests: XCTestCase {
         let m = SettingsModel(config: c)
         // Before a reset, a Save carries the form's gauge colors through.
         XCTAssertEqual(m.asConfig.gaugeColors, ["tok": "#123456"])
+        // The section checkboxes open with the saved values...
+        XCTAssertFalse(m.asConfig.gaugesExpanded)
+        XCTAssertTrue(m.asConfig.serverExpanded)
         m.model = "custom/model:V"
         m.customModel = true
         m.port = "9999"
@@ -286,13 +289,12 @@ final class SplashConfigTests: XCTestCase {
         // A reset clears the gauge colors a following Save would carry.
         XCTAssertTrue(m.resetToDefaultsApplied)
         XCTAssertTrue(m.asConfig.gaugeColors.isEmpty)
-        // The flyout's section choices aren't form fields: the reset leaves
-        // them as saved, and the reset form carries them through on Save.
-        XCTAssertEqual(m.asConfig.gaugesExpanded, c.gaugesExpanded)
-        XCTAssertEqual(m.asConfig.graphExpanded, c.graphExpanded)
-        XCTAssertEqual(m.asConfig.loadExpanded, c.loadExpanded)
-        XCTAssertEqual(m.asConfig.todayExpanded, c.todayExpanded)
-        XCTAssertEqual(m.asConfig.serverExpanded, c.serverExpanded)
+        // ...and the reset form returns them to the defaults (all visible).
+        XCTAssertTrue(m.asConfig.gaugesExpanded)
+        XCTAssertTrue(m.asConfig.graphExpanded)
+        XCTAssertTrue(m.asConfig.loadExpanded)
+        XCTAssertTrue(m.asConfig.todayExpanded)
+        XCTAssertTrue(m.asConfig.serverExpanded)
 
         // Reloading from a saved config clears resetToDefaultsApplied and discards unsaved edits.
         m.reload(from: c)

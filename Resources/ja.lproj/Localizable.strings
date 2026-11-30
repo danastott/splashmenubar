@@ -558,3 +558,8 @@
 "Remove failed: %@" = "削除に失敗しました: %@";
 "Homebrew refuses to load the cask from an untrusted tap" = "Homebrew が信頼されていない tap からの cask の読み込みを拒否しています";
 "Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "ターミナルでこれを実行してから、もう一度更新してください:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar はこの cask だけを信頼します。)";
+"Flyout sections" = "フライアウトのセクション";
+"Gauges" = "ゲージ";
+"Graph" = "グラフ";
+"Load" = "ロード";
+"Today" = "今日";

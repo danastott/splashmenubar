@@ -558,3 +558,8 @@
 "Remove failed: %@" = "移除失败：%@";
 "Homebrew refuses to load the cask from an untrusted tap" = "Homebrew 拒绝从未受信任的 tap 加载 cask";
 "Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "在终端中运行以下命令，然后再次更新:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar 仅信任此 cask。)";
+"Flyout sections" = "浮窗部分";
+"Gauges" = "仪表";
+"Graph" = "图表";
+"Load" = "负载";
+"Today" = "今天";

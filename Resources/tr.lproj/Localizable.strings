@@ -559,3 +559,8 @@
 "Remove failed: %@" = "Kaldırma başarısız: %@";
 "Homebrew refuses to load the cask from an untrusted tap" = "Homebrew, güvenilmeyen bir tap'tan cask'ı yüklemeyi reddediyor";
 "Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "Bunu bir terminalde çalıştırın, ardından tekrar güncelleyin:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar yalnızca bu cask'a güvenir.)";
+"Flyout sections" = "Flyout bölümleri";
+"Gauges" = "Göstergeler";
+"Graph" = "Grafik";
+"Load" = "Yük";
+"Today" = "Bugün";

@@ -559,3 +559,8 @@
 "Remove failed: %@" = "Rimozione non riuscita: %@";
 "Homebrew refuses to load the cask from an untrusted tap" = "Homebrew rifiuta di caricare il cask da un tap non fidato";
 "Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "Esegui questo in un terminale, poi aggiorna di nuovo:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar fida solo di questo cask.)";
+"Flyout sections" = "Sezioni del flyout";
+"Gauges" = "Indicatori";
+"Graph" = "Grafico";
+"Load" = "Carico";
+"Today" = "Oggi";
