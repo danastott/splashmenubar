@@ -550,3 +550,5 @@
 "Removed %@ @ %@" = "已移除 %@ @ %@";
 "Removed model repo %@" = "已移除模型儲存庫 %@";
 "Remove failed: %@" = "移除失敗：%@";
+"Homebrew refuses to load the cask from an untrusted tap" = "Homebrew 拒絕從未受信任的 tap 載入 cask";
+"Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "在終端中執行以下指令，然後再次更新:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar 僅信任此 cask。)";

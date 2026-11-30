@@ -102,6 +102,11 @@ final class InstallModel: ObservableObject {
     /// can't show). The view shows a hint; the run keeps going.
     @Published var stalled = false
 
+    /// True when the run failed on Homebrew's "untrusted tap" refusal:
+    /// the view shows the `brew trust` command to run, and Copy Command
+    /// copies it.
+    @Published var trustRefusal = false
+
     private var proc: Process?
     private var cancelled = false
     private var lastOutputAt = Date()
@@ -160,6 +165,7 @@ final class InstallModel: ObservableObject {
         output = "$ \(commandLine)\n"
         phase = .running
         stalled = false
+        trustRefusal = false
         lastOutputAt = Date()
         launch(brew: brew, args: commands[0])
     }
@@ -213,6 +219,21 @@ final class InstallModel: ObservableObject {
                     } else {
                         self.phase = .succeeded
                     }
+                } else if AppUpdater.bestEffortCommands.contains(args),
+                          let next = self.pendingCommands.first {
+                    // brew trust failed (it can't prompt with stdin
+                    // closed) — continue; the upgrade below decides.
+                    self.pendingCommands.removeFirst()
+                    self.output += "\n$ brew \(next.joined(separator: " "))\n"
+                    self.launch(brew: brew, args: next)
+                } else if AppUpdater.isUntrustedTapRefusal(self.output) {
+                    // Homebrew 4.7+ won't load a cask from a tap the user
+                    // hasn't trusted; trust can't be answered
+                    // non-interactively, so hand the user the command.
+                    self.commandLine = AppUpdater.trustCommand
+                    self.trustRefusal = true
+                    self.phase = .failed(String(
+                        localized: "Homebrew refuses to load the cask from an untrusted tap"))
                 } else {
                     self.phase = .failed("brew exited with status \(finished.terminationStatus).")
                 }
@@ -276,6 +297,14 @@ struct InstallView: View {
 
             if model.stalled {
                 Text("No output for 5 minutes — brew may be waiting on the network, or on an Xcode license it can't ask for (run `sudo xcodebuild -license accept` in Terminal). The run keeps going; Cancel if it never finishes.")
+                    .font(.system(size: 11))
+                    .foregroundColor(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+
+            if model.trustRefusal {
+                Text("Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)")
                     .font(.system(size: 11))
                     .foregroundColor(.orange)
                     .frame(maxWidth: .infinity, alignment: .leading)

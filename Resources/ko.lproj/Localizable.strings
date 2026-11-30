@@ -549,3 +549,5 @@
 "Removed %@ @ %@" = "%@ @ %@ 삭제됨";
 "Removed model repo %@" = "모델 저장소 %@ 삭제됨";
 "Remove failed: %@" = "삭제 실패: %@";
+"Homebrew refuses to load the cask from an untrusted tap" = "Homebrew가 신뢰되지 않은 탭에서 cask를 불러오지 않습니다";
+"Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "터미널에서 이 명령을 실행한 후 다시 업데이트하세요:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar은 이 cask만 신뢰합니다.)";

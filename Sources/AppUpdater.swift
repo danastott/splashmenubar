@@ -30,6 +30,23 @@ enum AppUpdater {
     /// Installs the app once for a copy that isn't a Homebrew install yet.
     static var installCommand: String { "brew install \(tap)/\(cask)" }
 
+    /// The command that fixes an "untrusted tap" refusal; surfaced in the
+    /// update window when Homebrew refuses to load the cask.
+    static var trustCommand: String { "brew trust \(tap)" }
+
+    /// True when brew's output is the "untrusted tap" refusal
+    /// (Homebrew 4.7+): `Error: Refusing to load cask ... from untrusted
+    /// tap ...`.
+    static func isUntrustedTapRefusal(_ output: String) -> Bool {
+        output.contains("untrusted tap")
+    }
+
+    /// Commands whose failure doesn't stop the chain: `brew trust` can't
+    /// answer its prompt with stdin closed, so its exit status says nothing
+    /// about whether the tap is trusted — the later `upgrade` is the
+    /// authoritative check.
+    static let bestEffortCommands: Set<[String]> = [["trust", tap]]
+
     /// The running app's version, from the bundle ("1.0.3").
     static var currentVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0"

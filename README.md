@@ -240,8 +240,11 @@ UI refresh, speed graph span, auto-restart, launch options and appearance;
   release and, when one is newer than the running version, the flyout shows
   an update card — "Splash Menu Bar X.Y.Z available" (installed version
   underneath) with an **Update App** button. The button asks for
-  confirmation, then runs `brew tap danastott/tap`, `brew update` and
-  `brew upgrade --cask splashmenubar` in the same progress window. Once
+  confirmation, then runs `brew tap danastott/tap`, `brew trust danastott/tap`,
+  `brew update` and
+  `brew upgrade --cask splashmenubar` in the same progress window. If Homebrew
+  refuses to load the cask from an untrusted tap, the window shows the
+  `brew trust` command to run in a terminal first. Once
   the upgrade succeeds, the app asks whether to relaunch onto the new
   version. A copy that wasn't installed through Homebrew is pointed at
   `brew install danastott/tap/splashmenubar` instead.

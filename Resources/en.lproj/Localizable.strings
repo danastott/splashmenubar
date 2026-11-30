@@ -550,3 +550,5 @@
 "Removed %@ @ %@" = "Removed %@ @ %@";
 "Removed model repo %@" = "Removed model repo %@";
 "Remove failed: %@" = "Remove failed: %@";
+"Homebrew refuses to load the cask from an untrusted tap" = "Homebrew refuses to load the cask from an untrusted tap";
+"Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)";

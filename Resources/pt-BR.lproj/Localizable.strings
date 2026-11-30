@@ -549,3 +549,5 @@
 "Removed %@ @ %@" = "%@ @ %@ removido";
 "Removed model repo %@" = "Repositório de modelo %@ removido";
 "Remove failed: %@" = "Falha ao remover: %@";
+"Homebrew refuses to load the cask from an untrusted tap" = "O Homebrew recusa-se a carregar o cask a partir de um tap não confiável";
+"Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "Execute isso em um terminal e atualize novamente:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar confia apenas neste cask.)";
