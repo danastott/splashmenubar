@@ -138,7 +138,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.gaugeColors = config.gaugeColors
         store.gaugesExpanded = config.gaugesExpanded
         store.graphExpanded = config.graphExpanded
-        store.statsExpanded = config.statsExpanded
+        store.loadExpanded = config.loadExpanded
+        store.todayExpanded = config.todayExpanded
+        store.serverExpanded = config.serverExpanded
         if let warning = configLoadWarning {
             let alert = NSAlert()
             alert.alertStyle = .warning
@@ -272,18 +274,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // persists on every change (app-only, like the pin state — no
         // server restart). dropFirst skips the startup values copied in
         // above, which equal the config's.
-        Publishers.CombineLatest3(
-            store.$gaugesExpanded, store.$graphExpanded, store.$statsExpanded
-        )
-            .dropFirst()
-            .sink { [weak self] gauges, graph, stats in
-                guard let self else { return }
-                self.config.gaugesExpanded = gauges
-                self.config.graphExpanded = graph
-                self.config.statsExpanded = stats
-                self.config.save()
-            }
-            .store(in: &cancellables)
+        for section in [store.$gaugesExpanded, store.$graphExpanded,
+                        store.$loadExpanded, store.$todayExpanded,
+                        store.$serverExpanded] {
+            section
+                .dropFirst()
+                .sink { [weak self] _ in self?.persistSectionState() }
+                .store(in: &cancellables)
+        }
 
         // A server start is a natural moment to look for a splash release
         // that appeared while the app was out.
@@ -805,6 +803,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // MARK: - Pinned flyout
+
+    /// The flyout's section show/hide choices back onto the config and to
+    /// disk (app-only; the running server is untouched).
+    private func persistSectionState() {
+        config.gaugesExpanded = store.gaugesExpanded
+        config.graphExpanded = store.graphExpanded
+        config.loadExpanded = store.loadExpanded
+        config.todayExpanded = store.todayExpanded
+        config.serverExpanded = store.serverExpanded
+        config.save()
+    }
 
     /// Persists the flyout's pin state and, while pinned, its top-left
     /// corner (the frame's minX/maxY — AppKit's origin is bottom-left), so a
@@ -1558,7 +1567,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // header chevrons), not the form.
         new.gaugesExpanded = store.gaugesExpanded
         new.graphExpanded = store.graphExpanded
-        new.statsExpanded = store.statsExpanded
+        new.loadExpanded = store.loadExpanded
+        new.todayExpanded = store.todayExpanded
+        new.serverExpanded = store.serverExpanded
         // Saving Settings is the step the setup tip asks for.
         store.showSetupTip = false
         if new != config {

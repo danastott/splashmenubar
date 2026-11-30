@@ -391,10 +391,11 @@
 "TODAY" = "今天";
 "GAUGES" = "仪表盘";
 "GRAPH" = "图表";
-"STATS" = "统计";
 "Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "显示或隐藏仪表盘行——速度圆环和 GPU/CPU/RAM 条形。选择会在启动之间记住。";
 "Hide or show the metric graph. Your choice is remembered between launches." = "显示或隐藏指标图表。选择会在启动之间记住。";
-"Hide or show the stats — last request, load, today and server. Your choice is remembered between launches." = "显示或隐藏统计——最近请求、负载、今天和服务器。选择会在启动之间记住。";
+"Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches." = "显示或隐藏负载部分——自 splash 启动以来的总计和平均。选择会在启动之间记住。";
+"Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches." = "显示或隐藏今天部分——今天 0 点以来今日请求的汇总,跨服务器重启持久保存。选择会在启动之间记住。";
+"Hide or show the server section — what splash is serving and where. Your choice is remembered between launches." = "显示或隐藏服务器部分——splash 正在提供什么以及在哪里。选择会在启动之间记住。";
 "Aggregates since midnight for today's requests, persisted across server restarts." = "今天 0 点以来今日请求的汇总,跨服务器重启持久保存。";
 "Requests completed today, from the server's lifetime counter minus the day's baseline. Works for adopted external servers too." = "今天完成的请求数,来自服务器累计计数器减去当日的基准值。对外部接管的服务器同样有效。";
 "Output tokens generated today, from the server's lifetime counter minus the day's baseline." = "今天生成的输出 token 数,来自服务器累计计数器减去当日的基准值。";

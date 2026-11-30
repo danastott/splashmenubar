@@ -107,28 +107,33 @@ struct MetricsView: View {
             if store.graphExpanded {
                 graphSection
             }
-            sectionHeader("STATS", expanded: store.statsExpanded,
-                          help: "Hide or show the stats — last request, load, today and server. Your choice is remembered between launches.") {
-                store.statsExpanded.toggle()
+            // Log-derived; an adopted (external) server has no log for the
+            // app to parse, and /status carries no per-request record —
+            // show the section only once a request has actually finished.
+            if store.last != nil {
+                sectionLabel("LAST REQUEST",
+                             help: "Figures for the most recently finished request, from splash's Done log line.")
+                lastRequest
             }
-            if store.statsExpanded {
-                // Log-derived; an adopted (external) server has no log for
-                // the app to parse, and /status carries no per-request
-                // record — show the section only once a request has
-                // actually finished.
-                if store.last != nil {
-                    sectionLabel("LAST REQUEST",
-                                 help: "Figures for the most recently finished request, from splash's Done log line.")
-                    lastRequest
-                }
-                sectionLabel("LOAD",
-                             help: "Server-wide totals and averages since splash started.")
+            sectionHeader("LOAD", expanded: store.loadExpanded,
+                          help: "Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches.") {
+                store.loadExpanded.toggle()
+            }
+            if store.loadExpanded {
                 load
-                sectionLabel("TODAY",
-                             help: "Aggregates since midnight for today's requests, persisted across server restarts.")
+            }
+            sectionHeader("TODAY", expanded: store.todayExpanded,
+                          help: "Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches.") {
+                store.todayExpanded.toggle()
+            }
+            if store.todayExpanded {
                 todayStats
-                sectionLabel("SERVER",
-                             help: "What splash is serving and where.")
+            }
+            sectionHeader("SERVER", expanded: store.serverExpanded,
+                          help: "Hide or show the server section — what splash is serving and where. Your choice is remembered between launches.") {
+                store.serverExpanded.toggle()
+            }
+            if store.serverExpanded {
                 serverInfo
             }
         }

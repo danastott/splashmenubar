@@ -392,10 +392,11 @@
 "TODAY" = "TODAY";
 "GAUGES" = "GAUGES";
 "GRAPH" = "GRAPH";
-"STATS" = "STATS";
 "Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches.";
 "Hide or show the metric graph. Your choice is remembered between launches." = "Hide or show the metric graph. Your choice is remembered between launches.";
-"Hide or show the stats — last request, load, today and server. Your choice is remembered between launches." = "Hide or show the stats — last request, load, today and server. Your choice is remembered between launches.";
+"Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches." = "Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches.";
+"Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches." = "Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches.";
+"Hide or show the server section — what splash is serving and where. Your choice is remembered between launches." = "Hide or show the server section — what splash is serving and where. Your choice is remembered between launches.";
 "Aggregates since midnight for today's requests, persisted across server restarts." = "Aggregates since midnight for today's requests, persisted across server restarts.";
 "Requests completed today, from the server's lifetime counter minus the day's baseline. Works for adopted external servers too." = "Requests completed today, from the server's lifetime counter minus the day's baseline. Works for adopted external servers too.";
 "Output tokens generated today, from the server's lifetime counter minus the day's baseline." = "Output tokens generated today, from the server's lifetime counter minus the day's baseline.";

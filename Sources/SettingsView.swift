@@ -249,7 +249,9 @@ final class SettingsModel: ObservableObject {
         // header chevrons), not the form.
         c.gaugesExpanded = base.gaugesExpanded
         c.graphExpanded = base.graphExpanded
-        c.statsExpanded = base.statsExpanded
+        c.loadExpanded = base.loadExpanded
+        c.todayExpanded = base.todayExpanded
+        c.serverExpanded = base.serverExpanded
         // Gauge colors live in the flyout (right-click), not the form: a
         // Save carries the current picks through — or clears them after
         // "Reset to defaults".

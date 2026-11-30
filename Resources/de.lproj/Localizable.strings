@@ -392,10 +392,11 @@
 "TODAY" = "HEUTE";
 "GAUGES" = "ANZEIGEN";
 "GRAPH" = "DIAGRAMM";
-"STATS" = "STATISTIK";
 "Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "Blendet die Anzeigenzeile ein oder aus — die Geschwindigkeitsringe und die GPU/CPU/RAM-Balken. Die Auswahl wird zwischen Starts gemerkt.";
 "Hide or show the metric graph. Your choice is remembered between launches." = "Blendet das Metrikdiagramm ein oder aus. Die Auswahl wird zwischen Starts gemerkt.";
-"Hide or show the stats — last request, load, today and server. Your choice is remembered between launches." = "Blendet die Statistiken ein oder aus — letzter Request, Last, heute und Server. Die Auswahl wird zwischen Starts gemerkt.";
+"Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches." = "Blendet den Lastbereich ein oder aus — serverweite Summen und Durchschnittswerte seit Serverstart. Die Auswahl wird zwischen Starts gemerkt.";
+"Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches." = "Blendet den Bereich für heute ein oder aus — Summen seit Mitternacht für die Anfragen von heute, bleibt über Server-Neustarts hinweg erhalten. Die Auswahl wird zwischen Starts gemerkt.";
+"Hide or show the server section — what splash is serving and where. Your choice is remembered between launches." = "Blendet den Serverbereich ein oder aus — was splash bereitstellt und wo. Die Auswahl wird zwischen Starts gemerkt.";
 "Aggregates since midnight for today's requests, persisted across server restarts." = "Aufsummiert seit Mitternacht für die Anfragen von heute, bleibt über Server-Neustarts hinweg erhalten.";
 "Requests completed today, from the server's lifetime counter minus the day's baseline. Works for adopted external servers too." = "Heute abgeschlossene Anfragen, aus dem Lebensdauer-Zähler des Servers minus dem Tages-Startwert. Funktioniert auch für übernommene externe Server.";
 "Output tokens generated today, from the server's lifetime counter minus the day's baseline." = "Heute generierte Ausgabe-Tokens, aus dem Lebensdauer-Zähler des Servers minus dem Tages-Startwert.";

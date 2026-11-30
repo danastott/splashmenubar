@@ -158,9 +158,15 @@ struct SplashConfig: Codable, Equatable {
     /// App setting, not a splash flag: whether the flyout's graph section
     /// (the tabbed metric sparkline) is expanded.
     var graphExpanded: Bool = true
-    /// App setting, not a splash flag: whether the flyout's stats section
-    /// (LAST REQUEST, LOAD, TODAY and SERVER) is expanded.
-    var statsExpanded: Bool = true
+    /// App setting, not a splash flag: whether the flyout's LOAD section
+    /// (server-wide totals and averages) is expanded.
+    var loadExpanded: Bool = true
+    /// App setting, not a splash flag: whether the flyout's TODAY section
+    /// (aggregates since midnight) is expanded.
+    var todayExpanded: Bool = true
+    /// App setting, not a splash flag: whether the flyout's SERVER section
+    /// (model, cache, health and weights) is expanded.
+    var serverExpanded: Bool = true
 
     /// A persisted top-left screen corner.
     struct PanelTopLeft: Codable, Equatable {
@@ -232,7 +238,9 @@ struct SplashConfig: Codable, Equatable {
          notifications: [String: Bool] = [:],
          gaugesExpanded: Bool = true,
          graphExpanded: Bool = true,
-         statsExpanded: Bool = true) {
+         loadExpanded: Bool = true,
+         todayExpanded: Bool = true,
+         serverExpanded: Bool = true) {
         self.model = model
         self.port = port
         self.maxMemory = maxMemory
@@ -266,7 +274,9 @@ struct SplashConfig: Codable, Equatable {
         self.notifications = notifications
         self.gaugesExpanded = gaugesExpanded
         self.graphExpanded = graphExpanded
-        self.statsExpanded = statsExpanded
+        self.loadExpanded = loadExpanded
+        self.todayExpanded = todayExpanded
+        self.serverExpanded = serverExpanded
     }
 
     /// Tolerates older/minimal config files: every field beyond model and
@@ -308,10 +318,14 @@ struct SplashConfig: Codable, Equatable {
         theme = (try? c.decodeIfPresent(UITheme.self, forKey: .theme)) ?? .system
         temperatureUnit = (try? c.decodeIfPresent(TemperatureUnit.self, forKey: .temperatureUnit)) ?? .system
         gaugeColors = try c.decodeIfPresent([String: String].self, forKey: .gaugeColors) ?? [:]
-        // Files from before the sections were collapsible load expanded.
+        // Files from before the sections were collapsible load expanded
+        // (the legacy single stats flag is seeded in load(), which sees the
+        // raw data).
         gaugesExpanded = try c.decodeIfPresent(Bool.self, forKey: .gaugesExpanded) ?? true
         graphExpanded = try c.decodeIfPresent(Bool.self, forKey: .graphExpanded) ?? true
-        statsExpanded = try c.decodeIfPresent(Bool.self, forKey: .statsExpanded) ?? true
+        loadExpanded = try c.decodeIfPresent(Bool.self, forKey: .loadExpanded) ?? true
+        todayExpanded = try c.decodeIfPresent(Bool.self, forKey: .todayExpanded) ?? true
+        serverExpanded = try c.decodeIfPresent(Bool.self, forKey: .serverExpanded) ?? true
     }
 
     /// The user-picked color for a gauge, parsed from its stored hex; nil =
@@ -343,7 +357,27 @@ struct SplashConfig: Codable, Equatable {
                     "Saved settings could not be read, so the defaults are in use. "
                     + "The unreadable file was moved to ~/.splashmenubar.json.bak.")
         }
-        return (sanitize(raw), nil)
+        return (sanitize(seedLegacySectionFlags(raw, in: data)), nil)
+    }
+
+    /// The build that first made the stats block collapsible stored a single
+    /// `statsExpanded` flag. Seed the per-section flags from it (an explicit
+    /// per-section value wins), so a collapsed block stays collapsed after it
+    /// splits into LOAD, TODAY and SERVER.
+    private static func seedLegacySectionFlags(_ cfg: SplashConfig, in data: Data) -> SplashConfig {
+        struct Legacy: Decodable {
+            var loadExpanded: Bool?
+            var todayExpanded: Bool?
+            var serverExpanded: Bool?
+            var statsExpanded: Bool?
+        }
+        guard let m = try? JSONDecoder().decode(Legacy.self, from: data),
+              let stats = m.statsExpanded else { return cfg }
+        var c = cfg
+        c.loadExpanded = m.loadExpanded ?? stats
+        c.todayExpanded = m.todayExpanded ?? stats
+        c.serverExpanded = m.serverExpanded ?? stats
+        return c
     }
 
     /// The file is hand-editable, so valid JSON can still carry out-of-range

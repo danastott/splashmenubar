@@ -17,7 +17,9 @@ final class SplashConfigTests: XCTestCase {
         c.pinnedPanelTopLeft = SplashConfig.PanelTopLeft(x: 123.5, y: 640.0)
         c.gaugesExpanded = false
         c.graphExpanded = false
-        c.statsExpanded = false
+        c.loadExpanded = false
+        c.todayExpanded = false
+        c.serverExpanded = false
         // Toggle away from the default so a field missing from the encoded
         // JSON would be caught (the decoder's default would restore it).
         c.notifications[NotificationKind.requestFinished.rawValue] = true
@@ -78,13 +80,43 @@ final class SplashConfigTests: XCTestCase {
         // Files from before the sections were collapsible load expanded.
         XCTAssertTrue(c.gaugesExpanded)
         XCTAssertTrue(c.graphExpanded)
-        XCTAssertTrue(c.statsExpanded)
+        XCTAssertTrue(c.loadExpanded)
+        XCTAssertTrue(c.todayExpanded)
+        XCTAssertTrue(c.serverExpanded)
         // No `notifications` map: the kind defaults apply (request-finished
         // off, the rest on).
         XCTAssertFalse(c.notificationsEnabled(.requestFinished))
         for kind in NotificationKind.allCases where kind != .requestFinished {
             XCTAssertTrue(c.notificationsEnabled(kind), "\(kind)")
         }
+    }
+
+    /// A file written by the build that stored one flag for the whole stats
+    /// block seeds the per-section flags from it (load(), which sees the raw
+    /// data), so a collapsed block stays collapsed after it splits into
+    /// LOAD, TODAY and SERVER.
+    func testLegacyStatsFlagSeedsSectionFlags() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("splashmb-cfg-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        SplashConfig.configURLOverride = dir.appendingPathComponent(".splashmenubar.json")
+        defer { SplashConfig.configURLOverride = nil }
+
+        try #"{"model":"m","port":1,"statsExpanded":false}"#
+            .write(to: SplashConfig.configURL, atomically: true, encoding: .utf8)
+        let c = SplashConfig.load().config
+        XCTAssertFalse(c.loadExpanded)
+        XCTAssertFalse(c.todayExpanded)
+        XCTAssertFalse(c.serverExpanded)
+
+        // An explicit per-section flag beats the legacy seed.
+        try #"{"model":"m","port":1,"statsExpanded":false,"loadExpanded":true}"#
+            .write(to: SplashConfig.configURL, atomically: true, encoding: .utf8)
+        let p = SplashConfig.load().config
+        XCTAssertTrue(p.loadExpanded)
+        XCTAssertFalse(p.todayExpanded)
+        XCTAssertFalse(p.serverExpanded)
     }
 
     /// Appearance and gauge colors persist, and a file written before they
@@ -258,7 +290,9 @@ final class SplashConfigTests: XCTestCase {
         // them as saved, and the reset form carries them through on Save.
         XCTAssertEqual(m.asConfig.gaugesExpanded, c.gaugesExpanded)
         XCTAssertEqual(m.asConfig.graphExpanded, c.graphExpanded)
-        XCTAssertEqual(m.asConfig.statsExpanded, c.statsExpanded)
+        XCTAssertEqual(m.asConfig.loadExpanded, c.loadExpanded)
+        XCTAssertEqual(m.asConfig.todayExpanded, c.todayExpanded)
+        XCTAssertEqual(m.asConfig.serverExpanded, c.serverExpanded)
 
         // Reloading from a saved config clears resetToDefaultsApplied and discards unsaved edits.
         m.reload(from: c)
