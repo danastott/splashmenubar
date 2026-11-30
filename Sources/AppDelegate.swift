@@ -60,6 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// applicationDidFinishLaunching shows it.
     private var configLoadWarning: String?
     private var cancellables = Set<AnyCancellable>()
+    /// The menu bar mark's alpha: solid while a model serves, faint otherwise.
+    private var menuBarServing = false
 
     private var panel: MetricsPanel?
     private var panelVisible = false
@@ -108,6 +110,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var modelManageModel: ModelManageModel?
     private var installWindow: NSWindow?
     private var installModel: InstallModel?
+    /// Each "update available" fact is logged once per launch, not on
+    /// every check (the checks repeat on each server start).
+    private var announcedSplashUpdate = false
+    private var announcedAppUpdate = false
     private var pollTask: Task<Void, Never>?
     /// Scans for a splash started outside the app while none is connected.
     private var discoveryTask: Task<Void, Never>?
@@ -126,6 +132,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // No settings file yet: this is the app's first launch.
         let firstLaunch = !FileManager.default.fileExists(atPath: SplashConfig.configURL.path)
+        AppLog.shared.log(String(
+            format: String(localized: "App started — Splash Menu Bar %@"),
+            appVersion))
         store.gaugeColors = config.gaugeColors
         if let warning = configLoadWarning {
             let alert = NSAlert()
@@ -142,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
             // Splash's own mark, faint until a model serves (as the Splash app shows it).
+            // Template: the system tints it for the menu bar's appearance.
             button.image = SplashMark.menuBarImage(serving: false)
             button.image?.accessibilityDescription = "Splash"
             button.imagePosition = .imageLeading
@@ -161,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.postCrashNotificationIfNeeded(info)
             }
             self.store.state = s
+            self.logServerState(s)
         }
 
         Publishers.CombineLatest(
@@ -222,9 +233,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] serving in
-                let image = SplashMark.menuBarImage(serving: serving)
-                image.accessibilityDescription = "Splash"
-                self?.statusItem?.button?.image = image
+                guard let self else { return }
+                self.menuBarServing = serving
+                self.updateMenuBarImage()
             }
             .store(in: &cancellables)
 
@@ -306,6 +317,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forName: NSWindow.willCloseNotification, object: nil, queue: .main
         ) { [weak self] note in
             self?.windowWillClose(note)
+        }
+
+        // Identify the Settings window when it becomes key, by identity —
+        // every other window kind is excluded in isSettingsWindow.
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let self, let w = note.object as? NSWindow,
+                  w !== self.settingsWindowRef, self.isSettingsWindow(w) else { return }
+            self.settingsWindowRef = w
         }
 
         // Debug hook: SPLASHMB_AUTOSHOW=panel|settings|both opens the flyout,
@@ -394,6 +415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         persistPanelState()
+
         // Quitting the app stops our child and its engine (waiting briefly so
         // nothing is orphaned) but leaves an externally started server alone
         // — unless the quit dialog's checkbox left the app's own server
@@ -401,6 +423,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !leaveServerRunningOnQuit {
             proc.stopChildBeforeQuit()
         }
+    }
+
+    /// Redraws the menu bar mark, fading it in once a model is serving.
+    private func updateMenuBarImage() {
+        guard let button = statusItem?.button else { return }
+        let image = SplashMark.menuBarImage(serving: menuBarServing)
+        image.accessibilityDescription = "Splash"
+        button.image = image
     }
 
     /// Sets the status item text; a "●" is drawn yellow while starting and
@@ -433,7 +463,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if panelVisible {
             dismissPanel()
         } else {
-            showPanel(anchor: button, anchorWindow: win)
+            showPanel(anchor: button, anchorWindow: win, keepingTopLeft: savedPinnedTopLeft())
         }
     }
 
@@ -451,6 +481,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `keepingTopLeft`: rebuild at this top-left corner (a pinned flyout the
     /// user moved) instead of under the status item.
     private func showPanel(anchor: NSButton, anchorWindow: NSWindow, keepingTopLeft: NSPoint? = nil) {
+        // Never stack panels: a stray showPanel must not leave behind an
+        // orphaned flyout the app can no longer close.
+        if panel != nil { closePanel() }
         let visible = (anchorWindow.screen ?? NSScreen.main)?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 360, height: 640)
 
@@ -767,17 +800,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         config.save()
     }
 
-    /// Re-opens a previously pinned flyout, at its saved corner when that
-    /// corner is still on a screen (a monitor may have gone away).
-    private func restorePinnedPanel() {
-        guard let button = statusItem.button, let win = button.window,
-              !panelVisible else { return }
+    /// The pinned flyout's saved corner (top-left), when that corner is
+    /// still on a screen (a monitor may have gone away) — nil when
+    /// unpinned, so the flyout anchors under the status item.
+    private func savedPinnedTopLeft() -> NSPoint? {
         var topLeft = config.pinnedPanelTopLeft.map { NSPoint(x: $0.x, y: $0.y) }
         if let tl = topLeft,
            !NSScreen.screens.contains(where: { $0.frame.contains(tl) }) {
             topLeft = nil
         }
-        showPanel(anchor: button, anchorWindow: win, keepingTopLeft: topLeft)
+        return topLeft
+    }
+
+    /// Re-opens a previously pinned flyout, at its saved corner.
+    private func restorePinnedPanel() {
+        guard let button = statusItem.button, let win = button.window,
+              !panelVisible else { return }
+        showPanel(anchor: button, anchorWindow: win, keepingTopLeft: savedPinnedTopLeft())
     }
 
     // MARK: - Gauge colors
@@ -857,6 +896,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         output: self.store.totalOutputTokens,
                         serverPort: port
                     )
+
                 } else {
                     self.store.markPollFailed()
                 }
@@ -869,35 +909,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func handleAction(_ action: MenuAction) {
         switch action {
         case .start:
+            AppLog.shared.log(String(localized: "Start requested"))
             store.showSetupTip = false
             dismissPanel()
             startServer()
         case .stop:
             dismissPanel()
-            guard confirm("Stop the splash server?",
-                          info: "In-flight requests finish within the stop grace (Settings), then the model is unloaded.",
-                          button: "Stop") else { return }
-            store.resetForRestart()
-            if !proc.ownsRunningChild {
-                // An adopted server has no termination handler to report its
-                // exit: settle the state now, else it keeps saying running.
-                store.state = .stopped
-            }
-            proc.stop()
+            stopServer()
         case .restart:
             dismissPanel()
-            guard confirm("Restart the splash server?",
-                          info: "Requests in progress are cancelled and the model is reloaded with the current settings.",
-                          button: "Restart") else { return }
-            store.resetForRestart()
-            store.serverPort = nil   // ours restarts on the configured port
-            proc.restart(with: config)
+            restartServer()
         case .settings:
             dismissPanel()
             openSettings()
         case .requests:
             dismissPanel()
             openRequestLog()
+        case .logs:
+            dismissPanel()
+            openLogs()
         case .switchModel(let id):
             dismissPanel()
             switchModel(to: id)
@@ -930,6 +960,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // ⌘Q get the same confirmation.
             dismissPanel()
             NSApp.terminate(nil)
+        }
+    }
+
+    /// The flyout's Stop: the same confirmation and graceful stop.
+    private func stopServer() {
+        guard confirm("Stop the splash server?",
+                      info: "In-flight requests finish within the stop grace (Settings), then the model is unloaded.",
+                      button: "Stop") else { return }
+        AppLog.shared.log(String(localized: "Stop requested"))
+        store.resetForRestart()
+        if !proc.ownsRunningChild {
+            // An adopted server has no termination handler to report its
+            // exit: settle the state now, else it keeps saying running.
+            store.state = .stopped
+        }
+        proc.stop()
+    }
+
+    /// The flyout's Restart.
+    private func restartServer() {
+        guard confirm("Restart the splash server?",
+                      info: "Requests in progress are cancelled and the model is reloaded with the current settings.",
+                      button: "Restart") else { return }
+        AppLog.shared.log(String(localized: "Restart requested"))
+        store.resetForRestart()
+        store.serverPort = nil   // ours restarts on the configured port
+        proc.restart(with: config)
+    }
+
+    /// The App log channel's record of our child's state transitions. An
+    /// adopted server has no process to report, so its state settles in
+    /// the store directly and its lifecycle is logged at the adopt and
+    /// stop sites instead.
+    private func logServerState(_ s: SplashState) {
+        let port = store.serverPort ?? config.port
+        switch s {
+        case .starting:
+            AppLog.shared.log(String(
+                format: String(localized: "Starting splash server on port %lld"), port))
+        case .running:
+            AppLog.shared.log(String(
+                format: String(localized: "splash server ready on port %lld"), port))
+        case .stopped:
+            AppLog.shared.log(String(localized: "splash server stopped"))
+        case .crashed(let info):
+            AppLog.shared.log(String(
+                format: String(localized: "splash server failed: %@"), info.description),
+                level: .error)
         }
     }
 
@@ -1032,6 +1110,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 1.7.4+), so the state shows starting until the first /status answers
     /// (the poll loop settles it back — state tracks our child only).
     private func adopt(port: Int, starting: Bool = false) {
+        AppLog.shared.log(String(
+            format: String(localized: "Adopted splash server on port %lld"), port))
         let external = port == config.port ? nil : port
         store.serverPort = external
         proc.externalPort = external
@@ -1177,6 +1257,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.store.installedVersion = installed
             self.store.latestVersion = latest
+            if self.store.updateAvailable, !self.announcedSplashUpdate {
+                self.announcedSplashUpdate = true
+                AppLog.shared.log(String(
+                    format: String(localized: "splash %@ is available (installed %@)"),
+                    latest ?? "?", installed ?? "?"))
+            }
         }
     }
 
@@ -1208,6 +1294,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let view = InstallView(model: model) { [weak self] updated in
             guard let self else { return }
             self.closeInstallWindow()
+            if updated {
+                AppLog.shared.log(String(
+                    format: String(localized: "splash updated to %@"),
+                    self.store.latestVersion ?? "?"))
+            }
             self.checkSplashUpdate()
             guard updated else { return }
             // The running server (if any) still uses the old binary until it
@@ -1216,6 +1307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   self.confirm(String(localized: "Restart the splash server?"),
                                info: String(localized: "splash was updated, but the running server still uses the old version until it restarts. Requests in progress are cancelled."),
                                button: String(localized: "Restart")) else { return }
+            AppLog.shared.log(String(localized: "Restart requested"))
             self.store.resetForRestart()
             self.store.serverPort = nil   // ours restarts on the configured port
             self.proc.restart(with: self.config)
@@ -1244,6 +1336,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let latest = await AppUpdater.fetchLatestVersion()
             self.store.appInstalledVersion = AppUpdater.currentVersion
             self.store.appLatestVersion = latest
+            if self.store.appUpdateAvailable, !self.announcedAppUpdate {
+                self.announcedAppUpdate = true
+                AppLog.shared.log(String(
+                    format: String(localized: "Splash Menu Bar %@ is available (running %@)"),
+                    latest ?? "?", AppUpdater.currentVersion))
+            }
         }
     }
 
@@ -1294,6 +1392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard self.confirm(String(localized: "Restart Splash Menu Bar?"),
                                info: String(localized: "The new version starts now; anything in progress in this one is lost."),
                                button: String(localized: "Restart")) else { return }
+            AppLog.shared.log(String(localized: "Relaunching Splash Menu Bar"))
             self.relaunchApp()
         }
         let w = NSWindow(contentViewController: NSHostingController(rootView: view))
@@ -1347,6 +1446,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// the frontmost app's windows.
     private func openSettings() {
         NSApp.activate(ignoringOtherApps: true)
+        // The flyout — even pinned — yields to the window it opened; the
+        // window's close brings it back (windowWillClose → reopenPanel).
+        DispatchQueue.main.async { [weak self] in self?.closePanel() }
         // The Settings scene installs a "Settings…" item (⌘,) in the app
         // menu whose action is SwiftUI's internal menuAction: — perform
         // the item itself rather than guessing a selector.
@@ -1364,23 +1466,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         where NSApp.sendAction(sel, to: nil, from: nil) { break }
     }
 
-    /// The standard Settings scene's window: the app's only non-panel,
-    /// non-status-bar window besides the install and manage-models windows
-    /// (the tabbed title is the current tab's name, so the window can't be
-    /// found by its title).
-    private func settingsWindow() -> NSWindow? {
-        NSApp.windows.first { w in
-            !(w is NSPanel)
-            && !w.className.contains("StatusBar")
-            && w !== installWindow
-            && w !== modelManageWindow
-        }
+    /// The standard Settings scene's window, captured by identity when it
+    /// becomes key. A search over `NSApp.windows` can't distinguish it from
+    /// transient windows — the flyout's `.help` tooltips are `TUINSWindow`s
+    /// and their close must never be mistaken for the Settings window
+    /// (that mistake reopens a second, orphaned flyout).
+    private var settingsWindowRef: NSWindow?
+
+    /// Whether `w` is the Settings scene's window: the only non-panel,
+    /// non-status-bar window that isn't one of the app's own windows (the
+    /// tabbed title is the current tab's name, so the window can't be found
+    /// by its title either).
+    private func isSettingsWindow(_ w: NSWindow) -> Bool {
+        !(w is NSPanel)
+        && !w.className.contains("StatusBar")
+        && w !== installWindow
+        && w !== modelManageWindow
+        && w !== requestLogWindow
+        && w !== logsWindow
     }
 
     /// Closes the settings window (Save and Cancel both end here; the
     /// title bar's close button goes through windowWillClose directly).
     func dismissSettings() {
-        (settingsWindow() ?? NSApp.keyWindow)?.performClose(nil)
+        (settingsWindowRef ?? NSApp.keyWindow)?.performClose(nil)
     }
 
     /// What Save does: validate the system-side change, then persist the
@@ -1418,6 +1527,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Only splash options restart the server; the refresh
             // interval is the app's own and applies on the next poll.
             let serverChanged = new.serveArguments != config.serveArguments
+            let themeChanged = new.theme != config.theme
             config = new
             if !new.save() {
                 let alert = NSAlert()
@@ -1442,6 +1552,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // The flyout holds a copy of the config; a pinned one stays
             // open, so rebuild it with the new settings in place.
             rebuildPanelIfVisible()
+            // An open logs window reads its theme at build time; like the
+            // flyout it takes a changed theme on Save.
+            if themeChanged, let w = logsWindow {
+                w.contentView = NSHostingView(rootView: logsRoot())
+            }
         }
         dismissSettings()
     }
@@ -1462,6 +1577,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                           button: String(localized: "Switch")) else { return }
         }
         config = new
+        AppLog.shared.log(String(format: String(localized: "Model switched to %@"), id))
         if !new.save() {
             let alert = NSAlert()
             alert.alertStyle = .warning
@@ -1521,11 +1637,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Opens the log of finished requests (from the server's log — an
     /// adopted, externally started server has no log, so its window is
-    /// empty by design). Reopening focuses the existing window.
+    /// empty by design). Reopening focuses the existing window. Either way
+    /// the flyout — even pinned — yields to the window; its close brings
+    /// the flyout back (windowWillClose → reopenPanel).
     func openRequestLog() {
         if let w = requestLogWindow {
             NSApp.activate(ignoringOtherApps: true)
             w.makeKeyAndOrderFront(nil)
+            DispatchQueue.main.async { [weak self] in self?.closePanel() }
             return
         }
         let view = RequestLogView(store: store)
@@ -1535,6 +1654,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         w.isReleasedWhenClosed = false
         w.center()
         requestLogWindow = w
+        NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async { [weak self] in self?.closePanel() }
+        w.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: - Logs window
+
+    private var logsWindow: NSWindow?
+
+    /// The window's root: the log channels plus the same theme the flyout
+    /// applies. `applySettings` rebuilds it when the theme changes.
+    private func logsRoot() -> some View {
+        LogsDialogView(store: store)
+            .preferredColorScheme(config.theme.colorScheme)
+    }
+
+    /// Opens the Logs window (the app's and the server's log channels).
+    /// Reopening focuses the existing window. Closing the window is
+    /// otherwise side-effect-free: polling and the server keep running.
+    /// Either way the flyout — even pinned — yields to the window; its
+    /// close brings the flyout back (windowWillClose → reopenPanel).
+    func openLogs() {
+        if let w = logsWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            w.makeKeyAndOrderFront(nil)
+            DispatchQueue.main.async { [weak self] in self?.closePanel() }
+            return
+        }
+        let w = NSWindow(contentViewController: NSHostingController(rootView: logsRoot()))
+        w.title = String(localized: "Splash Menu Bar — Logs")
+        w.styleMask = [.titled, .closable]
+        w.isReleasedWhenClosed = false
+        w.center()
+        logsWindow = w
         NSApp.activate(ignoringOtherApps: true)
         DispatchQueue.main.async { [weak self] in self?.closePanel() }
         w.makeKeyAndOrderFront(nil)
@@ -1552,7 +1705,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func reopenPanel() {
         guard let button = statusItem.button, let win = button.window, !panelVisible else { return }
-        showPanel(anchor: button, anchorWindow: win)
+        showPanel(anchor: button, anchorWindow: win, keepingTopLeft: savedPinnedTopLeft())
     }
 }
 
@@ -1577,10 +1730,8 @@ extension AppDelegate {
             return
         }
         if w === modelManageWindow {
-            // Decide the flyout's fate before clearing the reference:
-            // settingsWindow() excludes the manage window by identity,
-            // which only works while modelManageWindow still points at it.
-            let settingsOpen = settingsWindow() != nil
+            // Decide the flyout's fate before clearing the reference.
+            let settingsOpen = settingsWindowRef != nil
             // Stop a running download so it isn't orphaned (the Close
             // button is disabled while one runs, but a title-bar close
             // isn't).
@@ -1601,14 +1752,22 @@ extension AppDelegate {
             reopenPanel()
             return
         }
+        if w === logsWindow {
+            logsWindow = nil
+            // It replaced the flyout (opened from it); back to the flyout.
+            reopenPanel()
+            return
+        }
         // The standard Settings scene's window (tabbed — its title is the
         // current tab's name, not "<App> Settings"): close it and the
-        // flyout it replaced. Match by identity, not by "any other
-        // window": foreign windows (TUINSWindow from Arc in practice)
-        // pass the NSApp.windows guard above and must not reopen the
-        // flyout.
-        if w === settingsWindow(), !deferPanelReopen {
-            reopenPanel()
+        // flyout it replaced. Match by the identity captured in
+        // didBecomeKey — a window search can't tell Settings apart from
+        // transient windows (the flyout's tooltip TUINSWindows in
+        // practice), and those must never reopen the flyout.
+        if w === settingsWindowRef {
+            settingsWindowRef = nil
+            if !deferPanelReopen { reopenPanel() }
+            return
         }
     }
 }

@@ -40,6 +40,32 @@ final class SplashParserTests: XCTestCase {
         XCTAssertNil(r.input)
     }
 
+    /// splash 1.7+ prints the kind as a bare first segment ("Started \u{B7}
+    /// request 7 \u{B7} …") rather than appending it to a multi-word head.
+    func testStartedLine17BareHead() {
+        guard case let .request(r) = SplashParser.parse(
+            "Started \u{B7} request 7 \u{B7} input 54 \u{B7} cached 0 \u{B7} effort low \u{B7} thinking on") else {
+            return XCTFail("expected .request")
+        }
+        XCTAssertTrue(r.isStarted)
+        XCTAssertEqual(r.input, 54)
+        XCTAssertEqual(r.cached, 0)
+    }
+
+    func testDoneLine17BareHead() {
+        guard case let .request(r) = SplashParser.parse(
+            "Done \u{B7} request 7 \u{B7} input 54 \u{B7} cached 0 \u{B7} output 4 \u{B7} TTFT 0.4s \u{B7} 47.7 tok/s \u{B7} 4.0 tok/cycle") else {
+            return XCTFail("expected .request")
+        }
+        XCTAssertFalse(r.isStarted)
+        XCTAssertEqual(r.output, 4)
+        guard let ttft = r.ttftSeconds, let tps = r.tokensPerSecond else {
+            return XCTFail("missing ttft/tps")
+        }
+        XCTAssertEqual(ttft, 0.4, accuracy: 0.001)
+        XCTAssertEqual(tps, 47.7, accuracy: 0.001)
+    }
+
     func testFetchingLine() {
         guard case let .fetching(repo, files, bytes?) = SplashParser.parse(
             "Fetching 3 file(s), 16.50 GB, from owner/repo@abc123; using xet") else {

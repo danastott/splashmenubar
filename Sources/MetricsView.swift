@@ -6,6 +6,8 @@ enum MenuAction {
          updateApp
     /// Open the window with the finished requests from the server's log.
     case requests
+    /// Open the window with the app's and the server's logs.
+    case logs
     /// Pick the served model from the flyout's Model menu.
     case switchModel(String)
 }
@@ -92,14 +94,7 @@ struct MetricsView: View {
             if store.lowPowerMode {
                 lowPowerLine
             }
-            sectionLabel("DECODE SPEED · TOK/S",
-                         help: "The last \(config.graphSampleWindow) tok/s samples, taken every \(refreshText) while a request is generating. Idle time isn't part of the graph; the sample count is set by the graph span and UI refresh in Settings.")
-            Sparkline(values: store.tpsHistory,
-                      color: store.gaugeColor(id: "graph", default: .blue),
-                      window: config.graphSampleWindow,
-                      onOpenColorPanel: { onOpenGaugeColorPanel?("graph") })
-                .frame(height: 88)
-                .help("Decode speed (tok/s): the last \(config.graphSampleWindow) samples taken while a request is generating, every \(refreshText) (span and UI refresh in Settings). Samples are evenly spaced by count, not by wall-clock time — idle gaps don't stretch them. The dotted line is the average of the samples shown. Right-click to pick the line's color.")
+            graphSection
             // Log-derived; an adopted (external) server has no log for the
             // app to parse, and /status carries no per-request record — show
             // the section only once a request has actually finished.
@@ -125,6 +120,161 @@ struct MetricsView: View {
     private var refreshText: String {
         let v = config.refreshInterval
         return v < 1 ? "\(Int(v * 1000)) ms" : "\(Fmt.double(v, v == v.rounded() ? 0 : 1)) s"
+    }
+
+    // MARK: - Graph tabs
+
+    /// The flyout graph's tabs: one sparkline per metric.
+    private enum GraphTab: String, CaseIterable {
+        case decode, prefill, cache, gpu, cpu, ram
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .decode: return "Decode"
+            case .prefill: return "Prefill"
+            case .cache: return "Cache"
+            case .gpu: return "GPU"
+            case .cpu: return "CPU"
+            case .ram: return "RAM"
+            }
+        }
+    }
+
+    /// Remembers the selected tab across flyout opens (the flyout view is
+    /// rebuilt each time it opens).
+    private final class GraphTabSelection: ObservableObject {
+        static let shared = GraphTabSelection()
+        @Published var tab: GraphTab = .decode
+    }
+
+    @ObservedObject private var graphTab = GraphTabSelection.shared
+
+    /// The tab strip, the selected metric's section label and sparkline.
+    private var graphSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
+                ForEach(GraphTab.allCases, id: \.self) { tab in
+                    Button {
+                        graphTab.tab = tab
+                    } label: {
+                        Text(tab.title)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(graphTab.tab == tab ? .primary : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(graphTab.tab == tab ? [.isSelected] : [])
+                }
+            }
+            sectionLabel(graphTitle, help: graphHelp)
+            Sparkline(values: graphValues,
+                      color: store.gaugeColor(id: graphGaugeID, default: graphDefaultColor),
+                      window: config.graphSampleWindow,
+                      fixedAxisMax: graphFixedAxisMax,
+                      emptyLabel: graphEmptyLabel,
+                      onOpenColorPanel: { onOpenGaugeColorPanel?(graphGaugeID) })
+                .frame(height: 88)
+                .help(graphSparklineHelp)
+        }
+    }
+
+    private var graphTitle: LocalizedStringKey {
+        switch graphTab.tab {
+        case .decode: return "DECODE SPEED · TOK/S"
+        case .prefill: return "PREFILL SPEED · TOK/S"
+        case .cache: return "CACHE HIT RATE · %"
+        case .gpu: return "GPU · %"
+        case .cpu: return "CPU · %"
+        case .ram: return "RAM · %"
+        }
+    }
+
+    private var graphGaugeID: String {
+        switch graphTab.tab {
+        case .decode: return "graph"
+        case .prefill: return "prefill"
+        case .cache: return "cached"
+        case .gpu: return "gpu"
+        case .cpu: return "cpu"
+        case .ram: return "mem"
+        }
+    }
+
+    /// The matching gauge's default color, so the line follows the gauge.
+    private var graphDefaultColor: Color {
+        switch graphTab.tab {
+        case .decode: return .blue
+        case .prefill: return .purple
+        case .cache: return .orange
+        case .gpu: return .green
+        case .cpu: return .cyan
+        case .ram: return .green
+        }
+    }
+
+    private var graphValues: [Double] {
+        switch graphTab.tab {
+        case .decode: return store.tpsHistory
+        case .prefill: return store.prefillTpsHistory
+        case .cache: return store.cacheHitHistory
+        case .gpu: return store.gpuHistory
+        case .cpu: return store.cpuHistory
+        case .ram: return store.ramHistory
+        }
+    }
+
+    /// The tok/s tabs autoscale to their peak; the percentage tabs are
+    /// fixed 0–100.
+    private var graphFixedAxisMax: Double? {
+        switch graphTab.tab {
+        case .decode, .prefill: return nil
+        case .cache, .gpu, .cpu, .ram: return 100
+        }
+    }
+
+    private var graphEmptyLabel: LocalizedStringKey {
+        switch graphTab.tab {
+        case .decode: return "no decode samples yet"
+        case .prefill: return "no prefill samples yet"
+        case .cache: return "no cache samples yet"
+        case .gpu: return "no gpu samples yet"
+        case .cpu: return "no cpu samples yet"
+        case .ram: return "no ram samples yet"
+        }
+    }
+
+    private var graphHelp: LocalizedStringKey {
+        switch graphTab.tab {
+        case .decode:
+            return "The last \(config.graphSampleWindow) tok/s samples, taken every \(refreshText) while a request is generating. Idle time isn't part of the graph; the sample count is set by the graph span and UI refresh in Settings."
+        case .prefill:
+            return "The last \(config.graphSampleWindow) tok/s samples, taken every \(refreshText) while a request is prefilling. Idle time isn't part of the graph; the sample count is set by the graph span and UI refresh in Settings."
+        case .cache:
+            return "Cache hit rate over the last \(config.graphSampleWindow) polls, one sample every \(refreshText). The sample count is set by the graph span and UI refresh in Settings."
+        case .gpu:
+            return "GPU utilization over the last \(config.graphSampleWindow) polls, one sample every \(refreshText). The sample count is set by the graph span and UI refresh in Settings."
+        case .cpu:
+            return "CPU utilization over the last \(config.graphSampleWindow) polls, one sample every \(refreshText). The sample count is set by the graph span and UI refresh in Settings."
+        case .ram:
+            return "RAM in use over the last \(config.graphSampleWindow) polls, one sample every \(refreshText). The sample count is set by the graph span and UI refresh in Settings."
+        }
+    }
+
+    private var graphSparklineHelp: LocalizedStringKey {
+        let tail = " Samples are evenly spaced by count, not by wall-clock time; the dotted line is the average of the samples shown. Right-click to pick the line's color."
+        switch graphTab.tab {
+        case .decode:
+            return "Decode speed (tok/s): the last \(config.graphSampleWindow) samples taken while a request is generating, every \(refreshText) (span and UI refresh in Settings).\(tail)"
+        case .prefill:
+            return "Prefill speed (tok/s): the last \(config.graphSampleWindow) samples taken while a request is prefilling, every \(refreshText) (span and UI refresh in Settings).\(tail)"
+        case .cache:
+            return "Cache hit rate (%): the last \(config.graphSampleWindow) polls, one sample every \(refreshText).\(tail)"
+        case .gpu:
+            return "GPU utilization (%): the last \(config.graphSampleWindow) polls, one sample every \(refreshText).\(tail)"
+        case .cpu:
+            return "CPU utilization (%): the last \(config.graphSampleWindow) polls, one sample every \(refreshText).\(tail)"
+        case .ram:
+            return "RAM in use (%): the last \(config.graphSampleWindow) polls, one sample every \(refreshText).\(tail)"
+        }
     }
 
     // MARK: - Header
@@ -186,16 +336,6 @@ struct MetricsView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(pinTitle)
             .help(pinHelp)
-            if store.last != nil {
-                Button(action: { onAction(.requests) }) {
-                    Image(systemName: "list.bullet.rectangle")
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Recent requests")
-                .help("Recent requests: the finished requests from this server's log, newest first. A server started outside the app has no log for the app to read.")
-            }
             Button(action: { onAction(.settings) }) {
                 Image(systemName: "gearshape")
                     .font(.system(size: 12))
@@ -758,8 +898,29 @@ struct MetricsView: View {
 
     private var todayStats: some View {
         VStack(spacing: 4) {
-            row("Requests", Fmt.int(store.todayCompleted) + " done",
-                help: "Requests completed today, from the server's lifetime counter minus the day's baseline. Works for adopted external servers too.")
+            if store.isExternalServer {
+                // An adopted server has no log for the app to parse, so the
+                // finished-requests list would always be empty: show the
+                // count, don't offer the button.
+                row("Requests", Fmt.int(store.todayCompleted) + " done",
+                    help: "Requests completed today, from the server's lifetime counter minus the day's baseline. Works for adopted external servers too.")
+            } else {
+                HStack(spacing: 6) {
+                    Text("Requests")
+                        .font(.system(size: 11))
+                    Spacer()
+                    Button {
+                        onAction(.requests)
+                    } label: {
+                        Text(Fmt.int(store.todayCompleted) + " done")
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                .contentShape(Rectangle())
+                .help("Requests completed today, from the server's lifetime counter minus the day's baseline. Works for adopted external servers too.")
+            }
             row("Output", Fmt.int(store.todayOutputTokens) + " tok",
                 help: "Output tokens generated today, from the server's lifetime counter minus the day's baseline.")
             if let avgTTFT = store.todayStats.avgTTFT {
@@ -853,7 +1014,12 @@ struct MetricsView: View {
 
     private var serverInfo: some View {
         VStack(spacing: 4) {
-            modelMenu
+            HStack(spacing: 6) {
+                Text("Model")
+                    .font(.system(size: 11))
+                Spacer()
+                modelMenu
+            }
             if !store.inputModalities.isEmpty {
                 row("Input", store.inputModalities.joined(separator: " · "),
                     help: "Input types this server accepts in prompts.")
@@ -883,7 +1049,6 @@ struct MetricsView: View {
                 row("Weights", weightsSummary,
                     help: weightsHelp)
             }
-            endpointLink
         }
     }
 
@@ -975,9 +1140,6 @@ struct MetricsView: View {
                 .help("Type any OWNER/REPO[:VARIANT] model in Settings.")
         } label: {
             HStack(spacing: 6) {
-                Text("Model")
-                    .font(.system(size: 11))
-                Spacer()
                 Text(id)
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .lineLimit(1)
@@ -988,11 +1150,10 @@ struct MetricsView: View {
             }
             .contentShape(Rectangle())
         }
-        // The default menu style: borderlessButton collapses the label to
-        // "⌄ Model" (the Spacer loses its width), the default keeps the
-        // full row with a subtle pill background.
+        // The default menu style: borderlessButton collapses the label
+        // (value and chevron lose their spacing), the default keeps it
+        // with a subtle pill background.
         .menuIndicator(.hidden)
-        .frame(maxWidth: .infinity)
         .help(modelMenuHelp)
     }
 
@@ -1051,29 +1212,6 @@ struct MetricsView: View {
         let context = Fmt.context(store.maxContextTokens
                                   ?? parseContext(store.readyContext))
         return "The model splash is serving (Hugging Face repo:variant); context window \(context) tokens (prompt + output for one request). Click to switch model — the server restarts with it — or open the model's folder in Finder; Custom… opens Settings."
-    }
-
-    /// The Endpoint row as a link: clicking opens splash's chat page in the
-    /// default browser.
-    private var endpointLink: some View {
-        HStack(spacing: 6) {
-            Text("Endpoint")
-                .font(.system(size: 11))
-            Spacer()
-            Button {
-                NSWorkspace.shared.open(endpointURL)
-            } label: {
-                Text(endpointURL.absoluteString)
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundColor(.blue)
-                    .underline()
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .buttonStyle(.plain)
-        }
-        .contentShape(Rectangle())
-        .help("Base URL of the OpenAI-compatible API (add /v1). Click to open it in your browser — splash's chat page lives at this address.")
     }
 
     private var endpointURL: URL {
@@ -1144,6 +1282,20 @@ struct MetricsView: View {
                 .help("Stop splash and start it again with the current settings.")
             }
             Spacer()
+            Button(action: { NSWorkspace.shared.open(endpointURL) }) {
+                Image(systemName: "globe")
+                    .frame(width: 16, height: 16)
+            }
+            .accessibilityLabel("WebUI")
+            .buttonStyle(.bordered)
+            .help("Opens splash's chat page in the default browser.")
+            Button(action: { onAction(.logs) }) {
+                Image(systemName: "scroll")
+                    .frame(width: 16, height: 16)
+            }
+            .accessibilityLabel("Logs")
+            .buttonStyle(.bordered)
+            .help("Logs: the app's and the server's log channels, with filter, category, follow and copy/export.")
             Button(action: { onAction(.quit) }) {
                 Image(systemName: "power")
                     .frame(width: 16, height: 16)
@@ -1347,6 +1499,11 @@ struct Sparkline: View {
     /// How many of the latest samples to plot (the Settings graph span at the
     /// configured refresh interval).
     var window: Int = 90
+    /// A fixed axis top with 0/25/50/75/100 ticks (the percentage graphs);
+    /// nil autoscales to the peak like the tok/s graphs.
+    var fixedAxisMax: Double? = nil
+    /// Shown while there are at most one sample.
+    var emptyLabel: LocalizedStringKey = "no decode samples yet"
     /// Right-click opens the line's color panel; nil disables the menu.
     var onOpenColorPanel: (() -> Void)? = nil
 
@@ -1357,7 +1514,7 @@ struct Sparkline: View {
 
     var body: some View {
         let vals = Array(values.suffix(window))
-        let axis = Self.axis(for: vals.max() ?? 0)
+        let axis = fixedAxisMax.map { (max: $0, ticks: [0.0, 25, 50, 75, 100]) } ?? Self.axis(for: vals.max() ?? 0)
         let avg = vals.isEmpty ? nil : vals.reduce(0, +) / Double(vals.count)
         GeometryReader { geo in
             let plot = CGRect(
@@ -1420,7 +1577,7 @@ struct Sparkline: View {
                             .position(x: plot.maxX - 26, y: y < plot.minY + 10 ? y + 8 : y - 8)
                     }
                 } else {
-                    Text("no decode samples yet")
+                    Text(emptyLabel)
                         .font(.system(size: 10))
                         .foregroundColor(.secondary)
                         .frame(width: geo.size.width, height: geo.size.height)

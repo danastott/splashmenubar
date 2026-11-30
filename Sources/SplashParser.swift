@@ -153,8 +153,9 @@ enum SplashParser {
             return .raw(trimmed)
         }
 
-        guard headTokens.count >= 2,
-              let kind = headTokens.last,
+        // The head segment carries the kind: a bare "Started"/"Done"
+        // (splash 1.7+) or "… request N Started"/"Done" (older splash).
+        guard let kind = headTokens.last,
               kind == "Started" || kind == "Done" else {
             return .raw(trimmed)
         }

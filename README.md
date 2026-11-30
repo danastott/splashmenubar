@@ -31,27 +31,50 @@ flag with `xattr -dr com.apple.quarantine /Applications/SplashMenuBar.app`.
 Apple silicon, macOS 13.0 or later. For use on your own machine. Or build
 from source: [`make`](#build).
 
+## Requirements
+
+- Apple silicon (M1 or later)
+- macOS 13.0 (Ventura) or later
+- [Homebrew](https://brew.sh) — the app uses it to install
+  [splash](https://github.com/incoai/splash) on demand and to update itself
+  (it prints the commands instead if Homebrew is missing)
+- To build from source: the Swift toolchain from Xcode or the Command Line
+  Tools (see [Build](#build))
+
 ## Screenshots
 
-The flyout while a request is decoding: tok/s, prefill and cache gauges,
-GPU/CPU/memory bars, the speed-over-time graph, and per-request and server
-details.
+The flyout while a request is decoding: the tok/s, prefill and cache-hit
+gauges, the GPU/CPU/RAM bars, the speed-over-time graph, the last request,
+today's stats and the served model.
 
-![The flyout while a request is decoding: tok/s, prefill and cache gauges, GPU/CPU/memory bars, the speed-over-time graph, and per-request and server details](screenshot-flyout.png)
+![The flyout while a request is decoding](screenshots/screenshot-flyout.png)
+
+The Logs dialog — the server channel (the last 400 lines of splash output)
+and the app channel (the events the app's own actions log: app launch,
+server lifecycle, model downloads, updates).
+
+![The Logs dialog's server channel](screenshots/logs_server.png)
+
+![The Logs dialog's app channel](screenshots/logs_app.png)
 
 The Settings window's tabs: **Model** — the served model, its size on disk,
 the model cache and version pinning; **AI harness** — the installed coding
 harnesses and Auto Connect; **Server** — the `splash serve` parameters;
-**Notifications** — the per-banner notification toggles; **App** — UI
-refresh, auto-restart, launch options and appearance.
+**Notifications** — the per-banner notification toggles; **App** — language,
+UI refresh, speed graph span, auto-restart, launch options and appearance;
+**About** — version, project links and credits.
 
-![The Settings window's Model tab: the served model with its on-disk size, the model cache button and version pinning](settings_model.png)
+![The Settings window's Model tab](screenshots/settings_model.png)
 
-![The Settings window's AI harness tab: the installed harnesses, where each points and Auto Connect](settings_ai_harness.png)
+![The Settings window's AI harness tab](screenshots/settings_ai_harness.png)
 
-![The Settings window's Server tab: the splash serve parameters and the footer actions](settings_server.png)
+![The Settings window's Server tab](screenshots/settings_server.png)
 
-![The Settings window's App tab: UI refresh, speed graph span, auto-restart, launch options and appearance](settings_app.png)
+![The Settings window's Notifications tab](screenshots/settings_notifications.png)
+
+![The Settings window's App tab](screenshots/settings_app.png)
+
+![The Settings window's About tab](screenshots/settings_about.png)
 
 ## What it does
 
@@ -231,11 +254,22 @@ refresh, auto-restart, launch options and appearance.
   when progress resumes or the request finishes. The clock is held while the
   weights are being restored from memory or the engine is recovering, and the
   engine card takes precedence over the stuck card.
-- **Recent requests**: the list icon in the flyout's header (it appears once
-  a request has finished) opens a window with the newest 200 finished
-  requests from the server's log — time, input, cached, output, TTFT, tok/s.
-  An adopted (external) server has no log for the app to parse, so its window
-  shows an empty state saying so.
+- **Recent requests**: the **Requests** row in the flyout's TODAY section
+  opens a window with the newest 200 finished requests from the server's
+  log — time, input, cached, output, TTFT, tok/s. An adopted (external)
+  server has no log for the app to parse, so its window shows an empty
+  state saying so.
+- **Logs**: the scroll icon in the flyout's footer opens a window with
+  the app's and the server's log channels — both in memory, the app keeps
+  no log files: the server channel is the last 400 lines of splash output
+  captured while the app runs the server, the app channel is the events
+  the app's own actions log — app launch (with the app's version), server
+  start/stop/restart and crashes, model downloads and removals, update
+  checks and updates. A text filter, category filters (requests,
+  warnings & errors, memory), follow-tail, and copy/export of the filtered
+  lines. A server started outside the app has no log for the app to read,
+  so the window says so instead of showing an empty box.
+
 - **Low Power Mode note**: while macOS's Low Power Mode is on (it caps the
   CPU and GPU), a one-line "Low Power Mode is on — expect slower decode"
   appears under the gauges, so a speed drop is explained, not just visible.
@@ -419,6 +453,11 @@ prepended automatically.
   `SplashMenuBar.app` on your own machine.
 - While a request is in flight the last completed values stay on screen;
   endpoint metrics update every 2 s.
+
+## Credits & Acknowledgements
+
+- [IncoAI](https://github.com/incoai) for creating and open-sourcing the
+  high-performance [Splash inference engine](https://github.com/incoai/splash)
 
 ## License
 

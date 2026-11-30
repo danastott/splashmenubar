@@ -26,11 +26,20 @@ $(BIN): $(SOURCES)
 	@mkdir -p build
 	$(SWIFTC) $(FLAGS) -target $(TARGET) -o $@ $(SOURCES) -framework AppKit -framework SwiftUI -framework IOKit
 
-$(APP).app: $(BIN) Info.plist Resources/AppIcon.icns $(LOCALES)
+MENUBAR_ICONS = \
+    Resources/MenuBarIconTemplate.png \
+    Resources/MenuBarIconTemplate@2x.png \
+    Resources/MenuBarIconTemplate@3x.png \
+    Resources/MenuBarIconDropTemplate.png \
+    Resources/MenuBarIconDropTemplate@2x.png \
+    Resources/MenuBarIconDropTemplate@3x.png
+
+$(APP).app: $(BIN) Info.plist Resources/AppIcon.icns $(MENUBAR_ICONS) $(LOCALES)
 	@rm -rf $(APP).app
 	@mkdir -p $(APP).app/Contents/MacOS $(APP).app/Contents/Resources
 	@cp $(BIN) $(APP).app/Contents/MacOS/$(APP)
 	@cp Resources/AppIcon.icns $(APP).app/Contents/Resources/AppIcon.icns
+	@cp $(MENUBAR_ICONS) $(APP).app/Contents/Resources/
 	@cp Info.plist $(APP).app/Contents/Info.plist
 	# Localized .lproj bundles (Localizable.strings / .stringsdict). Keys are
 	# the English source text; a missing key falls back to the key itself.

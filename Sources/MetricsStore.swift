@@ -198,6 +198,13 @@ final class MetricsStore: ObservableObject {
     @Published var statusAgeMs: Double?
     @Published var maxTickMs: Double?
     @Published var tpsHistory: [Double] = []
+    // Graph-tab history: one buffer per flyout graph tab (prefill tok/s,
+    // cache hit rate %, GPU %, CPU %, RAM %), same span cap as the decode graph.
+    @Published var prefillTpsHistory: [Double] = []
+    @Published var cacheHitHistory: [Double] = []
+    @Published var gpuHistory: [Double] = []
+    @Published var cpuHistory: [Double] = []
+    @Published var ramHistory: [Double] = []
     @Published var lastPollAt: Date?
     /// macOS's Low Power Mode is on (it caps the CPU/GPU; decode slows).
     @Published var lowPowerMode = false
@@ -479,13 +486,21 @@ final class MetricsStore: ObservableObject {
         } else {
             livePrefillTokensPerSecond = nil
         }
-        // Sample the sparkline from live speed so history tracks the server.
+        // Sample the graph tabs so history tracks the server. Decode and
+        // prefill only while the scheduler reports the phase; cache hit
+        // rate and the system gauges (GPU, CPU, RAM) on every poll.
+        // Enough for the graph's longest span at the fastest refresh.
+        let cap = SplashConfig.maxGraphSamples
         if let liveTokensPerSecond {
             tpsHistory.append(liveTokensPerSecond)
-            // Enough for the graph's longest span at the fastest refresh.
-            let cap = SplashConfig.maxGraphSamples
             if tpsHistory.count > cap {
                 tpsHistory.removeFirst(tpsHistory.count - cap)
+            }
+        }
+        if prefillingNow, let livePrefillTokensPerSecond {
+            prefillTpsHistory.append(livePrefillTokensPerSecond)
+            if prefillTpsHistory.count > cap {
+                prefillTpsHistory.removeFirst(prefillTpsHistory.count - cap)
             }
         }
 
@@ -494,6 +509,31 @@ final class MetricsStore: ObservableObject {
             // back to the per-request rate on older servers.
             cacheHitRate = cache.token_hit_rate ?? cache.hit_rate
             kvHitTokens = cache.kv_hit_tokens
+        }
+        if let cacheHitRate {
+            cacheHitHistory.append(cacheHitRate * 100)
+            if cacheHitHistory.count > cap {
+                cacheHitHistory.removeFirst(cacheHitHistory.count - cap)
+            }
+        }
+        if let gpu = system.gpu {
+            // system.gpu is a 0-1 fraction (like cpu/memory) — plot percent.
+            gpuHistory.append(gpu * 100)
+            if gpuHistory.count > cap {
+                gpuHistory.removeFirst(gpuHistory.count - cap)
+            }
+        }
+        if let cpu = system.cpu {
+            cpuHistory.append(cpu * 100)
+            if cpuHistory.count > cap {
+                cpuHistory.removeFirst(cpuHistory.count - cap)
+            }
+        }
+        if let ram = system.memory {
+            ramHistory.append(ram * 100)
+            if ramHistory.count > cap {
+                ramHistory.removeFirst(ramHistory.count - cap)
+            }
         }
         if let r = doc.requests {
             completedCount = r.completed
@@ -743,6 +783,11 @@ final class MetricsStore: ObservableObject {
         statusAgeMs = nil
         maxTickMs = nil
         tpsHistory.removeAll()
+        prefillTpsHistory.removeAll()
+        cacheHitHistory.removeAll()
+        gpuHistory.removeAll()
+        cpuHistory.removeAll()
+        ramHistory.removeAll()
         lastPollAt = nil
         memoryPressure = nil
         pressureStreakValue = nil

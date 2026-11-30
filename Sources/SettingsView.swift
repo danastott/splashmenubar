@@ -668,16 +668,53 @@ struct SettingsView: View {
     private var aboutPane: some View {
         Form {
             Section {
-                Text("Splash Menu Bar")
-                    .font(.system(size: 14, weight: .semibold))
-                LabeledContent("Version") {
-                    Text(appVersion)
-                        .textSelection(.enabled)
-                        .help("The version of this app (from its bundle).")
+                HStack(spacing: 14) {
+                    if let icon = NSApp.applicationIconImage {
+                        Image(nsImage: icon)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: 72, height: 72)
+                            .accessibilityHidden(true)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Splash Menu Bar")
+                            .font(.system(size: 16, weight: .semibold))
+                        Text("Version \(appVersion)")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                            .textSelection(.enabled)
+                            .help("The version of this app (from its bundle).")
+                    }
+                    Spacer(minLength: 0)
                 }
+                .padding(.vertical, 2)
                 LabeledContent("Config file") {
                     Text(configFileDisplay)
                         .textSelection(.enabled)
+                }
+            }
+            Section("Open source & credits") {
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        Button {
+                            NSWorkspace.shared.open(URL(string: "https://github.com/incoai/splash")!)
+                        } label: {
+                            Label("Splash on GitHub", systemImage: "arrow.up.forward.app")
+                        }
+                        .help("The splash repository on GitHub.")
+                        Button {
+                            NSWorkspace.shared.open(URL(string: "https://inco.ai")!)
+                        } label: {
+                            Label("IncoAI", systemImage: "person.2")
+                        }
+                        .help("The website of IncoAI, the company that makes splash.")
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "heart.fill")
+                            .foregroundColor(.red)
+                        Text("Splash LLM Runtime by IncoAI — Thank you!")
+                    }
                 }
             }
         }

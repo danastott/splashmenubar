@@ -23,6 +23,15 @@ struct StatusDoc: Decodable {
     let loop: Loop?
     let ane_ffn: ANEFFN?
     let input_modalities: [String]?
+    /// The server's static memory layout (device RAM, model weights),
+    /// reported by newer splash builds.
+    let memory_plan: MemoryPlan?
+    /// The engine's dynamic memory budget and whether it may grow, from
+    /// newer splash builds.
+    let memory_governor: MemoryGovernor?
+    /// The server's working set in RAM and its eviction counters, from
+    /// newer splash builds.
+    let state: State?
 
     /// `memory_actual` since schema 6; older builds report a top-level
     /// `memory_current_bytes` instead.
@@ -149,6 +158,17 @@ struct StatusDoc: Decodable {
     /// KV (key/value) cache held in server memory for prompt context.
     struct KV: Decodable {
         let allocated_bytes: Int?
+        /// The KV window broken down by page kind (newer splash builds).
+        let window: Window?
+
+        struct Window: Decodable {
+            let slim_pages: Int?
+            let full_pages: Int?
+            let trimmed_pages: Int?
+            /// Bytes of the window the engine can reclaim without evicting
+            /// live context.
+            let reclaimable_bytes: Int?
+        }
     }
 
     /// Persistent disk cache (Settings: --max-cache-disk / --persistent-cache).
@@ -167,6 +187,12 @@ struct StatusDoc: Decodable {
         let written_last_hour_bytes: Int?
         /// SSD cache writes in the last day (splash 1.7.0+).
         let written_last_day_bytes: Int?
+        /// How full the SSD cache budget is, 0...1 (newer splash builds).
+        let saturation: Double?
+        /// KV pages demoted from RAM to the SSD cache (newer splash builds).
+        let kv_demotions: Int?
+        /// Demotions refused because the SSD budget was full.
+        let kv_demotions_refused: Int?
     }
 
     /// Server event-loop health, self-reported.
@@ -179,6 +205,46 @@ struct StatusDoc: Decodable {
     struct ANEFFN: Decodable {
         let state: String?
         let share: Double?
+        /// ANE re-runs (newer splash builds): steps the engine redid after
+        /// the ANE stopped keeping up.
+        let reruns: Int?
+    }
+
+    /// Static memory layout reported by newer splash builds: the device's
+    /// RAM and the model's weight size.
+    struct MemoryPlan: Decodable {
+        let device: Device?
+        let model: Model?
+
+        struct Device: Decodable {
+            let physical_memory_bytes: Int?
+            let device_name: String?
+        }
+
+        struct Model: Decodable {
+            let memory: Memory?
+
+            struct Memory: Decodable {
+                let total_weights_bytes: Int?
+            }
+        }
+    }
+
+    /// The engine's dynamic memory budget, from newer splash builds: how
+    /// much it may use, the headroom it keeps, how much RAM the host has
+    /// free, and whether the budget may still grow.
+    struct MemoryGovernor: Decodable {
+        let limit_bytes: Int?
+        let headroom_bytes: Int?
+        let host_available_bytes: Int?
+        let growth_allowed: Bool?
+    }
+
+    /// The server's working set in RAM and how often it had to evict pages
+    /// to make room (newer splash builds).
+    struct State: Decodable {
+        let resident_bytes: Int?
+        let evictions: Int?
     }
 }
 
@@ -259,6 +325,39 @@ enum StatusClient {
         }
     }
 
+    /// The outcome of a `POST /v1/memory/release` (splash 1.3.2+).
+    enum ReleaseResult {
+        /// 200: the server released (or is releasing) the model from memory.
+        case released
+        /// 409: the server is busy and declined to release.
+        case busy
+        /// Anything else: a connection failure, a non-2xx answer, or a
+        /// server that predates the endpoint.
+        case error
+    }
+
+    /// Ask the server to release the model weights from memory. Maps the
+    /// HTTP answer: 200 → released, 409 → busy, anything else (including a
+    /// connection failure) → error.
+    static func releaseMemory(port: Int, timeout: TimeInterval = 5) async -> ReleaseResult {
+        guard let url = URL(string: "http://127.0.0.1:\(port)/v1/memory/release") else {
+            return .error
+        }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.httpMethod = "POST"
+        do {
+            let (_, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { return .error }
+            switch http.statusCode {
+            case 200: return .released
+            case 409: return .busy
+            default:  return .error
+            }
+        } catch {
+            return .error
+        }
+    }
+
     /// splash's /status always has an `instance` block naming the server's
     /// pid and port, and a `ready` flag.
     private static func isSplash(_ doc: StatusDoc, port: Int) -> Bool {
@@ -270,9 +369,10 @@ enum StatusClient {
 
 /// Serves HTTP requests to 127.0.0.1 over a direct TCP connection, replacing
 /// the session's connection machinery (and with it the system proxy
-/// resolution) for those requests. Only the simple GETs the app makes are
-/// implemented: the request is sent with "Connection: close" and the
-/// response is read until EOF, so no chunked-transfer parsing is needed.
+/// resolution) for those requests. Only the simple requests the app makes
+/// are implemented: the request is sent with "Connection: close" (a
+/// non-GET with its body) and the response is read until EOF, so no
+/// chunked-transfer parsing is needed.
 final class DirectLoopbackProtocol: URLProtocol {
     /// The session cancels the load (e.g. the caller's task is released);
     /// stop the background read from delivering callbacks afterwards.
@@ -295,13 +395,17 @@ final class DirectLoopbackProtocol: URLProtocol {
         let port = url.port ?? 80
         let path = url.path + (url.query.map { "?\($0)" } ?? "")
         let timeout = request.timeoutInterval > 0 ? request.timeoutInterval : 5
-        let line = "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nConnection: close\r\nAccept: */*\r\n\r\n"
+        // Byte-identical to the old GET line when the caller set no
+        // method; a non-GET sends its body after the headers.
+        let method = request.httpMethod ?? "GET"
+        let line = "\(method) \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nConnection: close\r\nAccept: */*\r\n\r\n"
+        let body = method == "GET" ? nil : request.httpBody
         DispatchQueue.global(qos: .userInitiated).async {
-            self.run(line: line, port: port, timeout: timeout, client: client)
+            self.run(line: line, body: body, port: port, timeout: timeout, client: client)
         }
     }
 
-    private func run(line: String, port: Int, timeout: TimeInterval,
+    private func run(line: String, body: Data?, port: Int, timeout: TimeInterval,
                      client: URLProtocolClient) {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return fail(client, .cannotConnectToHost) }
@@ -327,7 +431,8 @@ final class DirectLoopbackProtocol: URLProtocol {
         }
         guard rc == 0 else { return fail(client, .cannotConnectToHost) }
 
-        let bytes = Array(line.utf8)
+        var bytes = Data(line.utf8)
+        if let body { bytes.append(body) }
         var sent = 0
         while sent < bytes.count {
             let n = bytes.withUnsafeBytes { send(fd, $0.baseAddress! + sent, bytes.count - sent, 0) }

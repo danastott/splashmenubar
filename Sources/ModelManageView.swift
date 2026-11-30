@@ -99,10 +99,16 @@ final class ModelManageModel: ObservableObject {
                 if finished.terminationStatus == 0 {
                     self.downloadFinished = ModelManageResult(
                         ok: true, text: "Downloaded \(repo) into the model cache.")
+                    AppLog.shared.log(String(
+                        format: String(localized: "Downloaded %@ into the model cache"),
+                        repo))
                 } else {
                     self.downloadFinished = ModelManageResult(
                         ok: false,
                         text: "The download exited with status \(finished.terminationStatus).")
+                    AppLog.shared.log(String(
+                        format: String(localized: "Download of %@ failed (exit %lld)"),
+                        repo, Int(finished.terminationStatus)), level: .error)
                 }
                 self.rescan()
             }
@@ -110,12 +116,16 @@ final class ModelManageModel: ObservableObject {
         do {
             try p.run()
             proc = p
+            AppLog.shared.log(String(format: String(localized: "Downloading %@"), repo))
         } catch {
             proc = nil
             downloading = false
             downloadFinished = ModelManageResult(
                 ok: false,
                 text: "Couldn't start the download: \(error.localizedDescription)")
+            AppLog.shared.log(String(
+                format: String(localized: "Couldn't start the download: %@"),
+                error.localizedDescription), level: .error)
         }
     }
 
@@ -141,8 +151,14 @@ final class ModelManageModel: ObservableObject {
                 case .success:
                     self.removeError = nil
                     self.selectedRepoID = repo
+                    AppLog.shared.log(String(
+                        format: String(localized: "Removed %@ @ %@"),
+                        repo, commit))
                 case .failure(let error):
                     self.removeError = error.localizedDescription
+                    AppLog.shared.log(String(
+                        format: String(localized: "Remove failed: %@"),
+                        error.localizedDescription), level: .error)
                 }
                 self.rescan()
             }
@@ -164,8 +180,13 @@ final class ModelManageModel: ObservableObject {
                 case .success:
                     self.removeError = nil
                     self.selectedRepoID = nil
+                    AppLog.shared.log(String(
+                        format: String(localized: "Removed model repo %@"), id))
                 case .failure(let error):
                     self.removeError = error.localizedDescription
+                    AppLog.shared.log(String(
+                        format: String(localized: "Remove failed: %@"),
+                        error.localizedDescription), level: .error)
                 }
                 self.rescan()
             }
