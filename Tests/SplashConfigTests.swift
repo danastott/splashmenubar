@@ -20,6 +20,11 @@ final class SplashConfigTests: XCTestCase {
         c.loadExpanded = false
         c.todayExpanded = false
         c.serverExpanded = false
+        c.gaugesShown = false
+        c.graphShown = false
+        c.loadShown = false
+        c.todayShown = false
+        c.serverShown = false
         // Toggle away from the default so a field missing from the encoded
         // JSON would be caught (the decoder's default would restore it).
         c.notifications[NotificationKind.requestFinished.rawValue] = true
@@ -91,32 +96,24 @@ final class SplashConfigTests: XCTestCase {
         }
     }
 
-    /// A file written by the build that stored one flag for the whole stats
-    /// block seeds the per-section flags from it (load(), which sees the raw
-    /// data), so a collapsed block stays collapsed after it splits into
-    /// LOAD, TODAY and SERVER.
-    func testLegacyStatsFlagSeedsSectionFlags() throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("splashmb-cfg-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        SplashConfig.configURLOverride = dir.appendingPathComponent(".splashmenubar.json")
-        defer { SplashConfig.configURLOverride = nil }
-
-        try #"{"model":"m","port":1,"statsExpanded":false}"#
-            .write(to: SplashConfig.configURL, atomically: true, encoding: .utf8)
-        let c = SplashConfig.load().config
-        XCTAssertFalse(c.loadExpanded)
-        XCTAssertFalse(c.todayExpanded)
-        XCTAssertFalse(c.serverExpanded)
-
-        // An explicit per-section flag beats the legacy seed.
-        try #"{"model":"m","port":1,"statsExpanded":false,"loadExpanded":true}"#
-            .write(to: SplashConfig.configURL, atomically: true, encoding: .utf8)
-        let p = SplashConfig.load().config
-        XCTAssertTrue(p.loadExpanded)
-        XCTAssertFalse(p.todayExpanded)
-        XCTAssertFalse(p.serverExpanded)
+    /// The unshipped single stats-flag build's key is ignored (no
+    /// migration): a file with it decodes to the defaults (all sections
+    /// shown and expanded).
+    func testLegacyStatsFlagIgnored() throws {
+        let legacy = """
+        {"model":"m","port":1,"statsExpanded":false}
+        """
+        let c = try JSONDecoder().decode(SplashConfig.self,
+                                         from: Data(legacy.utf8))
+        XCTAssertTrue(c.gaugesShown)
+        XCTAssertTrue(c.graphShown)
+        XCTAssertTrue(c.loadShown)
+        XCTAssertTrue(c.todayShown)
+        XCTAssertTrue(c.serverShown)
+        XCTAssertTrue(c.gaugesExpanded)
+        XCTAssertTrue(c.loadExpanded)
+        XCTAssertTrue(c.todayExpanded)
+        XCTAssertTrue(c.serverExpanded)
     }
 
     /// Appearance and gauge colors persist, and a file written before they
@@ -244,12 +241,16 @@ final class SplashConfigTests: XCTestCase {
         c.temperatureUnit = .fahrenheit
         c.gaugeColors = ["tok": "#123456"]
         c.gaugesExpanded = false
+        c.gaugesShown = false
         let m = SettingsModel(config: c)
         // Before a reset, a Save carries the form's gauge colors through.
         XCTAssertEqual(m.asConfig.gaugeColors, ["tok": "#123456"])
-        // The section checkboxes open with the saved values...
-        XCTAssertFalse(m.asConfig.gaugesExpanded)
-        XCTAssertTrue(m.asConfig.serverExpanded)
+        // The show/hide toggles open with the saved values. The chevron
+        // state isn't a form field: the form leaves it at the default, and
+        // applySettings applies the flyout's live state on a normal Save.
+        XCTAssertFalse(m.asConfig.gaugesShown)
+        XCTAssertTrue(m.asConfig.serverShown)
+        XCTAssertTrue(m.asConfig.gaugesExpanded)
         m.model = "custom/model:V"
         m.customModel = true
         m.port = "9999"
@@ -289,7 +290,13 @@ final class SplashConfigTests: XCTestCase {
         // A reset clears the gauge colors a following Save would carry.
         XCTAssertTrue(m.resetToDefaultsApplied)
         XCTAssertTrue(m.asConfig.gaugeColors.isEmpty)
-        // ...and the reset form returns them to the defaults (all visible).
+        // ...and the reset form returns the sections to the defaults
+        // (all shown and all expanded).
+        XCTAssertTrue(m.asConfig.gaugesShown)
+        XCTAssertTrue(m.asConfig.graphShown)
+        XCTAssertTrue(m.asConfig.loadShown)
+        XCTAssertTrue(m.asConfig.todayShown)
+        XCTAssertTrue(m.asConfig.serverShown)
         XCTAssertTrue(m.asConfig.gaugesExpanded)
         XCTAssertTrue(m.asConfig.graphExpanded)
         XCTAssertTrue(m.asConfig.loadExpanded)

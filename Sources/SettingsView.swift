@@ -51,11 +51,13 @@ final class SettingsModel: ObservableObject {
     @Published var notifyCrash: Bool
     @Published var theme: UITheme
     @Published var temperatureUnit: TemperatureUnit
-    @Published var gaugesExpanded: Bool
-    @Published var graphExpanded: Bool
-    @Published var loadExpanded: Bool
-    @Published var todayExpanded: Bool
-    @Published var serverExpanded: Bool
+    /// The flyout's section show/hide toggles (Settings | App); the flyout
+    /// chevron's expanded state stays the flyout's own.
+    @Published var gaugesShown: Bool
+    @Published var graphShown: Bool
+    @Published var loadShown: Bool
+    @Published var todayShown: Bool
+    @Published var serverShown: Bool
     /// UI language choice ("" = system); persisted to app defaults, not to
     /// the server config.
     @Published var language: String
@@ -186,11 +188,11 @@ final class SettingsModel: ObservableObject {
         notifyCrash = config.notificationsEnabled(.crash)
         theme = config.theme
         temperatureUnit = config.temperatureUnit
-        gaugesExpanded = config.gaugesExpanded
-        graphExpanded = config.graphExpanded
-        loadExpanded = config.loadExpanded
-        todayExpanded = config.todayExpanded
-        serverExpanded = config.serverExpanded
+        gaugesShown = config.gaugesShown
+        graphShown = config.graphShown
+        loadShown = config.loadShown
+        todayShown = config.todayShown
+        serverShown = config.serverShown
         language = AppLanguage.selected()
 
         // Scanning the Hugging Face cache walks and resolves every snapshot
@@ -255,12 +257,15 @@ final class SettingsModel: ObservableObject {
         // form: carrying them through keeps a Save from resetting them.
         c.panelPinned = base.panelPinned
         c.pinnedPanelTopLeft = base.pinnedPanelTopLeft
-        // The flyout's collapsible sections: the form's checkboxes.
-        c.gaugesExpanded = gaugesExpanded
-        c.graphExpanded = graphExpanded
-        c.loadExpanded = loadExpanded
-        c.todayExpanded = todayExpanded
-        c.serverExpanded = serverExpanded
+        // The flyout's section show/hide toggles: the form's checkboxes.
+        c.gaugesShown = gaugesShown
+        c.graphShown = graphShown
+        c.loadShown = loadShown
+        c.todayShown = todayShown
+        c.serverShown = serverShown
+        // The chevron's expanded state isn't a form field (it stays at the
+        // default here); applySettings applies the flyout's live state on a
+        // normal Save, or the default on a reset.
         // Gauge colors live in the flyout (right-click), not the form: a
         // Save carries the current picks through — or clears them after
         // "Reset to defaults".
@@ -345,11 +350,11 @@ final class SettingsModel: ObservableObject {
         notifyCrash = config.notificationsEnabled(.crash)
         theme = config.theme
         temperatureUnit = config.temperatureUnit
-        gaugesExpanded = config.gaugesExpanded
-        graphExpanded = config.graphExpanded
-        loadExpanded = config.loadExpanded
-        todayExpanded = config.todayExpanded
-        serverExpanded = config.serverExpanded
+        gaugesShown = config.gaugesShown
+        graphShown = config.graphShown
+        loadShown = config.loadShown
+        todayShown = config.todayShown
+        serverShown = config.serverShown
         language = AppLanguage.selected()
         didResetToDefaults = false
     }
@@ -700,15 +705,15 @@ struct SettingsView: View {
                 .help("The unit the chip temperature shows in. System (the default) follows the computer's region — System Settings → General → Language & Region; pick Fahrenheit or Celsius to override it. Changing only this does not restart the server.")
             }
             Section("Flyout sections") {
-                Toggle("Gauges", isOn: $settings.gaugesExpanded)
+                Toggle("Gauges", isOn: $settings.gaugesShown)
                     .help("Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches.")
-                Toggle("Graph", isOn: $settings.graphExpanded)
+                Toggle("Graph", isOn: $settings.graphShown)
                     .help("Hide or show the metric graph. Your choice is remembered between launches.")
-                Toggle("Load", isOn: $settings.loadExpanded)
+                Toggle("Load", isOn: $settings.loadShown)
                     .help("Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches.")
-                Toggle("Today", isOn: $settings.todayExpanded)
+                Toggle("Today", isOn: $settings.todayShown)
                     .help("Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches.")
-                Toggle("Server", isOn: $settings.serverExpanded)
+                Toggle("Server", isOn: $settings.serverShown)
                     .help("Hide or show the server section — what splash is serving and where. Your choice is remembered between launches.")
             }
         }

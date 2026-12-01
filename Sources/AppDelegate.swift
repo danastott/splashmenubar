@@ -804,9 +804,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Pinned flyout
 
-    /// The flyout's section show/hide choices back onto the config and to
-    /// disk (app-only; the running server is untouched), and into the shared
-    /// SettingsModel, so an open Settings window can't Save a stale copy.
+    /// The flyout's chevron (expanded) choices back onto the config and to
+    /// disk (app-only; the running server is untouched). The show/hide
+    /// choices live only in the config (Settings is the only writer); an
+    /// open Settings window can't clobber them, because a Save replaces the
+    /// carried chevron copy with the live store state.
     private func persistSectionState() {
         guard config.gaugesExpanded != store.gaugesExpanded ||
               config.graphExpanded != store.graphExpanded ||
@@ -818,11 +820,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         config.loadExpanded = store.loadExpanded
         config.todayExpanded = store.todayExpanded
         config.serverExpanded = store.serverExpanded
-        settingsModel.gaugesExpanded = store.gaugesExpanded
-        settingsModel.graphExpanded = store.graphExpanded
-        settingsModel.loadExpanded = store.loadExpanded
-        settingsModel.todayExpanded = store.todayExpanded
-        settingsModel.serverExpanded = store.serverExpanded
         config.save()
     }
 
@@ -1573,6 +1570,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         new.pinnedPanelTopLeft = config.pinnedPanelTopLeft
         if !settingsModel.resetToDefaultsApplied {
             new.gaugeColors = store.gaugeColors
+            // The flyout's chevron state lives with the flyout (it may have
+            // moved while the form was open), so the form's default is
+            // replaced by the live one. A reset stands, returning the
+            // sections to the defaults (all expanded).
+            new.gaugesExpanded = store.gaugesExpanded
+            new.graphExpanded = store.graphExpanded
+            new.loadExpanded = store.loadExpanded
+            new.todayExpanded = store.todayExpanded
+            new.serverExpanded = store.serverExpanded
         }
         // Saving Settings is the step the setup tip asks for.
         store.showSetupTip = false

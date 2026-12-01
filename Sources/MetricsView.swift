@@ -90,22 +90,28 @@ struct MetricsView: View {
             if store.appUpdateAvailable {
                 appUpdateCard
             }
-            sectionHeader("GAUGES", expanded: store.gaugesExpanded,
-                          help: "Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches.") {
-                store.gaugesExpanded.toggle()
-            }
-            if store.gaugesExpanded {
-                gauges
+            // Shown is the Settings toggle (off = not in the flyout at all);
+            // expanded is the chevron state of a shown section.
+            if config.gaugesShown {
+                sectionHeader("GAUGES", expanded: store.gaugesExpanded,
+                              help: "Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches.") {
+                    store.gaugesExpanded.toggle()
+                }
+                if store.gaugesExpanded {
+                    gauges
+                }
             }
             if store.lowPowerMode {
                 lowPowerLine
             }
-            sectionHeader("GRAPH", expanded: store.graphExpanded,
-                          help: "Hide or show the metric graph. Your choice is remembered between launches.") {
-                store.graphExpanded.toggle()
-            }
-            if store.graphExpanded {
-                graphSection
+            if config.graphShown {
+                sectionHeader("GRAPH", expanded: store.graphExpanded,
+                              help: "Hide or show the metric graph. Your choice is remembered between launches.") {
+                    store.graphExpanded.toggle()
+                }
+                if store.graphExpanded {
+                    graphSection
+                }
             }
             // Log-derived; an adopted (external) server has no log for the
             // app to parse, and /status carries no per-request record —
@@ -115,26 +121,32 @@ struct MetricsView: View {
                              help: "Figures for the most recently finished request, from splash's Done log line.")
                 lastRequest
             }
-            sectionHeader("LOAD", expanded: store.loadExpanded,
-                          help: "Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches.") {
-                store.loadExpanded.toggle()
+            if config.loadShown {
+                sectionHeader("LOAD", expanded: store.loadExpanded,
+                              help: "Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches.") {
+                    store.loadExpanded.toggle()
+                }
+                if store.loadExpanded {
+                    load
+                }
             }
-            if store.loadExpanded {
-                load
+            if config.todayShown {
+                sectionHeader("TODAY", expanded: store.todayExpanded,
+                              help: "Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches.") {
+                    store.todayExpanded.toggle()
+                }
+                if store.todayExpanded {
+                    todayStats
+                }
             }
-            sectionHeader("TODAY", expanded: store.todayExpanded,
-                          help: "Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches.") {
-                store.todayExpanded.toggle()
-            }
-            if store.todayExpanded {
-                todayStats
-            }
-            sectionHeader("SERVER", expanded: store.serverExpanded,
-                          help: "Hide or show the server section — what splash is serving and where. Your choice is remembered between launches.") {
-                store.serverExpanded.toggle()
-            }
-            if store.serverExpanded {
-                serverInfo
+            if config.serverShown {
+                sectionHeader("SERVER", expanded: store.serverExpanded,
+                              help: "Hide or show the server section — what splash is serving and where. Your choice is remembered between launches.") {
+                    store.serverExpanded.toggle()
+                }
+                if store.serverExpanded {
+                    serverInfo
+                }
             }
         }
         .padding(12)
