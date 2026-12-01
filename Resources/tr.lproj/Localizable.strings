@@ -390,6 +390,13 @@
 "%lld finished" = "%lld bitti";
 "Finished requests from this server's log; the newest 200 are listed." = "Bu sunucunun günlüğünden bitmiş istekler; en yeni 200'ü listelenir.";
 "TODAY" = "BUGÜN";
+"GAUGES" = "GÖSTERGELER";
+"GRAPH" = "GRAFİK";
+"Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "Gösterge satırını — hız halkaları ve GPU/CPU/RAM çubuklarını — gizler veya gösterir. Seçiminiz başlatmalar arasında hatırlanır.";
+"Hide or show the metric graph. Your choice is remembered between launches." = "Metrik grafiğini gizler veya gösterir. Seçiminiz başlatmalar arasında hatırlanır.";
+"Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches." = "Yük bölümünü — splash başladığından beri toplamlar ve ortalamalar — gizler veya gösterir. Seçiminiz başlatmalar arasında hatırlanır.";
+"Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches." = "Bugün bölümünü — gece yarısından bu yana bugünün istekleri için biriken toplamlar, sunucu yeniden başlatmalarında korunur — gizler veya gösterir. Seçiminiz başlatmalar arasında hatırlanır.";
+"Hide or show the server section — what splash is serving and where. Your choice is remembered between launches." = "Sunucu bölümünü — splash'ın ne sunduğunu ve nerede — gizler veya gösterir. Seçiminiz başlatmalar arasında hatırlanır.";
 "Aggregates since midnight for today's requests, persisted across server restarts." = "Bugünün istekleri için gece yarısından beri biriken toplamlar; sunucu yeniden başlatmalarında korunur.";
 "Requests completed today, from the server's lifetime counter minus the day's baseline. Works for adopted external servers too." = "Bugün tamamlanan istekler, sunucunun yaşam boyu sayacı eksi günün başlangıç değeri. Benimsenen harici sunucularda da çalışır.";
 "Output tokens generated today, from the server's lifetime counter minus the day's baseline." = "Bugün üretilen çıktı jetonları, sunucunun yaşam boyu sayacı eksi günün başlangıç değeri.";
@@ -552,3 +559,8 @@
 "Remove failed: %@" = "Kaldırma başarısız: %@";
 "Homebrew refuses to load the cask from an untrusted tap" = "Homebrew, güvenilmeyen bir tap'tan cask'ı yüklemeyi reddediyor";
 "Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "Bunu bir terminalde çalıştırın, ardından tekrar güncelleyin:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar yalnızca bu cask'a güvenir.)";
+"Flyout sections" = "Flyout bölümleri";
+"Gauges" = "Göstergeler";
+"Graph" = "Grafik";
+"Load" = "Yük";
+"Today" = "Bugün";

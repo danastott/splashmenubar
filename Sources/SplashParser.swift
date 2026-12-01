@@ -161,7 +161,10 @@ enum SplashParser {
         }
 
         var ts = Date()
-        if headTokens.count >= 3, let date = parseTimestamp(headTokens[headTokens.count - 2]) {
+        if let tsRange {
+            let tsStr = String(trimmed[tsRange]).trimmingCharacters(in: .whitespaces)
+            if let date = parseTimestamp(tsStr) { ts = date }
+        } else if headTokens.count >= 3, let date = parseTimestamp(headTokens[headTokens.count - 2]) {
             ts = date
         }
 
@@ -272,7 +275,8 @@ enum SplashParser {
 
     /// Bytes in decimal units, matching what the download bars print.
     static func decimalBytes(_ v: Double) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(v), countStyle: .file)
+        let clamped = v.isFinite ? min(max(v, 0), Double(Int64.max)) : 0
+        return ByteCountFormatter.string(fromByteCount: Int64(clamped), countStyle: .file)
     }
 
     /// "6.93GB" / "6.93G" / "446kB" → bytes (decimal units, as tqdm prints).
@@ -296,10 +300,11 @@ enum SplashParser {
         let parts = s.split(separator: ":").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
         let (h, m, sec) = (parts[0], parts[1], parts[2])
-        guard h < 24, m < 60, sec < 60 else { return nil }
-        var c = DateComponents()
+        guard (0..<24).contains(h), (0..<60).contains(m), (0..<60).contains(sec) else { return nil }
+        let cal = Calendar.current
+        var c = cal.dateComponents([.year, .month, .day], from: Date())
         c.hour = h; c.minute = m; c.second = sec
-        return Calendar.current.date(from: c)
+        return cal.date(from: c)
     }
 
     static func intValue(_ s: String) -> Int? {

@@ -17,7 +17,12 @@ enum SplashInstaller {
         let fm = FileManager.default
         for dir in searchPath where !dir.isEmpty {
             let candidate = (dir as NSString).appendingPathComponent(tool)
-            if fm.isExecutableFile(atPath: candidate) { return candidate }
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: candidate, isDirectory: &isDir),
+               !isDir.boolValue,
+               fm.isExecutableFile(atPath: candidate) {
+                return candidate
+            }
         }
         return nil
     }
@@ -201,6 +206,7 @@ final class InstallModel: ObservableObject {
             }
         }
         p.terminationHandler = { [weak self] finished in
+            pipe.fileHandleForReading.readabilityHandler = nil
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.stopStallTimer()

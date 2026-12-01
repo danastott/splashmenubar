@@ -15,6 +15,16 @@ final class SplashConfigTests: XCTestCase {
         c.shutdownTimeout = 10
         c.panelPinned = true
         c.pinnedPanelTopLeft = SplashConfig.PanelTopLeft(x: 123.5, y: 640.0)
+        c.gaugesExpanded = false
+        c.graphExpanded = false
+        c.loadExpanded = false
+        c.todayExpanded = false
+        c.serverExpanded = false
+        c.gaugesShown = false
+        c.graphShown = false
+        c.loadShown = false
+        c.todayShown = false
+        c.serverShown = false
         // Toggle away from the default so a field missing from the encoded
         // JSON would be caught (the decoder's default would restore it).
         c.notifications[NotificationKind.requestFinished.rawValue] = true
@@ -72,12 +82,38 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertFalse(c.pinModelVersion)
         XCTAssertFalse(c.panelPinned)
         XCTAssertNil(c.pinnedPanelTopLeft)
+        // Files from before the sections were collapsible load expanded.
+        XCTAssertTrue(c.gaugesExpanded)
+        XCTAssertTrue(c.graphExpanded)
+        XCTAssertTrue(c.loadExpanded)
+        XCTAssertTrue(c.todayExpanded)
+        XCTAssertTrue(c.serverExpanded)
         // No `notifications` map: the kind defaults apply (request-finished
         // off, the rest on).
         XCTAssertFalse(c.notificationsEnabled(.requestFinished))
         for kind in NotificationKind.allCases where kind != .requestFinished {
             XCTAssertTrue(c.notificationsEnabled(kind), "\(kind)")
         }
+    }
+
+    /// The unshipped single stats-flag build's key is ignored (no
+    /// migration): a file with it decodes to the defaults (all sections
+    /// shown and expanded).
+    func testLegacyStatsFlagIgnored() throws {
+        let legacy = """
+        {"model":"m","port":1,"statsExpanded":false}
+        """
+        let c = try JSONDecoder().decode(SplashConfig.self,
+                                         from: Data(legacy.utf8))
+        XCTAssertTrue(c.gaugesShown)
+        XCTAssertTrue(c.graphShown)
+        XCTAssertTrue(c.loadShown)
+        XCTAssertTrue(c.todayShown)
+        XCTAssertTrue(c.serverShown)
+        XCTAssertTrue(c.gaugesExpanded)
+        XCTAssertTrue(c.loadExpanded)
+        XCTAssertTrue(c.todayExpanded)
+        XCTAssertTrue(c.serverExpanded)
     }
 
     /// Appearance and gauge colors persist, and a file written before they
@@ -202,10 +238,19 @@ final class SplashConfigTests: XCTestCase {
         c.startServerOnLaunch = true
         c.notifications[NotificationKind.requestFinished.rawValue] = true
         c.theme = .dark
+        c.temperatureUnit = .fahrenheit
         c.gaugeColors = ["tok": "#123456"]
+        c.gaugesExpanded = false
+        c.gaugesShown = false
         let m = SettingsModel(config: c)
         // Before a reset, a Save carries the form's gauge colors through.
         XCTAssertEqual(m.asConfig.gaugeColors, ["tok": "#123456"])
+        // The show/hide toggles open with the saved values. The chevron
+        // state isn't a form field: the form leaves it at the default, and
+        // applySettings applies the flyout's live state on a normal Save.
+        XCTAssertFalse(m.asConfig.gaugesShown)
+        XCTAssertTrue(m.asConfig.serverShown)
+        XCTAssertTrue(m.asConfig.gaugesExpanded)
         m.model = "custom/model:V"
         m.customModel = true
         m.port = "9999"
@@ -241,9 +286,29 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertFalse(m.asConfig.notificationsEnabled(.requestFinished))
         XCTAssertTrue(m.asConfig.notificationsEnabled(.crash))
         XCTAssertEqual(m.theme, d.theme)
+        XCTAssertEqual(m.temperatureUnit, d.temperatureUnit)
         // A reset clears the gauge colors a following Save would carry.
         XCTAssertTrue(m.resetToDefaultsApplied)
         XCTAssertTrue(m.asConfig.gaugeColors.isEmpty)
+        // ...and the reset form returns the sections to the defaults
+        // (all shown and all expanded).
+        XCTAssertTrue(m.asConfig.gaugesShown)
+        XCTAssertTrue(m.asConfig.graphShown)
+        XCTAssertTrue(m.asConfig.loadShown)
+        XCTAssertTrue(m.asConfig.todayShown)
+        XCTAssertTrue(m.asConfig.serverShown)
+        XCTAssertTrue(m.asConfig.gaugesExpanded)
+        XCTAssertTrue(m.asConfig.graphExpanded)
+        XCTAssertTrue(m.asConfig.loadExpanded)
+        XCTAssertTrue(m.asConfig.todayExpanded)
+        XCTAssertTrue(m.asConfig.serverExpanded)
+
+        // Reloading from a saved config clears resetToDefaultsApplied and discards unsaved edits.
+        m.reload(from: c)
+        XCTAssertFalse(m.resetToDefaultsApplied)
+        XCTAssertEqual(m.port, "9000")
+        XCTAssertEqual(m.temperatureUnit, .fahrenheit)
+        XCTAssertEqual(m.asConfig.gaugeColors, ["tok": "#123456"])
     }
 
     /// Starting the server on launch is opt-in, and the form carries it

@@ -166,4 +166,26 @@ final class StatsStoreTests: XCTestCase {
         XCTAssertNil(fresh.today.baselineCompleted)
         XCTAssertEqual(fresh.today.ttftCount, 0)
     }
+
+    func testAccumulateRequestRollsOverAtMidnight() {
+        let yesterday = Calendar.current.startOfDay(for: Date()).addingTimeInterval(-86400)
+        var old = DailyStats(date: yesterday)
+        old.updateBaselines(completed: 5, output: 500, serverPort: 8081)
+        old.accumulateRequest(ttft: 1.0, tps: 20.0)
+        StatsStore.save(old)
+
+        let fresh = StatsStore()
+        fresh.accumulateRequest(ttft: 0.4, tps: 50.0)
+        XCTAssertEqual(fresh.today.ttftCount, 1)
+        XCTAssertEqual(fresh.today.avgTTFT!, 0.4, accuracy: 0.001)
+        XCTAssertNil(fresh.today.baselineCompleted)
+    }
+
+    func testPortSwitchClearsStaleBaselinesWhenNil() {
+        var s = DailyStats(date: Date())
+        s.updateBaselines(completed: 10, output: 1000, serverPort: 8081)
+        s.updateBaselines(completed: nil, output: nil, serverPort: 8082)
+        XCTAssertNil(s.baselineCompleted)
+        XCTAssertNil(s.baselineOutputTokens)
+    }
 }

@@ -389,6 +389,13 @@
 "%lld finished" = "%lld завершено";
 "Finished requests from this server's log; the newest 200 are listed." = "Завершённые запросы из лога этого сервера; перечислены 200 последних.";
 "TODAY" = "СЕГОДНЯ";
+"GAUGES" = "ИНДИКАТОРЫ";
+"GRAPH" = "ГРАФИК";
+"Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "Скрывает или показывает строку индикаторов — кольца скорости и полосы GPU/CPU/RAM. Выбор запоминается между запусками.";
+"Hide or show the metric graph. Your choice is remembered between launches." = "Скрывает или показывает график метрик. Выбор запоминается между запусками.";
+"Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches." = "Скрывает или показывает раздел нагрузки — итоги и средние с момента запуска splash. Выбор запоминается между запусками.";
+"Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches." = "Скрывает или показывает раздел за сегодня — итоги с полуночи по запросам за сегодня, сохраняются после перезапусков сервера. Выбор запоминается между запусками.";
+"Hide or show the server section — what splash is serving and where. Your choice is remembered between launches." = "Скрывает или показывает раздел сервера — что обслуживает splash и где. Выбор запоминается между запусками.";
 "Aggregates since midnight for today's requests, persisted across server restarts." = "Итоги с полуночи по запросам за сегодня; сохраняются после перезапусков сервера.";
 "Requests completed today, from the server's lifetime counter minus the day's baseline. Works for adopted external servers too." = "Запросы, завершённые сегодня: счётчик за всё время сервера минус базовое значение дня. Работает и с внешними серверами, к которым подключилось приложение.";
 "Output tokens generated today, from the server's lifetime counter minus the day's baseline." = "Токены вывода, сгенерированные сегодня: счётчик за всё время сервера минус базовое значение дня.";
@@ -551,3 +558,8 @@
 "Remove failed: %@" = "Не удалось удалить: %@";
 "Homebrew refuses to load the cask from an untrusted tap" = "Homebrew отказывается загрузить cask из недоверенного tap";
 "Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "Выполните это в терминале, затем повторите обновление:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar доверяет только этому cask.)";
+"Flyout sections" = "Разделы всплывающего окна";
+"Gauges" = "Индикаторы";
+"Graph" = "График";
+"Load" = "Нагрузка";
+"Today" = "Сегодня";

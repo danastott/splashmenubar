@@ -71,15 +71,19 @@ enum ModelCache {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             var versions: [CacheVersion] = []
             let snapDir = dir.appendingPathComponent("snapshots")
-            guard let commits = try? fm.contentsOfDirectory(atPath: snapDir.path)
+            guard let items = try? fm.contentsOfDirectory(
+                at: snapDir,
+                includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
+                options: [.skipsHiddenFiles])
             else { continue }
-            for commit in commits {
-                let snapshot = snapDir.appendingPathComponent(commit)
+            for snapshot in items {
+                let values = try? snapshot.resourceValues(
+                    forKeys: [.isDirectoryKey, .contentModificationDateKey])
+                guard values?.isDirectory == true else { continue }
+                let commit = snapshot.lastPathComponent
                 let files = SplashModels.files(in: snapshot)
                 let size = files.reduce(Int64(0)) { $0 + $1.size }
-                let date = (try? snapshot.resourceValues(
-                    forKeys: [.contentModificationDateKey]))?
-                    .contentModificationDate ?? .distantPast
+                let date = values?.contentModificationDate ?? .distantPast
                 versions.append(CacheVersion(
                     commit: commit,
                     date: date,
@@ -210,8 +214,11 @@ enum ModelCache {
         let current = (try? String(contentsOf: ref, encoding: .utf8))?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard current == commit else { return }
-        let remaining = ((try? fm.contentsOfDirectory(atPath: snapDir.path)) ?? [])
-            .map { snapDir.appendingPathComponent($0) }
+        let remaining = ((try? fm.contentsOfDirectory(
+            at: snapDir,
+            includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
+            options: [.skipsHiddenFiles])) ?? [])
+            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
         if let newest = remaining.max(by: { a, b in
             let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
             let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
@@ -252,18 +259,25 @@ enum ModelCache {
             import sys
             from huggingface_hub import snapshot_download
             repo = sys.argv[1]
-            revision = sys.argv[2] if len(sys.argv) > 2 else None
-            patterns = sys.argv[3].split(",") if len(sys.argv) > 3 else None
+            revision = None
+            patterns = None
+            i = 2
+            while i + 1 < len(sys.argv):
+                if sys.argv[i] == "--revision":
+                    revision = sys.argv[i + 1]
+                elif sys.argv[i] == "--patterns":
+                    patterns = sys.argv[i + 1].split(",")
+                i += 2
             snapshot_download(repo, revision=revision, allow_patterns=patterns)
             """
         var arguments = ["-c", script, id]
         var display = "snapshot_download \(id)"
         if let revision, !revision.isEmpty {
-            arguments.append(revision)
+            arguments += ["--revision", revision]
             display += " @ \(revision)"
         }
         if let variant {
-            arguments.append(variantPatterns(variant).joined(separator: ","))
+            arguments += ["--patterns", variantPatterns(variant).joined(separator: ",")]
             display += " (\(variant) only)"
         }
         return (python, arguments, display)

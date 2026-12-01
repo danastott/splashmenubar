@@ -184,4 +184,25 @@ final class SplashParserTests: XCTestCase {
         XCTAssertEqual(bc("446kB"), 446_000, accuracy: 1)
         XCTAssertEqual(bc("52.1MB"), 52.1e6, accuracy: 1)
     }
+
+    func testDoneLineParsesTimestamp() {
+        for line in [
+            "14:22:03 req 7 Done · input 10 · output 5 · TTFT 0.2s · 50 tok/s",
+            "14:22:03 Done · request 7 · input 10 · output 5 · TTFT 0.2s · 50 tok/s",
+        ] {
+            guard case let .request(r) = SplashParser.parse(line) else {
+                return XCTFail("expected .request for \(line)")
+            }
+            let c = Calendar.current.dateComponents([.hour, .minute, .second], from: r.timestamp)
+            XCTAssertEqual(c.hour, 14)
+            XCTAssertEqual(c.minute, 22)
+            XCTAssertEqual(c.second, 3)
+        }
+    }
+
+    func testDecimalBytesHandlesNonFinite() {
+        XCTAssertEqual(SplashParser.decimalBytes(.nan), SplashParser.decimalBytes(0))
+        XCTAssertEqual(SplashParser.decimalBytes(-10), SplashParser.decimalBytes(0))
+        XCTAssertFalse(SplashParser.decimalBytes(.infinity).isEmpty)
+    }
 }

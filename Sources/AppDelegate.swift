@@ -136,6 +136,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             format: String(localized: "App started — Splash Menu Bar %@"),
             appVersion))
         store.gaugeColors = config.gaugeColors
+        store.gaugesExpanded = config.gaugesExpanded
+        store.graphExpanded = config.graphExpanded
+        store.loadExpanded = config.loadExpanded
+        store.todayExpanded = config.todayExpanded
+        store.serverExpanded = config.serverExpanded
         if let warning = configLoadWarning {
             let alert = NSAlert()
             alert.alertStyle = .warning
@@ -264,6 +269,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .debounce(for: .milliseconds(100), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.resizePanelToFit() }
             .store(in: &cancellables)
+
+        // The flyout's collapsible sections: the user's show/hide choice
+        // persists on every change (app-only, like the pin state — no
+        // server restart). dropFirst skips the startup values copied in
+        // above, which equal the config's.
+        for section in [store.$gaugesExpanded, store.$graphExpanded,
+                        store.$loadExpanded, store.$todayExpanded,
+                        store.$serverExpanded] {
+            section
+                .dropFirst()
+                .sink { [weak self] _ in self?.persistSectionState() }
+                .store(in: &cancellables)
+        }
 
         // A server start is a natural moment to look for a splash release
         // that appeared while the app was out.
@@ -786,6 +804,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Pinned flyout
 
+    /// The flyout's chevron (expanded) choices back onto the config and to
+    /// disk (app-only; the running server is untouched). The show/hide
+    /// choices live only in the config (Settings is the only writer); an
+    /// open Settings window can't clobber them, because a Save replaces the
+    /// carried chevron copy with the live store state.
+    private func persistSectionState() {
+        guard config.gaugesExpanded != store.gaugesExpanded ||
+              config.graphExpanded != store.graphExpanded ||
+              config.loadExpanded != store.loadExpanded ||
+              config.todayExpanded != store.todayExpanded ||
+              config.serverExpanded != store.serverExpanded else { return }
+        config.gaugesExpanded = store.gaugesExpanded
+        config.graphExpanded = store.graphExpanded
+        config.loadExpanded = store.loadExpanded
+        config.todayExpanded = store.todayExpanded
+        config.serverExpanded = store.serverExpanded
+        config.save()
+    }
+
     /// Persists the flyout's pin state and, while pinned, its top-left
     /// corner (the frame's minX/maxY — AppKit's origin is bottom-left), so a
     /// restart drops the flyout back where it was.
@@ -869,7 +906,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // Re-read each pass so a new Settings value applies at once.
                 let interval = self?.config.refreshInterval ?? 2
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
-                guard let self else { return }
+                guard let self, !Task.isCancelled else { return }
                 self.store.chipTemperatureC = self.thermalSensor?.celsius()
                 self.store.system = self.systemMonitor.sample()
                 self.store.lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -966,8 +1003,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The flyout's Stop: the same confirmation and graceful stop.
     private func stopServer() {
         guard confirm("Stop the splash server?",
-                      info: "In-flight requests finish within the stop grace (Settings), then the model is unloaded.",
-                      button: "Stop") else { return }
+                      info: String(localized: "In-flight requests finish within the stop grace (Settings), then the model is unloaded."),
+                      button: String(localized: "Stop")) else { return }
         AppLog.shared.log(String(localized: "Stop requested"))
         store.resetForRestart()
         if !proc.ownsRunningChild {
@@ -980,9 +1017,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The flyout's Restart.
     private func restartServer() {
-        guard confirm("Restart the splash server?",
+        guard confirm(String(localized: "Restart the splash server?"),
                       info: "Requests in progress are cancelled and the model is reloaded with the current settings.",
-                      button: "Restart") else { return }
+                      button: String(localized: "Restart")) else { return }
         AppLog.shared.log(String(localized: "Restart requested"))
         store.resetForRestart()
         store.serverPort = nil   // ours restarts on the configured port
@@ -1116,8 +1153,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.serverPort = external
         proc.externalPort = external
         store.showSetupTip = false
+        store.portOccupiedByOther = false
         if starting, !store.endpointReady {
             store.state = .starting
+        } else if !starting, case .crashed = store.state {
+            store.state = .stopped
         }
         startPolling()   // poll it now rather than after the interval
     }
@@ -1152,7 +1192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         discoveryTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: UInt64(Self.discoveryInterval * 1_000_000_000))
-                guard let self else { return }
+                guard let self, !Task.isCancelled else { return }
                 guard !self.store.effectiveRunning, !self.store.isStartingUp,
                       SplashInstaller.isSplashInstalled
                 else { continue }
@@ -1290,6 +1330,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func runUpgrade(brew: String) {
+        if let w = installWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            w.makeKeyAndOrderFront(nil)
+            return
+        }
         let model = InstallModel()
         let view = InstallView(model: model) { [weak self] updated in
             guard let self else { return }
@@ -1382,6 +1427,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func runAppUpdate(brew: String) {
+        if let w = installWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            w.makeKeyAndOrderFront(nil)
+            return
+        }
         let model = InstallModel()
         model.job = .updateApp
         let view = InstallView(model: model) { [weak self] updated in
@@ -1520,6 +1570,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         new.pinnedPanelTopLeft = config.pinnedPanelTopLeft
         if !settingsModel.resetToDefaultsApplied {
             new.gaugeColors = store.gaugeColors
+            // The flyout's chevron state lives with the flyout (it may have
+            // moved while the form was open), so the form's default is
+            // replaced by the live one. A reset stands, returning the
+            // sections to the defaults (all expanded).
+            new.gaugesExpanded = store.gaugesExpanded
+            new.graphExpanded = store.graphExpanded
+            new.loadExpanded = store.loadExpanded
+            new.todayExpanded = store.todayExpanded
+            new.serverExpanded = store.serverExpanded
         }
         // Saving Settings is the step the setup tip asks for.
         store.showSetupTip = false
@@ -1529,6 +1588,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let serverChanged = new.serveArguments != config.serveArguments
             let themeChanged = new.theme != config.theme
             config = new
+            store.gaugeColors = new.gaugeColors
+            // The flyout's collapsible sections take the form's choices live
+            // (after the config assignment, so the persist sinks see them as
+            // already saved).
+            store.gaugesExpanded = new.gaugesExpanded
+            store.graphExpanded = new.graphExpanded
+            store.loadExpanded = new.loadExpanded
+            store.todayExpanded = new.todayExpanded
+            store.serverExpanded = new.serverExpanded
+            settingsModel.reload(from: new)
             if !new.save() {
                 let alert = NSAlert()
                 alert.alertStyle = .warning
@@ -1555,8 +1624,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // An open logs window reads its theme at build time; like the
             // flyout it takes a changed theme on Save.
             if themeChanged, let w = logsWindow {
-                w.contentView = NSHostingView(rootView: logsRoot())
+                w.contentViewController = NSHostingController(rootView: logsRoot())
             }
+        } else {
+            settingsModel.reload(from: config)
         }
         dismissSettings()
     }
@@ -1589,8 +1660,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // The settings form is created once and kept for the next open;
         // it must show the new model when that happens.
-        settingsModel.model = id
-        settingsModel.customModel = !SplashModels.catalog.contains { $0.id == id }
+        settingsModel.reload(from: config)
         if running {
             store.resetForRestart()
             store.serverPort = nil   // ours restarts on the configured port
@@ -1766,6 +1836,7 @@ extension AppDelegate {
         // practice), and those must never reopen the flyout.
         if w === settingsWindowRef {
             settingsWindowRef = nil
+            settingsModel.reload(from: config)
             if !deferPanelReopen { reopenPanel() }
             return
         }

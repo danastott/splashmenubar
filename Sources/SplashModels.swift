@@ -221,13 +221,17 @@ enum SplashModels {
     private static func snapshotDirs(_ repo: String) -> [URL] {
         guard let dir = repoDir(repo)?.appendingPathComponent("snapshots"),
               let items = try? FileManager.default.contentsOfDirectory(
-                at: dir, includingPropertiesForKeys: [.contentModificationDateKey])
+                at: dir,
+                includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
+                options: [.skipsHiddenFiles])
         else { return [] }
-        return items.sorted {
-            let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return a > b
-        }
+        return items
+            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+            .sorted {
+                let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                return a > b
+            }
     }
 
     /// Files in a snapshot whose symlinked blob actually exists, with paths
@@ -294,7 +298,8 @@ enum SplashModels {
             total = nums[1]
         }
         guard let total else { return true }
-        return seen.count == total
+        guard total > 0 else { return false }
+        return seen.count == total && seen.allSatisfy { (1...total).contains($0) }
     }
 
     /// Shard names from model.safetensors.index.json, if there is one.

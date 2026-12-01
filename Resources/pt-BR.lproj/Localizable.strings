@@ -389,6 +389,13 @@
 "%lld finished" = "%lld concluídas";
 "Finished requests from this server's log; the newest 200 are listed." = "Requisições concluídas do log deste servidor; as 200 mais recentes são listadas.";
 "TODAY" = "HOJE";
+"GAUGES" = "MEDIDORES";
+"GRAPH" = "GRÁFICO";
+"Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "Mostra ou oculta a linha de medidores — os anéis de velocidade e as barras de GPU/CPU/RAM. Sua escolha é lembrada entre inicializações.";
+"Hide or show the metric graph. Your choice is remembered between launches." = "Mostra ou oculta o gráfico de métricas. Sua escolha é lembrada entre inicializações.";
+"Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches." = "Mostra ou oculta a seção de carga — totais e médias desde que o splash começou. Sua escolha é lembrada entre inicializações.";
+"Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches." = "Mostra ou oculta a seção de hoje — totais desde a meia-noite para as requisições de hoje, mantidos após reinícios do servidor. Sua escolha é lembrada entre inicializações.";
+"Hide or show the server section — what splash is serving and where. Your choice is remembered between launches." = "Mostra ou oculta a seção do servidor — o que o splash está servindo e onde. Sua escolha é lembrada entre inicializações.";
 "Aggregates since midnight for today's requests, persisted across server restarts." = "Totais desde a meia-noite para as requisições de hoje; permanecem após reinícios do servidor.";
 "Requests completed today, from the server's lifetime counter minus the day's baseline. Works for adopted external servers too." = "Requisições concluídas hoje, do contador de tempo de vida do servidor menos a referência do dia. Também funciona com servidores externos adotados.";
 "Output tokens generated today, from the server's lifetime counter minus the day's baseline." = "Tokens de saída gerados hoje, do contador de tempo de vida do servidor menos a referência do dia.";
@@ -551,3 +558,8 @@
 "Remove failed: %@" = "Falha ao remover: %@";
 "Homebrew refuses to load the cask from an untrusted tap" = "O Homebrew recusa-se a carregar o cask a partir de um tap não confiável";
 "Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "Execute isso em um terminal e atualize novamente:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar confia apenas neste cask.)";
+"Flyout sections" = "Seções do flyout";
+"Gauges" = "Medidores";
+"Graph" = "Gráfico";
+"Load" = "Carga";
+"Today" = "Hoje";

@@ -207,6 +207,28 @@ final class SplashProcessTests: XCTestCase {
         try #"{"pid":2147483648,"phase":"ready"}"#.write(
             to: record, atomically: true, encoding: .utf8)
         XCTAssertNil(SplashProcess.serveRecordPID(port: 8123, base: base))
+
+        // --port N as the final argument (trailing newline from `ps`) still matches.
+        let trailing = Process()
+        trailing.executableURL = URL(fileURLWithPath: engineExecutable)
+        trailing.arguments = ["--port", "8124"]
+        trailing.standardOutput = FileHandle.nullDevice
+        trailing.standardError = FileHandle.nullDevice
+        try trailing.run()
+        defer {
+            if let kids = SplashProcess.runCapture(
+                "/usr/bin/pgrep", ["-P", "\(trailing.processIdentifier)"]) {
+                for kid in kids.split(separator: "\n") {
+                    if let k = Int(kid) { kill(pid_t(k), SIGTERM) }
+                }
+            }
+            trailing.terminate()
+        }
+        let trailingPID = pid_t(trailing.processIdentifier)
+        let trailingRec = base.appendingPathComponent("serve-8124.json")
+        try #"{"pid":\#(trailingPID),"phase":"loading"}"#.write(
+            to: trailingRec, atomically: true, encoding: .utf8)
+        XCTAssertEqual(SplashProcess.serveRecordPID(port: 8124, base: base), trailingPID)
     }
 
     func testCellarVersion() {

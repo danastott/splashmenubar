@@ -390,6 +390,13 @@
 "%lld finished" = "%lld ukończonych";
 "Finished requests from this server's log; the newest 200 are listed." = "Ukończone żądania z dziennika tego serwera; wykazano 200 najnowszych.";
 "TODAY" = "DZIŚ";
+"GAUGES" = "WSKAŹNIKI";
+"GRAPH" = "WYKRES";
+"Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "Ukryj lub pokaż wiersz wskaźników — pierścienie prędkości i paski GPU/CPU/RAM. Wybór jest zapamiętywany między uruchomieniami.";
+"Hide or show the metric graph. Your choice is remembered between launches." = "Ukryj lub pokaż wykres metryk. Wybór jest zapamiętywany między uruchomieniami.";
+"Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches." = "Ukryj lub pokaż sekcję obciążenia — sumy i średnie od uruchomienia splash. Wybór jest zapamiętywany między uruchomieniami.";
+"Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches." = "Ukryj lub pokaż sekcję dziś — sumy od północy dla dzisiejszych żądań, zachowywane mimo ponownych uruchomień serwera. Wybór jest zapamiętywany między uruchomieniami.";
+"Hide or show the server section — what splash is serving and where. Your choice is remembered between launches." = "Ukryj lub pokaż sekcję serwera — co serwuje splash i gdzie. Wybór jest zapamiętywany między uruchomieniami.";
 "Aggregates since midnight for today's requests, persisted across server restarts." = "Sumy od północy dla dzisiejszych żądań, zachowywane mimo ponownych uruchomień serwera.";
 "Requests completed today, from the server's lifetime counter minus the day's baseline. Works for adopted external servers too." = "Żądania ukończone dzisiaj, z licznika czasu życia serwera minus bazowa wartość dnia. Działa też dla zaadoptowanych zewnętrznych serwerów.";
 "Output tokens generated today, from the server's lifetime counter minus the day's baseline." = "Tokeny wyjściowe wygenerowane dzisiaj, z licznika czasu życia serwera minus bazowa wartość dnia.";
@@ -552,3 +559,8 @@
 "Remove failed: %@" = "Usuwanie nie powiodło się: %@";
 "Homebrew refuses to load the cask from an untrusted tap" = "Homebrew odmawia wczytania caska z tapu bez zaufania";
 "Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "Uruchom to w terminalu, a następnie zaktualizuj ponownie:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar ufa tylko temu cask.)";
+"Flyout sections" = "Sekcje flyout";
+"Gauges" = "Wskaźniki";
+"Graph" = "Wykres";
+"Load" = "Obciążenie";
+"Today" = "Dziś";

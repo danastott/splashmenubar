@@ -51,6 +51,13 @@ final class SettingsModel: ObservableObject {
     @Published var notifyCrash: Bool
     @Published var theme: UITheme
     @Published var temperatureUnit: TemperatureUnit
+    /// The flyout's section show/hide toggles (Settings | App); the flyout
+    /// chevron's expanded state stays the flyout's own.
+    @Published var gaugesShown: Bool
+    @Published var graphShown: Bool
+    @Published var loadShown: Bool
+    @Published var todayShown: Bool
+    @Published var serverShown: Bool
     /// UI language choice ("" = system); persisted to app defaults, not to
     /// the server config.
     @Published var language: String
@@ -74,7 +81,7 @@ final class SettingsModel: ObservableObject {
     /// The config the form was opened with, so `asConfig` can carry fields
     /// the form doesn't edit (the flyout's pin state and position) through a
     /// Save unchanged.
-    let base: SplashConfig
+    private(set) var base: SplashConfig
     private var cancellables = Set<AnyCancellable>()
 
     static let customTag = "__custom__"
@@ -181,6 +188,11 @@ final class SettingsModel: ObservableObject {
         notifyCrash = config.notificationsEnabled(.crash)
         theme = config.theme
         temperatureUnit = config.temperatureUnit
+        gaugesShown = config.gaugesShown
+        graphShown = config.graphShown
+        loadShown = config.loadShown
+        todayShown = config.todayShown
+        serverShown = config.serverShown
         language = AppLanguage.selected()
 
         // Scanning the Hugging Face cache walks and resolves every snapshot
@@ -245,6 +257,15 @@ final class SettingsModel: ObservableObject {
         // form: carrying them through keeps a Save from resetting them.
         c.panelPinned = base.panelPinned
         c.pinnedPanelTopLeft = base.pinnedPanelTopLeft
+        // The flyout's section show/hide toggles: the form's checkboxes.
+        c.gaugesShown = gaugesShown
+        c.graphShown = graphShown
+        c.loadShown = loadShown
+        c.todayShown = todayShown
+        c.serverShown = serverShown
+        // The chevron's expanded state isn't a form field (it stays at the
+        // default here); applySettings applies the flyout's live state on a
+        // normal Save, or the default on a reset.
         // Gauge colors live in the flyout (right-click), not the form: a
         // Save carries the current picks through — or clears them after
         // "Reset to defaults".
@@ -286,43 +307,65 @@ final class SettingsModel: ObservableObject {
         }
     }
 
+    /// Reloads all form fields from `config`, discarding any unsaved edits
+    /// and clearing the reset-to-defaults flag.
+    func reload(from config: SplashConfig) {
+        base = config
+        model = config.model
+        customModel = !modelChoices.contains { $0.id == config.model }
+        port = String(config.port)
+        maxMemory = config.maxMemory ?? ""
+        idleRelease = config.idleRelease ?? ""
+        maxContext = config.maxContext ?? ""
+        languageOnly = config.languageOnly
+        kvFormat = config.kvFormat ?? "int8"
+        stateFormat = config.stateFormat ?? "fp32"
+        disableANE = config.disableANE
+        maxCacheDisk = config.maxCacheDisk ?? ""
+        persistentCache = config.persistentCache
+        maxConcurrentRequests = config.maxConcurrentRequests
+        samplingDefaults = config.samplingDefaults ?? ""
+        activations = config.activations ?? "auto"
+        verifyRows = config.verifyRows ?? "auto"
+        cachedStates = config.cachedStates ?? "int8"
+        recalibrateANE = config.recalibrateANE
+        weights = config.weights == "auto" ? "auto" : "original"
+        if let n = config.shutdownTimeout {
+            let nearest = [0, 5, 10, 15].min { abs($0 - n) < abs($1 - n) }
+            shutdownTimeout = nearest == 5 ? nil : nearest
+        } else {
+            shutdownTimeout = nil
+        }
+        pinModelVersion = config.pinModelVersion
+        refreshInterval = config.refreshInterval
+        graphMinutes = config.graphMinutes
+        autoRestart = config.autoRestart
+        startServerOnLaunch = config.startServerOnLaunch
+        launchAtLogin = config.launchAtLogin
+        notifyRequestFinished = config.notificationsEnabled(.requestFinished)
+        notifyRequestStuck = config.notificationsEnabled(.requestStuck)
+        notifyModelReady = config.notificationsEnabled(.modelReady)
+        notifyThermal = config.notificationsEnabled(.thermal)
+        notifyWeightsReleased = config.notificationsEnabled(.weightsReleased)
+        notifyCrash = config.notificationsEnabled(.crash)
+        theme = config.theme
+        temperatureUnit = config.temperatureUnit
+        gaugesShown = config.gaugesShown
+        graphShown = config.graphShown
+        loadShown = config.loadShown
+        todayShown = config.todayShown
+        serverShown = config.serverShown
+        language = AppLanguage.selected()
+        didResetToDefaults = false
+    }
+
     /// Restores every field to its default, as `SplashConfig.default`
     /// defines it (blank = splash's own default for that flag).
     func resetToDefaults() {
-        let d = SplashConfig.default
-        model = d.model
-        customModel = !SplashModels.catalog.contains { $0.id == d.model }
-        port = String(d.port)
-        maxMemory = ""
-        idleRelease = ""
-        maxContext = ""
-        maxCacheDisk = ""
-        languageOnly = d.languageOnly
-        kvFormat = d.kvFormat ?? "int8"
-        stateFormat = d.stateFormat ?? "fp32"
-        disableANE = d.disableANE
-        persistentCache = d.persistentCache
-        maxConcurrentRequests = d.maxConcurrentRequests
-        samplingDefaults = d.samplingDefaults ?? ""
-        activations = d.activations ?? "auto"
-        verifyRows = d.verifyRows ?? "auto"
-        cachedStates = d.cachedStates ?? "int8"
-        recalibrateANE = d.recalibrateANE
-        weights = d.weights ?? "original"
-        shutdownTimeout = d.shutdownTimeout
-        pinModelVersion = d.pinModelVersion
-        refreshInterval = d.refreshInterval
-        graphMinutes = d.graphMinutes
-        autoRestart = d.autoRestart
-        startServerOnLaunch = d.startServerOnLaunch
-        launchAtLogin = d.launchAtLogin
-        notifyRequestFinished = d.notificationsEnabled(.requestFinished)
-        notifyRequestStuck = d.notificationsEnabled(.requestStuck)
-        notifyModelReady = d.notificationsEnabled(.modelReady)
-        notifyThermal = d.notificationsEnabled(.thermal)
-        notifyWeightsReleased = d.notificationsEnabled(.weightsReleased)
-        notifyCrash = d.notificationsEnabled(.crash)
-        theme = d.theme
+        let previousBase = base
+        reload(from: .default)
+        base = previousBase
+        customModel = !SplashModels.catalog.contains { $0.id == SplashConfig.default.model }
         language = ""
         didResetToDefaults = true
     }
@@ -660,6 +703,18 @@ struct SettingsView: View {
                     }
                 }
                 .help("The unit the chip temperature shows in. System (the default) follows the computer's region — System Settings → General → Language & Region; pick Fahrenheit or Celsius to override it. Changing only this does not restart the server.")
+            }
+            Section("Flyout sections") {
+                Toggle("Gauges", isOn: $settings.gaugesShown)
+                    .help("Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches.")
+                Toggle("Graph", isOn: $settings.graphShown)
+                    .help("Hide or show the metric graph. Your choice is remembered between launches.")
+                Toggle("Load", isOn: $settings.loadShown)
+                    .help("Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches.")
+                Toggle("Today", isOn: $settings.todayShown)
+                    .help("Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches.")
+                Toggle("Server", isOn: $settings.serverShown)
+                    .help("Hide or show the server section — what splash is serving and where. Your choice is remembered between launches.")
             }
         }
         .formStyle(.grouped)

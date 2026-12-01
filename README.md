@@ -305,7 +305,7 @@ language isn't supported; Settings → App → Language picks another one
 make          # builds SplashMenuBar.app (needs the Xcode/CLT Swift toolchain)
 make run      # builds and launches
 make test     # runs the unit tests (XCTest; needs a full Xcode, not just the CLT)
-make version VERSION=1.1.0   # sets the app version in Info.plist (build = 110)
+make version VERSION=1.1.1   # sets the app version in Info.plist (build = 111)
 make release  # zips the .app as SplashMenuBar-<version>.zip and prints its sha256 (for the Homebrew Cask)
 make clean
 ```
@@ -314,12 +314,12 @@ make clean
 
 The Homebrew Cask in [danastott/homebrew-tap](https://github.com/danastott/homebrew-tap) (`Casks/splashmenubar.rb`) and the app's own update check both read this repository's GitHub releases, so a release is:
 
-1. Bump and commit the version: `make version VERSION=1.1.0` (commit message "Splash Menu Bar: release 1.1.0").
-2. `make release` — builds, zips the app as `SplashMenuBar-1.1.0.zip` and prints its sha256.
+1. Bump and commit the version: `make version VERSION=1.1.1` (commit message "Splash Menu Bar: release 1.1.1").
+2. `make release` — builds, zips the app as `SplashMenuBar-1.1.1.zip` and prints its sha256.
 3. Update the cask in the tap — `version` and `sha256` — and push. Before step 4, so the cask already has the new version by the time the app's update card can point at it.
 4. Create the release with the zip, and note what's new:
    ```sh
-   gh release create v1.1.0 SplashMenuBar-1.1.0.zip --title "Splash Menu Bar 1.1.0"
+   gh release create v1.1.1 SplashMenuBar-1.1.1.zip --title "Splash Menu Bar 1.1.1"
    ```
    (open the release on GitHub afterwards to edit the notes)
 

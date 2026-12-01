@@ -389,6 +389,13 @@
 "%lld finished" = "%lld 件完了";
 "Finished requests from this server's log; the newest 200 are listed." = "このサーバーのログからの完了リクエスト;直近 200 件を表示します。";
 "TODAY" = "今日";
+"GAUGES" = "計器";
+"GRAPH" = "グラフ";
+"Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "ゲージ行(速度リングと GPU/CPU/RAM のバー)の表示と非表示を切り替えます。選択は次回起動時まで記憶されます。";
+"Hide or show the metric graph. Your choice is remembered between launches." = "メトリクスグラフの表示と非表示を切り替えます。選択は次回起動時まで記憶されます。";
+"Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches." = "負荷セクション(サーバー開始からの合計と平均)の表示と非表示を切り替えます。選択は次回起動時まで記憶されます。";
+"Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches." = "今日セクション(本日 0 時からの集計。サーバー再起動後も保持)の表示と非表示を切り替えます。選択は次回起動時まで記憶されます。";
+"Hide or show the server section — what splash is serving and where. Your choice is remembered between launches." = "サーバーセクション(splash が提供しているものと場所)の表示と非表示を切り替えます。選択は次回起動時まで記憶されます。";
 "Aggregates since midnight for today's requests, persisted across server restarts." = "今日の 0 時から今日のリクエストを集計;サーバー再起動後も保持されます。";
 "Requests completed today, from the server's lifetime counter minus the day's baseline. Works for adopted external servers too." = "今日完了したリクエスト数(サーバー起動からの累計カウントから当日の初期値を差し引いた値)。外部サーバーでも動作します。";
 "Output tokens generated today, from the server's lifetime counter minus the day's baseline." = "今日生成した出力トークン数(サーバー起動からの累計カウントから当日の初期値を差し引いた値)。";
@@ -551,3 +558,8 @@
 "Remove failed: %@" = "削除に失敗しました: %@";
 "Homebrew refuses to load the cask from an untrusted tap" = "Homebrew が信頼されていない tap からの cask の読み込みを拒否しています";
 "Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "ターミナルでこれを実行してから、もう一度更新してください:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar はこの cask だけを信頼します。)";
+"Flyout sections" = "フライアウトのセクション";
+"Gauges" = "ゲージ";
+"Graph" = "グラフ";
+"Load" = "ロード";
+"Today" = "今日";

@@ -389,6 +389,13 @@
 "%lld finished" = "%lld 완료";
 "Finished requests from this server's log; the newest 200 are listed." = "이 서버 로그의 완료된 요청; 최신 200개를 표시합니다.";
 "TODAY" = "오늘";
+"GAUGES" = "게이지";
+"GRAPH" = "차트";
+"Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "게이지 행(속도 링과 GPU/CPU/RAM 막대)을 표시하거나 숨깁니다. 선택 사항은 시작 사이에 기억됩니다.";
+"Hide or show the metric graph. Your choice is remembered between launches." = "메트릭 차트를 표시하거나 숨깁니다. 선택 사항은 시작 사이에 기억됩니다.";
+"Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches." = "부하 섹션(splash 시작 후의 합계와 평균)을 표시하거나 숨깁니다. 선택 사항은 시작 사이에 기억됩니다.";
+"Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches." = "오늘 섹션(자정 이후의 오늘 요청 집계, 서버 재시작에도 유지)을 표시하거나 숨깁니다. 선택 사항은 시작 사이에 기억됩니다.";
+"Hide or show the server section — what splash is serving and where. Your choice is remembered between launches." = "서버 섹션(splash가 제공하고 있는 것과 위치)을 표시하거나 숨깁니다. 선택 사항은 시작 사이에 기억됩니다.";
 "Aggregates since midnight for today's requests, persisted across server restarts." = "오늘 자정부터의 오늘 요청 집계 값으로, 서버 재시작에도 유지됩니다.";
 "Requests completed today, from the server's lifetime counter minus the day's baseline. Works for adopted external servers too." = "오늘 완료된 요청 수(서버 lifetime 카운터에서 당일 기준선을 뺀 값). 외부 서버에서도 동작합니다.";
 "Output tokens generated today, from the server's lifetime counter minus the day's baseline." = "오늘 생성된 출력 토큰(서버 lifetime 카운터에서 당일 기준선을 뺀 값).";
@@ -551,3 +558,8 @@
 "Remove failed: %@" = "삭제 실패: %@";
 "Homebrew refuses to load the cask from an untrusted tap" = "Homebrew가 신뢰되지 않은 탭에서 cask를 불러오지 않습니다";
 "Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "터미널에서 이 명령을 실행한 후 다시 업데이트하세요:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar은 이 cask만 신뢰합니다.)";
+"Flyout sections" = "플라이아웃 섹션";
+"Gauges" = "게이지";
+"Graph" = "그래프";
+"Load" = "로드";
+"Today" = "오늘";

@@ -376,7 +376,12 @@ enum StatusClient {
 final class DirectLoopbackProtocol: URLProtocol {
     /// The session cancels the load (e.g. the caller's task is released);
     /// stop the background read from delivering callbacks afterwards.
-    private var stopped = false
+    private let stateLock = NSLock()
+    private var _stopped = false
+    private var stopped: Bool {
+        get { stateLock.withLock { _stopped } }
+        set { stateLock.withLock { _stopped = newValue } }
+    }
 
     override class func canInit(with request: URLRequest) -> Bool {
         request.url?.host() == "127.0.0.1"
@@ -393,7 +398,8 @@ final class DirectLoopbackProtocol: URLProtocol {
     override func startLoading() {
         guard let url = request.url, let client else { return }
         let port = url.port ?? 80
-        let path = url.path + (url.query.map { "?\($0)" } ?? "")
+        let rawPath = url.path.isEmpty ? "/" : url.path
+        let path = rawPath + (url.query.map { "?\($0)" } ?? "")
         let timeout = request.timeoutInterval > 0 ? request.timeoutInterval : 5
         // Byte-identical to the old GET line when the caller set no
         // method; a non-GET sends its body after the headers.
@@ -407,6 +413,7 @@ final class DirectLoopbackProtocol: URLProtocol {
 
     private func run(line: String, body: Data?, port: Int, timeout: TimeInterval,
                      client: URLProtocolClient) {
+        guard (1...65535).contains(port) else { return fail(client, .badURL) }
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return fail(client, .cannotConnectToHost) }
         defer { close(fd) }
@@ -443,7 +450,7 @@ final class DirectLoopbackProtocol: URLProtocol {
         var data = Data()
         var buf = [UInt8](repeating: 0, count: 16_384)
         let chunk = buf.count
-        while true {
+        while !stopped {
             let n = buf.withUnsafeMutableBytes {
                 read(fd, $0.baseAddress, chunk)
             }

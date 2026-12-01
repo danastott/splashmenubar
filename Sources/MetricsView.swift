@@ -90,28 +90,64 @@ struct MetricsView: View {
             if store.appUpdateAvailable {
                 appUpdateCard
             }
-            gauges
+            // Shown is the Settings toggle (off = not in the flyout at all);
+            // expanded is the chevron state of a shown section.
+            if config.gaugesShown {
+                sectionHeader("GAUGES", expanded: store.gaugesExpanded,
+                              help: "Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches.") {
+                    store.gaugesExpanded.toggle()
+                }
+                if store.gaugesExpanded {
+                    gauges
+                }
+            }
             if store.lowPowerMode {
                 lowPowerLine
             }
-            graphSection
+            if config.graphShown {
+                sectionHeader("GRAPH", expanded: store.graphExpanded,
+                              help: "Hide or show the metric graph. Your choice is remembered between launches.") {
+                    store.graphExpanded.toggle()
+                }
+                if store.graphExpanded {
+                    graphSection
+                }
+            }
             // Log-derived; an adopted (external) server has no log for the
-            // app to parse, and /status carries no per-request record — show
-            // the section only once a request has actually finished.
+            // app to parse, and /status carries no per-request record —
+            // show the section only once a request has actually finished.
             if store.last != nil {
                 sectionLabel("LAST REQUEST",
                              help: "Figures for the most recently finished request, from splash's Done log line.")
                 lastRequest
             }
-            sectionLabel("LOAD",
-                         help: "Server-wide totals and averages since splash started.")
-            load
-            sectionLabel("TODAY",
-                         help: "Aggregates since midnight for today's requests, persisted across server restarts.")
-            todayStats
-            sectionLabel("SERVER",
-                         help: "What splash is serving and where.")
-            serverInfo
+            if config.loadShown {
+                sectionHeader("LOAD", expanded: store.loadExpanded,
+                              help: "Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches.") {
+                    store.loadExpanded.toggle()
+                }
+                if store.loadExpanded {
+                    load
+                }
+            }
+            if config.todayShown {
+                sectionHeader("TODAY", expanded: store.todayExpanded,
+                              help: "Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches.") {
+                    store.todayExpanded.toggle()
+                }
+                if store.todayExpanded {
+                    todayStats
+                }
+            }
+            if config.serverShown {
+                sectionHeader("SERVER", expanded: store.serverExpanded,
+                              help: "Hide or show the server section — what splash is serving and where. Your choice is remembered between launches.") {
+                    store.serverExpanded.toggle()
+                }
+                if store.serverExpanded {
+                    serverInfo
+                }
+            }
         }
         .padding(12)
     }
@@ -364,7 +400,7 @@ struct MetricsView: View {
                 }
             }
             if let f = store.startupFraction {
-                ProgressView(value: f)
+                ProgressView(value: min(max(f, 0), 1))
                     .progressViewStyle(.linear)
             } else {
                 ProgressView()
@@ -1314,6 +1350,31 @@ struct MetricsView: View {
             .foregroundColor(.secondary)
             .frame(maxWidth: .infinity, alignment: .center)
             .help(help)
+    }
+
+    /// A collapsible section's header: the section's centered label with a
+    /// chevron, in the section labels' style (small caps, centered,
+    /// secondary). Clicking the row toggles the section; the choice persists
+    /// between launches. The chevron points where the content will go.
+    private func sectionHeader(_ text: LocalizedStringKey,
+                               expanded: Bool,
+                               help: LocalizedStringKey,
+                               toggle: @escaping () -> Void) -> some View {
+        Button(action: toggle) {
+            HStack(spacing: 4) {
+                Text(text)
+                    .font(.system(size: 9, weight: .semibold))
+                    .tracking(1.2)
+                    .foregroundColor(.secondary)
+                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 7, weight: .semibold))
+                    .foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 }
 

@@ -41,7 +41,9 @@ final class StatsStore {
     /// App-launched servers only (adopted servers have no log to parse).
     func accumulateRequest(ttft: Double?, tps: Double?) {
         guard ttft != nil || tps != nil else { return }
-        stats.accumulateRequest(ttft: ttft, tps: tps)
+        var s = today
+        s.accumulateRequest(ttft: ttft, tps: tps)
+        stats = s
         Self.save(stats)
     }
 
