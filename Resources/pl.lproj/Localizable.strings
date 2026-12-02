@@ -6,7 +6,6 @@
 "DECODE SPEED · TOK/S" = "PRĘDKOŚĆ DEKODOWANIA · TOK/S";
 "Decode speed (tok/s): the last %lld samples taken while a request is generating, every %@ (span and UI refresh in Settings). Samples are evenly spaced by count, not by wall-clock time — idle gaps don't stretch them. The dotted line is the average of the samples shown. Right-click to pick the line's color." = "Prędkość dekodowania (tok/s): ostatnie %lld próbki pobrane podczas generowania żądania, co %@ (zakres i odświeżanie UI w Ustawieniach). Próbki są równo rozłożone co do liczby, nie co do czasu rzeczywistego — przerwy bezczynności ich nie rozciągają. Linia kropkowana to średnia z pokazanych próbek. Prawy klik, aby wybrać kolor linii.";
 "LAST REQUEST" = "OSTATNIE ŻĄDANIE";
-"Figures for the most recently finished request, from splash's Done log line." = "Wartości dla ostatnio ukończonego żądania, z linii logu Done splash.";
 "LOAD" = "ŁĄCZNE";
 "Server-wide totals and averages since splash started." = "Sumy i średnie całego serwera od uruchomienia splash.";
 "SERVER" = "SERWER";
@@ -399,6 +398,7 @@
 "GRAPH" = "WYKRES";
 "Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "Ukryj lub pokaż wiersz wskaźników — pierścienie prędkości i paski GPU/CPU/RAM. Wybór jest zapamiętywany między uruchomieniami.";
 "Hide or show the metric graph. Your choice is remembered between launches." = "Ukryj lub pokaż wykres metryk. Wybór jest zapamiętywany między uruchomieniami.";
+"Hide or show the last request section — figures for the most recently finished request, from splash's Done log line. Your choice is remembered between launches." = "Ukryj lub pokaż sekcję ostatniego żądania — wartości dla ostatnio ukończonego żądania, z linii logu Done splash. Wybór jest zapamiętywany między uruchomieniami.";
 "Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches." = "Ukryj lub pokaż sekcję obciążenia — sumy i średnie od uruchomienia splash. Wybór jest zapamiętywany między uruchomieniami.";
 "Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches." = "Ukryj lub pokaż sekcję dziś — sumy od północy dla dzisiejszych żądań, zachowywane mimo ponownych uruchomień serwera. Wybór jest zapamiętywany między uruchomieniami.";
 "Hide or show the server section — what splash is serving and where. Your choice is remembered between launches." = "Ukryj lub pokaż sekcję serwera — co serwuje splash i gdzie. Wybór jest zapamiętywany między uruchomieniami.";
@@ -566,6 +566,7 @@
 "Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "Uruchom to w terminalu, a następnie zaktualizuj ponownie:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar ufa tylko temu cask.)";
 "Flyout sections" = "Sekcje flyout";
 "Gauges" = "Wskaźniki";
+"Last request" = "Ostatnie żądanie";
 "Graph" = "Wykres";
 "Load" = "Obciążenie";
 "Today" = "Dziś";

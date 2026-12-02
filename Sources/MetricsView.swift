@@ -116,10 +116,14 @@ struct MetricsView: View {
             // Log-derived; an adopted (external) server has no log for the
             // app to parse, and /status carries no per-request record —
             // show the section only once a request has actually finished.
-            if store.last != nil {
-                sectionLabel("LAST REQUEST",
-                             help: "Figures for the most recently finished request, from splash's Done log line.")
-                lastRequest
+            if store.last != nil, config.lastRequestShown {
+                sectionHeader("LAST REQUEST", expanded: store.lastRequestExpanded,
+                              help: "Hide or show the last request section — figures for the most recently finished request, from splash's Done log line. Your choice is remembered between launches.") {
+                    store.lastRequestExpanded.toggle()
+                }
+                if store.lastRequestExpanded {
+                    lastRequest
+                }
             }
             if config.loadShown {
                 sectionHeader("LOAD", expanded: store.loadExpanded,

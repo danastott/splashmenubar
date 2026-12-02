@@ -138,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.gaugeColors = config.gaugeColors
         store.gaugesExpanded = config.gaugesExpanded
         store.graphExpanded = config.graphExpanded
+        store.lastRequestExpanded = config.lastRequestExpanded
         store.loadExpanded = config.loadExpanded
         store.todayExpanded = config.todayExpanded
         store.serverExpanded = config.serverExpanded
@@ -275,6 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // server restart). dropFirst skips the startup values copied in
         // above, which equal the config's.
         for section in [store.$gaugesExpanded, store.$graphExpanded,
+                        store.$lastRequestExpanded,
                         store.$loadExpanded, store.$todayExpanded,
                         store.$serverExpanded] {
             section
@@ -812,11 +814,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func persistSectionState() {
         guard config.gaugesExpanded != store.gaugesExpanded ||
               config.graphExpanded != store.graphExpanded ||
+              config.lastRequestExpanded != store.lastRequestExpanded ||
               config.loadExpanded != store.loadExpanded ||
               config.todayExpanded != store.todayExpanded ||
               config.serverExpanded != store.serverExpanded else { return }
         config.gaugesExpanded = store.gaugesExpanded
         config.graphExpanded = store.graphExpanded
+        config.lastRequestExpanded = store.lastRequestExpanded
         config.loadExpanded = store.loadExpanded
         config.todayExpanded = store.todayExpanded
         config.serverExpanded = store.serverExpanded
@@ -1576,6 +1580,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // sections to the defaults (all expanded).
             new.gaugesExpanded = store.gaugesExpanded
             new.graphExpanded = store.graphExpanded
+            new.lastRequestExpanded = store.lastRequestExpanded
             new.loadExpanded = store.loadExpanded
             new.todayExpanded = store.todayExpanded
             new.serverExpanded = store.serverExpanded
@@ -1594,6 +1599,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // already saved).
             store.gaugesExpanded = new.gaugesExpanded
             store.graphExpanded = new.graphExpanded
+            store.lastRequestExpanded = new.lastRequestExpanded
             store.loadExpanded = new.loadExpanded
             store.todayExpanded = new.todayExpanded
             store.serverExpanded = new.serverExpanded

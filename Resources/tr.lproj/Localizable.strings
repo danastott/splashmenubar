@@ -6,7 +6,6 @@
 "DECODE SPEED · TOK/S" = "DEKODAJ HIZI · TOK/S";
 "Decode speed (tok/s): the last %lld samples taken while a request is generating, every %@ (span and UI refresh in Settings). Samples are evenly spaced by count, not by wall-clock time — idle gaps don't stretch them. The dotted line is the average of the samples shown. Right-click to pick the line's color." = "Dekodaj hızı (tok/s): bir istek üretirken alınan son %lld örnek, her %@'da bir (ara sıra ve UI yenileme Ayarlar'da). Örnekler sayıya göre eşit aralıklıdır, gerçek zamana göre değil — boşta geçen aralıklar onları uzatmaz. Noktalı çizgi, gösterilen örneklerin ortalamasıdır. Çizginin rengini seçmek için sağ tıkla.";
 "LAST REQUEST" = "SON İSTEK";
-"Figures for the most recently finished request, from splash's Done log line." = "En son tamamlanan isteğe ait değerler, splash'ın Done log satırından.";
 "LOAD" = "YÜK";
 "Server-wide totals and averages since splash started." = "splash'ın başından beri sunucu geneli toplam ve ortalamalar.";
 "SERVER" = "SUNUCU";
@@ -399,6 +398,7 @@
 "GRAPH" = "GRAFİK";
 "Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "Gösterge satırını — hız halkaları ve GPU/CPU/RAM çubuklarını — gizler veya gösterir. Seçiminiz başlatmalar arasında hatırlanır.";
 "Hide or show the metric graph. Your choice is remembered between launches." = "Metrik grafiğini gizler veya gösterir. Seçiminiz başlatmalar arasında hatırlanır.";
+"Hide or show the last request section — figures for the most recently finished request, from splash's Done log line. Your choice is remembered between launches." = "Son istek bölümünü — en son tamamlanan isteğe ait değerler, splash'ın Done log satırından — gizler veya gösterir. Seçiminiz başlatmalar arasında hatırlanır.";
 "Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches." = "Yük bölümünü — splash başladığından beri toplamlar ve ortalamalar — gizler veya gösterir. Seçiminiz başlatmalar arasında hatırlanır.";
 "Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches." = "Bugün bölümünü — gece yarısından bu yana bugünün istekleri için biriken toplamlar, sunucu yeniden başlatmalarında korunur — gizler veya gösterir. Seçiminiz başlatmalar arasında hatırlanır.";
 "Hide or show the server section — what splash is serving and where. Your choice is remembered between launches." = "Sunucu bölümünü — splash'ın ne sunduğunu ve nerede — gizler veya gösterir. Seçiminiz başlatmalar arasında hatırlanır.";
@@ -566,6 +566,7 @@
 "Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "Bunu bir terminalde çalıştırın, ardından tekrar güncelleyin:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar yalnızca bu cask'a güvenir.)";
 "Flyout sections" = "Flyout bölümleri";
 "Gauges" = "Göstergeler";
+"Last request" = "Son istek";
 "Graph" = "Grafik";
 "Load" = "Yük";
 "Today" = "Bugün";

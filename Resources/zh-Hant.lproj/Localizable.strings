@@ -6,7 +6,6 @@
 "DECODE SPEED · TOK/S" = "解碼速度 · TOK/S";
 "Decode speed (tok/s): the last %lld samples taken while a request is generating, every %@ (span and UI refresh in Settings). Samples are evenly spaced by count, not by wall-clock time — idle gaps don't stretch them. The dotted line is the average of the samples shown. Right-click to pick the line's color." = "解碼速度（tok/s）：請求生成期間按每 %2$@ 採樣（採樣跨度與 UI 刷新在「設定」中配置），記錄的是最近 %1$lld 個樣本。樣本按數量均勻分佈，而不是按時間 — 空閒間隔不會把它們拉長。虛線是所顯示樣本的平均值。右鍵可選擇線條顏色。";
 "LAST REQUEST" = "最近請求";
-"Figures for the most recently finished request, from splash's Done log line." = "最近一次已完成請求的資料，來自 splash 的 Done 日誌行。";
 "LOAD" = "負載";
 "Server-wide totals and averages since splash started." = "splash 啟動以來伺服器範圍的總計與平均值。";
 "SERVER" = "伺服器";
@@ -399,6 +398,7 @@
 "GRAPH" = "圖表";
 "Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "顯示或隱藏儀表板列——速度圓環和 GPU/CPU/RAM 長條。選擇會在啟動之間記住。";
 "Hide or show the metric graph. Your choice is remembered between launches." = "顯示或隱藏指標圖表。選擇會在啟動之間記住。";
+"Hide or show the last request section — figures for the most recently finished request, from splash's Done log line. Your choice is remembered between launches." = "顯示或隱藏上次請求部分——最近一次已完成請求的資料，來自 splash 的 Done 日誌行。選擇會在啟動之間記住。";
 "Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches." = "顯示或隱藏負載部分——自 splash 啟動以來的總計和平均。選擇會在啟動之間記住。";
 "Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches." = "顯示或隱藏今天部分——今天 0 點以來今日請求的匯總,跨伺服器重啟持久保存。選擇會在啟動之間記住。";
 "Hide or show the server section — what splash is serving and where. Your choice is remembered between launches." = "顯示或隱藏伺服器部分——splash 正在提供什麼以及在哪裡。選擇會在啟動之間記住。";
@@ -566,6 +566,7 @@
 "Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "在終端中執行以下指令，然後再次更新:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar 僅信任此 cask。)";
 "Flyout sections" = "浮動窗區段";
 "Gauges" = "儀表";
+"Last request" = "上次請求";
 "Graph" = "圖表";
 "Load" = "負載";
 "Today" = "今天";

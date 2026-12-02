@@ -6,7 +6,6 @@
 "DECODE SPEED · TOK/S" = "DECODE-SNELHEID · TOK/S";
 "Decode speed (tok/s): the last %lld samples taken while a request is generating, every %@ (span and UI refresh in Settings). Samples are evenly spaced by count, not by wall-clock time — idle gaps don't stretch them. The dotted line is the average of the samples shown. Right-click to pick the line's color." = "Decode-snelheid (tok/s): de laatste %lld metingen, genomen terwijl een verzoek wordt gegenereerd, per %@ (bereik en UI-verversing in Instellingen). Metingen zijn gelijkmatig verdeeld over aantal, niet over kloktijd — idle-pauzes rekken ze niet uit. De stippellijn is het gemiddelde van de getoonde metingen. Rechts klikken om de kleur van de lijn te kiezen.";
 "LAST REQUEST" = "LAATSTE VERZOEK";
-"Figures for the most recently finished request, from splash's Done log line." = "Cijfers voor het meest recente afgeronde verzoek, uit de Done-logregel van splash.";
 "LOAD" = "TOTAAL";
 "Server-wide totals and averages since splash started." = "Totaal en gemiddelden voor de hele server sinds splash startte.";
 "SERVER" = "SERVER";
@@ -399,6 +398,7 @@
 "GRAPH" = "GRAFIEK";
 "Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "Toon of verberg de meterrij — de snelheidsringen en de GPU/CPU/RAM-balken. Je keuze wordt onthouden tussen starts.";
 "Hide or show the metric graph. Your choice is remembered between launches." = "Toon of verberg het metriekdiagram. Je keuze wordt onthouden tussen starts.";
+"Hide or show the last request section — figures for the most recently finished request, from splash's Done log line. Your choice is remembered between launches." = "Toon of verberg het deel van de laatste aanvraag — cijfers voor het meest recente afgeronde verzoek, uit de Done-logregel van splash. Je keuze wordt onthouden tussen starts.";
 "Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches." = "Toon of verberg het belastinggedeelte — totals en gemiddelden sinds splash startte. Je keuze wordt onthouden tussen starts.";
 "Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches." = "Toon of verberg het vandaaggedeelte — sommaties sinds middernacht voor vandaag's aanvragen, behouden na herstarts van de server. Je keuze wordt onthouden tussen starts.";
 "Hide or show the server section — what splash is serving and where. Your choice is remembered between launches." = "Toon of verberg het servergedeelte — wat splash dient en waar. Je keuze wordt onthouden tussen starts.";
@@ -566,6 +566,7 @@
 "Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "Voer dit uit in een terminal en werk daarna opnieuw bij:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar vertrouwt alleen dit cask.)";
 "Flyout sections" = "Flyoutsecties";
 "Gauges" = "Meters";
+"Last request" = "Laatste aanvraag";
 "Graph" = "Grafiek";
 "Load" = "Belasting";
 "Today" = "Vandaag";

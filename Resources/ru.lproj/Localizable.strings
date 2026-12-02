@@ -5,7 +5,6 @@
 "DECODE SPEED · TOK/S" = "СКОРОСТЬ ДЕКОДИРОВАНИЯ · TOK/S";
 "Decode speed (tok/s): the last %lld samples taken while a request is generating, every %@ (span and UI refresh in Settings). Samples are evenly spaced by count, not by wall-clock time — idle gaps don't stretch them. The dotted line is the average of the samples shown. Right-click to pick the line's color." = "Скорость декодирования (tok/s): последние %lld выборок, снятых во время генерации запроса, каждые %@ (интервал и обновление интерфейса в «Настройках»). Выборки равномерно распределены по количеству, а не по реальному времени — периоды простоя их не растягивают. Пунктирная линия — среднее показанных выборок. Правый клик — выбрать цвет линии.";
 "LAST REQUEST" = "ПОСЛЕДНИЙ ЗАПРОС";
-"Figures for the most recently finished request, from splash's Done log line." = "Показатели последнего завершённого запроса, из строки Done в логе splash.";
 "LOAD" = "ЗАГРУЗКА";
 "Server-wide totals and averages since splash started." = "Итоги и средние значения сервера с момента запуска splash.";
 "SERVER" = "СЕРВЕР";
@@ -398,6 +397,7 @@
 "GRAPH" = "ГРАФИК";
 "Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "Скрывает или показывает строку индикаторов — кольца скорости и полосы GPU/CPU/RAM. Выбор запоминается между запусками.";
 "Hide or show the metric graph. Your choice is remembered between launches." = "Скрывает или показывает график метрик. Выбор запоминается между запусками.";
+"Hide or show the last request section — figures for the most recently finished request, from splash's Done log line. Your choice is remembered between launches." = "Скрывает или показывает раздел последнего запроса — показатели последнего завершённого запроса, из строки Done в логе splash. Выбор запоминается между запусками.";
 "Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches." = "Скрывает или показывает раздел нагрузки — итоги и средние с момента запуска splash. Выбор запоминается между запусками.";
 "Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches." = "Скрывает или показывает раздел за сегодня — итоги с полуночи по запросам за сегодня, сохраняются после перезапусков сервера. Выбор запоминается между запусками.";
 "Hide or show the server section — what splash is serving and where. Your choice is remembered between launches." = "Скрывает или показывает раздел сервера — что обслуживает splash и где. Выбор запоминается между запусками.";
@@ -565,6 +565,7 @@
 "Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "Выполните это в терминале, затем повторите обновление:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar доверяет только этому cask.)";
 "Flyout sections" = "Разделы всплывающего окна";
 "Gauges" = "Индикаторы";
+"Last request" = "Последний запрос";
 "Graph" = "График";
 "Load" = "Нагрузка";
 "Today" = "Сегодня";

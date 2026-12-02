@@ -120,10 +120,12 @@ final class MetricsStore: ObservableObject {
     /// flyout renders from; the app persists it on every change.
     @Published var gaugeColors: [String: String] = [:]
     /// The flyout's collapsible sections: the user's show/hide choice for
-    /// the gauge, graph, load, today and server blocks (UI state, not from
-    /// splash; the app persists it to the config on every change).
+    /// the gauge, graph, last request, load, today and server blocks (UI
+    /// state, not from splash; the app persists it to the config on every
+    /// change).
     @Published var gaugesExpanded = true
     @Published var graphExpanded = true
+    @Published var lastRequestExpanded = true
     @Published var loadExpanded = true
     @Published var todayExpanded = true
     @Published var serverExpanded = true
