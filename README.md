@@ -1,13 +1,19 @@
 # Splash Menu Bar
 
-A macOS menu bar utility that runs `splash serve`, keeps the process alive,
-and surfaces its live inference metrics. [Splash](https://github.com/incoai/splash)
-is incoai's local inference engine for Apple silicon. This app is a companion
-to it, not part of that project.
-
 <p align="center">
   <img src="Resources/AppIcon.png" width="160" alt="Splash Menu Bar app icon">
 </p>
+
+Watch your local LLM inference live in your menu bar: tok/s, prefill and
+cache-hit gauges, TTFT and decode-gap percentiles, thermal state and crash
+cards — for [splash](https://github.com/incoai/splash), incoai's local
+inference engine on Apple silicon. It keeps `splash serve` alive and can
+point your coding harness (Claude Code, Codex, omp, …) at the served model
+with one click. Available in 15 languages.
+
+A standalone companion to splash, not part of that project.
+
+[![CI](https://github.com/danastott/splashmenubar/actions/workflows/ci.yml/badge.svg)](https://github.com/danastott/splashmenubar/actions/workflows/ci.yml)
 
 ## Install
 
