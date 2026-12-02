@@ -5,6 +5,10 @@ and surfaces its live inference metrics. [Splash](https://github.com/incoai/spla
 is incoai's local inference engine for Apple silicon. This app is a companion
 to it, not part of that project.
 
+<p align="center">
+  <img src="Resources/AppIcon.png" width="160" alt="Splash Menu Bar app icon">
+</p>
+
 ## Install
 
 With [Homebrew](https://brew.sh):
