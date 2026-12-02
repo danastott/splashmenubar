@@ -385,6 +385,8 @@
 "A request has made no progress for 1 minute. Restart usually clears it." = "A request has made no progress for 1 minute. Restart usually clears it.";
 "Splash Menu Bar — Recent requests" = "Splash Menu Bar — Recent requests";
 "No finished requests yet." = "No finished requests yet.";
+"Retried" = "Retried";
+"The engine crashed before the first token; splash 1.7.5+ restarted it and re-ran this request once, so the client sees one answer." = "The engine crashed before the first token; splash 1.7.5+ restarted it and re-ran this request once, so the client sees one answer.";
 "Requests served by a server this app started appear here as they finish; a server started outside the app has no log for the app to read." = "Requests served by a server this app started appear here as they finish; a server started outside the app has no log for the app to read.";
 "Time" = "Time";
 "Cached" = "Cached";
