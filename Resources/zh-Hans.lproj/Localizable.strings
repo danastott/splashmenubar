@@ -129,8 +129,8 @@
 " · released" = " · 已释放";
 " · %lld restored" = " · 已恢复 %lld";
 " · %lld failed" = " · %lld 失败";
-"How long loading the model weights took at startup, plus their lifecycle. splash releases the weights from memory after %lld s of idleness to give the RAM back, so the next request restores them (\"reloading\") and is slower." = "启动时加载模型权重的耗时,及其生命周期。splash 在空闲 %lld 秒后会将权重从内存中释放以归还 RAM,因此下一个请求会将其恢复(“重新加载中”),速度会变慢。";
-"How long loading the model weights took at startup, plus their lifecycle. splash can release the weights from memory after idleness to give the RAM back, so the next request restores them (\"reloading\") and is slower." = "启动时加载模型权重的耗时,及其生命周期。splash 可以在空闲后将权重从内存中释放以归还 RAM,因此下一个请求会将其恢复(“重新加载中”),速度会变慢。";
+"How long loading the model weights took at startup, plus their lifecycle. splash releases the weights and the prefix cache from memory after %lld s of idleness to give the RAM back, so the next request restores the weights (\"reloading\") and is slower, reading the prefix back from the SSD cache where it holds it." = "启动时加载模型权重的耗时及其生命周期。splash 在空闲 %lld 秒后会从内存中释放权重和前缀缓存以归还 RAM，因此下一个请求会恢复权重（\"reloading\"），速度会变慢，并从保存了前缀的 SSD 缓存中读回前缀。";
+"How long loading the model weights took at startup, plus their lifecycle. splash can release the weights and the prefix cache from memory after idleness to give the RAM back, so the next request restores the weights (\"reloading\") and is slower, reading the prefix back from the SSD cache where it holds it." = "启动时加载模型权重的耗时及其生命周期。splash 可以在空闲后从内存中释放权重和前缀缓存以归还 RAM，因此下一个请求会恢复权重（\"reloading\"），速度会变慢，并从保存了前缀的 SSD 缓存中读回前缀。";
 " · writes gated" = " · 写入受限";
 "Persistent cache on disk (Settings: --max-cache-disk / --persistent-cache): used / limit." = "磁盘上的持久缓存(设置:--max-cache-disk / --persistent-cache):已用 / 上限。";
 "Persistent cache on disk (Settings: --max-cache-disk / --persistent-cache): used / limit. \"writes gated\" means splash is pausing cache writes (budget or disk full), so new context may not be cached." = "磁盘上的持久缓存(设置:--max-cache-disk / --persistent-cache):已用 / 上限。“写入受限”表示 splash 正在暂停缓存写入(预算用尽或磁盘已满),因此新上下文可能不会被缓存。";
@@ -205,7 +205,7 @@
 "--max-memory: Metal memory budget, e.g. 28G. It can only lower the automatic budget. Blank = auto." = "--max-memory:Metal 内存预算,例如 28G。它只能调低自动预算。留空 = 自动。";
 "Idle release" = "空闲释放";
 "10m default (e.g. off)" = "默认 10m(例如 off)";
-"--idle-release: time without a request before splash frees the model weights and memory, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release:splash 释放模型权重和内存前的无请求时长,例如 30m、1h;off 表示保持加载。留空 = 10m。";
+"--idle-release: time without a request before splash frees the model weights and the prefix cache's memory, writing the cache to the SSD cache first, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release：splash 释放模型权重和前缀缓存内存前的无请求时长，释放前会先将缓存写入 SSD 缓存，例如 30m、1h；off 表示保持加载。留空 = 10m。";
 "Max context" = "最大上下文";
 "auto (e.g. 100K)" = "自动(例如 100K)";
 "--max-context: context token limit, e.g. 100K or 1M. Past the model's native window (256K) it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = "--max-context:上下文 token 上限,例如 100K 或 1M。超过模型原生窗口(256K)时会启用 YaRN,这会使答案发生变化,因此只在需要时调高。留空 = 自动。";
@@ -225,6 +225,9 @@
 "--disable-ane: prefill on the GPU alone. By default long prompts on dense models also use the Neural Engine when that's faster." = "--disable-ane:仅用 GPU 做 prefill。默认情况下,稠密模型的长提示词在神经引擎更快的情况下也会使用神经引擎。";
 "Persistent cache" = "持久缓存";
 "--persistent-cache: keep the SSD prompt cache across restarts, so earlier conversations resume without re-prefilling." = "--persistent-cache:在重启之间保留 SSD 提示词缓存,这样之前的对话可以恢复,无需重新 prefill。";
+"Cache history spacing" = "缓存历史间隔";
+"8K default (e.g. 4K)" = "8K 默认（例如 4K）";
+"--cache-history-spacing (splash 1.7.5+): how far apart, in tokens, the SSD cache writes the points of a conversation's earlier turns once it goes on, from 4K; a turn regenerated or edited there recomputes from the nearest point, so a smaller spacing recomputes less and writes more to the SSD. Needs the SSD cache. Blank = 8K." = "--cache-history-spacing (splash 1.7.5+)：开启后，SSD 缓存每隔多少个 token 为对话早期轮次写入检查点，最低 4K；在某处重新生成或编辑轮次时会从最近的检查点重新计算，因此间隔越小重算越少、写入 SSD 越多。需要启用 SSD 缓存。留空 = 8K。";
 "splash serve — parameters" = "splash serve — 参数";
 "Changing a splash option restarts the server." = "更改 splash 选项会重启服务器。";
 "UI refresh" = "UI 刷新";
@@ -334,7 +337,7 @@
 "Thermal: critical" = "散热:危急";
 "The Mac is overheating (thermal state \"critical\"): heavy throttling until it cools down." = "Mac 正在过热(热状态为“critical”):在冷却之前会持续大幅降频。";
 "splash released the model" = "splash 已释放模型";
-"After idleness, splash freed the model weights from memory to give the RAM back. The next request restores them and will be slower." = "空闲之后,splash 已将模型权重从内存中释放,以归还 RAM。下一个请求会将其恢复,速度会变慢。";
+"After idleness, splash freed the model weights and the prefix cache's memory to give the RAM back. The next request restores the weights and reads back what the SSD cache kept." = "空闲之后，splash 已释放模型权重和前缀缓存的内存以归还 RAM。下一个请求会恢复权重并读回 SSD 缓存保留的内容。";
 "%@ — the server is stopped." = "%@ — 服务器已停止。";
 "Quit Splash Menu Bar?" = "要退出 Splash Menu Bar 吗?";
 "The splash server this app started is still running." = "本应用启动的 splash 服务器仍在运行。";
@@ -381,6 +384,8 @@
 "A request has made no progress for 1 minute. Restart usually clears it." = "一个请求 1 分钟内没有任何进展。重启通常能解决。";
 "Splash Menu Bar — Recent requests" = "Splash Menu Bar — 最近的请求";
 "No finished requests yet." = "还没有已完成的请求。";
+"Retried" = "已重试";
+"The engine crashed before the first token; splash 1.7.5+ restarted it and re-ran this request once, so the client sees one answer." = "引擎在生成第一个 token 前崩溃；splash 1.7.5+ 已重启引擎并重新运行此请求一次，因此客户端只会看到一个回答。";
 "Requests served by a server this app started appear here as they finish; a server started outside the app has no log for the app to read." = "由本应用启动的服务器处理的请求完成后会显示在这里;在应用外启动的服务器没有可供应用读取的日志。";
 "Time" = "时间";
 "Cached" = "已缓存";
@@ -439,7 +444,7 @@
 "Post a notification when a request makes no progress for a minute; the flyout also shows an orange stuck card. Changing it does not restart the server." = "请求一分钟没有进展时发布通知;弹出面板还会显示一张橙色的卡住卡片。只更改此项不会重启服务器。";
 "Post a notification when a downloaded model has loaded and is serving; loading a model that is already on disk stays silent. Changing it does not restart the server." = "已下载的模型加载完毕并开始服务时发布通知;加载磁盘上已有的模型时保持安静。只更改此项不会重启服务器。";
 "Post a notification when the Mac's thermal state crosses into serious or critical, when the CPU and GPU are being throttled and generation slows down. Changing it does not restart the server." = "Mac 的散热状态进入 serious 或 critical 时(此时 CPU 和 GPU 被节流,生成变慢)发布通知。只更改此项不会重启服务器。";
-"Post a notification when, after idleness, splash frees the model weights from memory to give the RAM back; the next request restores them and is slower. Changing it does not restart the server." = "空闲之后 splash 从内存中释放模型权重以归还 RAM 时发布通知;下一个请求会重新加载它们,速度会变慢。只更改此项不会重启服务器。";
+"Post a notification when, after idleness, splash frees the model weights and the prefix cache's memory to give the RAM back; the next request restores the weights and reads back what the SSD cache kept. Changing it does not restart the server." = "空闲之后，当 splash 释放模型权重和前缀缓存的内存以归还 RAM 时发送通知；下一个请求会恢复权重并读回 SSD 缓存保留的内容。更改此项不会重启服务器。";
 "Post a notification with a Start splash action when splash exits on its own. A crash that is being auto-restarted stays silent either way. Changing it does not restart the server." = "splash 自行退出时发布通知,其中带有启动 splash 的操作。正在自动重启的崩溃无论设置如何都保持安静。只更改此项不会重启服务器。";
 "Post a notification when a request that ran at least %lld seconds finishes, with its output tokens and speed. Shorter requests stay silent. App-launched servers only — a server started outside the app has no log for the app to read. Changing it does not restart the server." = "请求运行至少 %lld 秒后完成时，发一条通知，附上输出 token 数和速度。更短的请求不通知。仅适用于应用启动的服务器——在应用外启动的服务器没有可供应用读取的日志。更改此选项不会重启服务器。";
 "Stop grace" = "停止宽限";

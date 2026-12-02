@@ -129,8 +129,8 @@
 " · released" = " · освобождена";
 " · %lld restored" = " · восстановлено %lld";
 " · %lld failed" = " · неудачно %lld";
-"How long loading the model weights took at startup, plus their lifecycle. splash releases the weights from memory after %lld s of idleness to give the RAM back, so the next request restores them (\"reloading\") and is slower." = "Сколько времени заняла загрузка весов модели при старте, плюс их жизненный цикл. splash освобождает веса из памяти после %lld s простоя, чтобы вернуть RAM, поэтому следующий запрос восстанавливает их («перечитывается») и идёт медленнее.";
-"How long loading the model weights took at startup, plus their lifecycle. splash can release the weights from memory after idleness to give the RAM back, so the next request restores them (\"reloading\") and is slower." = "Сколько времени заняла загрузка весов модели при старте, плюс их жизненный цикл. splash может освобождать веса из памяти после простоя, чтобы вернуть RAM, поэтому следующий запрос восстанавливает их («перечитывается») и идёт медленнее.";
+"How long loading the model weights took at startup, plus their lifecycle. splash releases the weights and the prefix cache from memory after %lld s of idleness to give the RAM back, so the next request restores the weights (\"reloading\") and is slower, reading the prefix back from the SSD cache where it holds it." = "Сколько времени заняла загрузка весов модели при старте, а также их жизненный цикл. splash освобождает веса и префикс-кэш из памяти после %lld s простоя, чтобы вернуть RAM, поэтому следующий запрос восстанавливает веса (\"reloading\") и выполняется медленнее, считывая префикс обратно из SSD-кэша, если он там сохранён.";
+"How long loading the model weights took at startup, plus their lifecycle. splash can release the weights and the prefix cache from memory after idleness to give the RAM back, so the next request restores the weights (\"reloading\") and is slower, reading the prefix back from the SSD cache where it holds it." = "Сколько времени заняла загрузка весов модели при старте, а также их жизненный цикл. splash может освобождать веса и префикс-кэш из памяти после простоя, чтобы вернуть RAM, поэтому следующий запрос восстанавливает веса (\"reloading\") и выполняется медленнее, считывая префикс обратно из SSD-кэша, если он там сохранён.";
 " · writes gated" = " · записи приостановлены";
 "Persistent cache on disk (Settings: --max-cache-disk / --persistent-cache): used / limit." = "Постоянный кэш на диске (Настройки: --max-cache-disk / --persistent-cache): занято / лимит.";
 "Persistent cache on disk (Settings: --max-cache-disk / --persistent-cache): used / limit. \"writes gated\" means splash is pausing cache writes (budget or disk full), so new context may not be cached." = "Постоянный кэш на диске (Настройки: --max-cache-disk / --persistent-cache): занято / лимит. «записи приостановлены» значит, что splash приостановил запись в кэш (лимит или диск полон), поэтому новый контекст может не кэшироваться.";
@@ -205,7 +205,7 @@
 "--max-memory: Metal memory budget, e.g. 28G. It can only lower the automatic budget. Blank = auto." = "--max-memory: бюджет памяти Metal, напр., 28G. Он может только уменьшить автоматический бюджет. Пусто = auto.";
 "Idle release" = "Освобождение при простое";
 "10m default (e.g. off)" = "10m по умолчанию (напр., off)";
-"--idle-release: time without a request before splash frees the model weights and memory, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release: время без запросов, после которого splash освобождает веса модели и память, напр., 30m, 1h; off держит их в памяти. Пусто = 10m.";
+"--idle-release: time without a request before splash frees the model weights and the prefix cache's memory, writing the cache to the SSD cache first, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release: время без запросов, после которого splash освобождает веса модели и память префикс-кэша, предварительно записывая кэш в SSD-кэш, напр., 30m, 1h; off оставляет их загруженными. Пусто = 10m.";
 "Max context" = "Макс. контекст";
 "auto (e.g. 100K)" = "auto (напр., 100K)";
 "--max-context: context token limit, e.g. 100K or 1M. Past the model's native window (256K) it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = "--max-context: лимит токенов контекста, напр., 100K или 1M. Выше нативного окна модели (256K) включается YaRN, который меняет ответы, поэтому поднимайте только при необходимости. Пусто = auto.";
@@ -225,6 +225,9 @@
 "--disable-ane: prefill on the GPU alone. By default long prompts on dense models also use the Neural Engine when that's faster." = "--disable-ane: prefill только на GPU. По умолчанию длинные промпты на плотных моделях также используют Neural Engine, если это быстрее.";
 "Persistent cache" = "Постоянный кэш";
 "--persistent-cache: keep the SSD prompt cache across restarts, so earlier conversations resume without re-prefilling." = "--persistent-cache: сохраняет кэш промптов на SSD между перезапусками, чтобы предыдущие диалоги возобновлялись без повторного prefill.";
+"Cache history spacing" = "Шаг истории кэша";
+"8K default (e.g. 4K)" = "8K по умолчанию (напр., 4K)";
+"--cache-history-spacing (splash 1.7.5+): how far apart, in tokens, the SSD cache writes the points of a conversation's earlier turns once it goes on, from 4K; a turn regenerated or edited there recomputes from the nearest point, so a smaller spacing recomputes less and writes more to the SSD. Needs the SSD cache. Blank = 8K." = "--cache-history-spacing (splash 1.7.5+): с каким шагом в токенах SSD-кэш сохраняет опорные точки предыдущих реплик диалога после включения, от 4K; при повторной генерации или редактировании реплики пересчёт идёт от ближайшей точки, поэтому меньший шаг уменьшает пересчёт и увеличивает запись на SSD. Требуется SSD-кэш. Пусто = 8K.";
 "splash serve — parameters" = "splash serve — параметры";
 "Changing a splash option restarts the server." = "Изменение параметра splash перезапускает сервер.";
 "UI refresh" = "Обновление интерфейса";
@@ -334,7 +337,7 @@
 "Thermal: critical" = "Тепло: critical";
 "The Mac is overheating (thermal state \"critical\"): heavy throttling until it cools down." = "Mac перегревается (тепловое состояние \"critical\"): сильное снижение производительности, пока он не остынет.";
 "splash released the model" = "splash освободил модель";
-"After idleness, splash freed the model weights from memory to give the RAM back. The next request restores them and will be slower." = "После простоя splash освободил веса модели из памяти, чтобы вернуть RAM. Следующий запрос восстановит их и пойдёт медленнее.";
+"After idleness, splash freed the model weights and the prefix cache's memory to give the RAM back. The next request restores the weights and reads back what the SSD cache kept." = "После простоя splash освободил веса модели и память префикс-кэша, чтобы вернуть RAM. Следующий запрос восстанавливает веса и считывает обратно то, что сохранил SSD-кэш.";
 "%@ — the server is stopped." = "%@ — сервер остановлен.";
 "Quit Splash Menu Bar?" = "Выйти из Splash Menu Bar?";
 "The splash server this app started is still running." = "Сервер splash, запущенный этим приложением, всё ещё работает.";
@@ -381,6 +384,8 @@
 "A request has made no progress for 1 minute. Restart usually clears it." = "Запрос не продвинулся ни на шаг за 1 минуту. Обычно помогает «Перезапуск».";
 "Splash Menu Bar — Recent requests" = "Splash Menu Bar — Последние запросы";
 "No finished requests yet." = "Завершённых запросов пока нет.";
+"Retried" = "Повторено";
+"The engine crashed before the first token; splash 1.7.5+ restarted it and re-ran this request once, so the client sees one answer." = "Движок упал до первого токена; splash 1.7.5+ перезапустил его и выполнил этот запрос повторно один раз, поэтому клиент получает один ответ.";
 "Requests served by a server this app started appear here as they finish; a server started outside the app has no log for the app to read." = "Запросы, обслуживаемые сервером, запущенным этим приложением, появляются здесь по мере завершения; у сервера, запущенного вне приложения, нет лога, который приложение могло бы читать.";
 "Time" = "Время";
 "Cached" = "Из кэша";
@@ -439,7 +444,7 @@
 "Post a notification when a request makes no progress for a minute; the flyout also shows an orange stuck card. Changing it does not restart the server." = "Отображает уведомление, если запрос не двигается в течение минуты; всплывающая панель также показывает оранжевую карту зависания. Изменение только этого параметра не перезапускает сервер.";
 "Post a notification when a downloaded model has loaded and is serving; loading a model that is already on disk stays silent. Changing it does not restart the server." = "Отображает уведомление, когда загруженная модель готова и обслуживает запросы; загрузка модели, уже лежащей на диске, остаётся беззвучной. Изменение только этого параметра не перезапускает сервер.";
 "Post a notification when the Mac's thermal state crosses into serious or critical, when the CPU and GPU are being throttled and generation slows down. Changing it does not restart the server." = "Отображает уведомление, когда тепловое состояние Mac переходит в serious или critical и CPU с GPU начинают троттлинг, замедляя генерацию. Изменение только этого параметра не перезапускает сервер.";
-"Post a notification when, after idleness, splash frees the model weights from memory to give the RAM back; the next request restores them and is slower. Changing it does not restart the server." = "Отображает уведомление, когда после бездействия splash освобождает веса модели из памяти, возвращая RAM; следующий запрос восстановит их и будет медленнее. Изменение только этого параметра не перезапускает сервер.";
+"Post a notification when, after idleness, splash frees the model weights and the prefix cache's memory to give the RAM back; the next request restores the weights and reads back what the SSD cache kept. Changing it does not restart the server." = "Отправляет уведомление, когда после простоя splash освобождает веса модели и память префикс-кэша, чтобы вернуть RAM; следующий запрос восстанавливает веса и считывает обратно то, что сохранил SSD-кэш. Изменение не перезапускает сервер.";
 "Post a notification with a Start splash action when splash exits on its own. A crash that is being auto-restarted stays silent either way. Changing it does not restart the server." = "Отображает уведомление с действием «Запустить splash», когда splash завершается сам. Сбой, который автоматически перезапускается, в любом случае остаётся беззвучным. Изменение только этого параметра не перезапускает сервер.";
 "Post a notification when a request that ran at least %lld seconds finishes, with its output tokens and speed. Shorter requests stay silent. App-launched servers only — a server started outside the app has no log for the app to read. Changing it does not restart the server." = "Показывает уведомление, когда завершается запрос, длившийся не менее %lld секунд, с количеством токенов вывода и скоростью. Более короткие запросы уведомления не отправляют. Только серверы, запущенные приложением — у сервера, запущенного вне приложения, нет лога, который приложение могло бы читать. Изменение не перезапускает сервер.";
 "Stop grace" = "Задержка остановки";

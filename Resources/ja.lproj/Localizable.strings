@@ -129,8 +129,8 @@
 " · released" = " · 解放済み";
 " · %lld restored" = " · %lld 復元済み";
 " · %lld failed" = " · %lld 失敗";
-"How long loading the model weights took at startup, plus their lifecycle. splash releases the weights from memory after %lld s of idleness to give the RAM back, so the next request restores them (\"reloading\") and is slower." = "起動時のモデル重みの読み込みにかかった時間と、そのライフサイクル。splash は %lld 秒のアイドル後に重みをメモリから解放して RAM を返すため、次のリクエストでは先に復元 (“reloading”) され、ゆっくりになります。";
-"How long loading the model weights took at startup, plus their lifecycle. splash can release the weights from memory after idleness to give the RAM back, so the next request restores them (\"reloading\") and is slower." = "起動時のモデルウェイトの読み込み時間と、そのライフサイクルです。splash はアイドル後にウェイトをメモリから解放して RAM を返せるため、次のリクエストはウェイトを復元(\"reloading\")して処理し、速度が遅くなります。";
+"How long loading the model weights took at startup, plus their lifecycle. splash releases the weights and the prefix cache from memory after %lld s of idleness to give the RAM back, so the next request restores the weights (\"reloading\") and is slower, reading the prefix back from the SSD cache where it holds it." = "起動時のモデル重みの読み込みにかかった時間と、そのライフサイクル。splash は %lld 秒のアイドル後に重みとプレフィックスキャッシュをメモリから解放して RAM を返すため、次のリクエストでは重みが復元 (\"reloading\") されて遅くなり、SSD キャッシュに保持されている場合はそこからプレフィックスを読み戻します。";
+"How long loading the model weights took at startup, plus their lifecycle. splash can release the weights and the prefix cache from memory after idleness to give the RAM back, so the next request restores the weights (\"reloading\") and is slower, reading the prefix back from the SSD cache where it holds it." = "起動時のモデル重みの読み込みにかかった時間と、そのライフサイクル。splash はアイドル後に重みとプレフィックスキャッシュをメモリから解放して RAM を返せるため、次のリクエストでは重みが復元 (\"reloading\") されて遅くなり、SSD キャッシュに保持されている場合はそこからプレフィックスを読み戻します。";
 " · writes gated" = " · 書き込み制限中";
 "Persistent cache on disk (Settings: --max-cache-disk / --persistent-cache): used / limit." = "ディスク上の永続キャッシュ (設定: --max-cache-disk / --persistent-cache): 使用 / 上限。";
 "Persistent cache on disk (Settings: --max-cache-disk / --persistent-cache): used / limit. \"writes gated\" means splash is pausing cache writes (budget or disk full), so new context may not be cached." = "ディスク上の永続キャッシュ (設定: --max-cache-disk / --persistent-cache): 使用 / 上限。“writes gated” は splash がキャッシュ書き込みを一時停止中 (予算超過またはディスク満杯) という意味で、新しいコンテキストはキャッシュされないことがあります。";
@@ -205,7 +205,7 @@
 "--max-memory: Metal memory budget, e.g. 28G. It can only lower the automatic budget. Blank = auto." = "--max-memory: Metal メモリ予算 (例: 28G)。自動予算を下げることしかできません。空白 = 自動。";
 "Idle release" = "アイドル解放";
 "10m default (e.g. off)" = "10m 既定 (例: off)";
-"--idle-release: time without a request before splash frees the model weights and memory, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release: splash がモデル重みとメモリを解放するまでのリクエストなし時間 (例: 30m、1h)。off で読み込んだまま。空白 = 10m。";
+"--idle-release: time without a request before splash frees the model weights and the prefix cache's memory, writing the cache to the SSD cache first, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release: splash がモデル重みとプレフィックスキャッシュのメモリを解放するまでのリクエストなし時間（例: 30m、1h）。解放前にキャッシュは SSD キャッシュへ書き込まれます。off で読み込んだまま。空白 = 10m。";
 "Max context" = "コンテキスト上限";
 "auto (e.g. 100K)" = "auto(例:100K)";
 "--max-context: context token limit, e.g. 100K or 1M. Past the model's native window (256K) it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = "--max-context: コンテキストのトークン上限 (例: 100K や 1M)。モデルのネイティブウィンドウ (256K) を超えると YaRN がオンになり回答が変わるので、必要なときだけに。空白 = 自動。";
@@ -225,6 +225,9 @@
 "--disable-ane: prefill on the GPU alone. By default long prompts on dense models also use the Neural Engine when that's faster." = "--disable-ane: prefill を GPU のみで実行。デフォルトでは dense モデルの長いプロンプトは Neural Engine の方が速いときそれにも使います。";
 "Persistent cache" = "永続キャッシュ";
 "--persistent-cache: keep the SSD prompt cache across restarts, so earlier conversations resume without re-prefilling." = "--persistent-cache: 再起動後も SSD プロンプトキャッシュを保持し、以前の会話の再開に再 prefill が不要になります。";
+"Cache history spacing" = "キャッシュ履歴の間隔";
+"8K default (e.g. 4K)" = "8K デフォルト（例: 4K）";
+"--cache-history-spacing (splash 1.7.5+): how far apart, in tokens, the SSD cache writes the points of a conversation's earlier turns once it goes on, from 4K; a turn regenerated or edited there recomputes from the nearest point, so a smaller spacing recomputes less and writes more to the SSD. Needs the SSD cache. Blank = 8K." = "--cache-history-spacing (splash 1.7.5+): 有効化後、SSD キャッシュが会話の以前のターンのポイントを何トークン間隔で書き込むか（4K から）。そこでターンを再生成または編集すると最も近いポイントから再計算されるため、間隔を小さくすると再計算が減り SSD への書き込みが増えます。SSD キャッシュが必要です。空白 = 8K。";
 "splash serve — parameters" = "splash serve — パラメータ";
 "Changing a splash option restarts the server." = "splash のオプションを変更すると、サーバーが再起動します。";
 "UI refresh" = "UI 更新";
@@ -334,7 +337,7 @@
 "Thermal: critical" = "サーマル:クリティカル";
 "The Mac is overheating (thermal state \"critical\"): heavy throttling until it cools down." = "Mac が過熱しています(サーマル状態「critical」):冷却されるまで強力なスロットリングがかかります。";
 "splash released the model" = "splash がモデルを解放しました";
-"After idleness, splash freed the model weights from memory to give the RAM back. The next request restores them and will be slower." = "アイドルの後、splash は RAM を返すためにモデルウェイトをメモリから解放しました。次のリクエストはウェイトを復元するため、速度が遅くなります。";
+"After idleness, splash freed the model weights and the prefix cache's memory to give the RAM back. The next request restores the weights and reads back what the SSD cache kept." = "アイドル後、splash は RAM を返すためにモデル重みとプレフィックスキャッシュのメモリを解放しました。次のリクエストでは重みを復元し、SSD キャッシュが保持していた内容を読み戻します。";
 "%@ — the server is stopped." = "%@ — サーバーは停止中です。";
 "Quit Splash Menu Bar?" = "Splash Menu Bar を終了しますか?";
 "The splash server this app started is still running." = "このアプリが起動した splash サーバーがまだ動いています。";
@@ -381,6 +384,8 @@
 "A request has made no progress for 1 minute. Restart usually clears it." = "リクエストが 1 分間進んでいません。[再起動]で解決する場合があります。";
 "Splash Menu Bar — Recent requests" = "Splash Menu Bar — 最近のリクエスト";
 "No finished requests yet." = "まだ完了したリクエストはありません。";
+"Retried" = "再試行";
+"The engine crashed before the first token; splash 1.7.5+ restarted it and re-ran this request once, so the client sees one answer." = "最初のトークンの前にエンジンがクラッシュしたため、splash 1.7.5+ が再起動してこのリクエストを 1 回再実行しました。クライアントには 1 つの応答として返されます。";
 "Requests served by a server this app started appear here as they finish; a server started outside the app has no log for the app to read." = "このアプリが起動したサーバーが処理したリクエストは、完了するとここに表示されます。アプリ外で起動したサーバーには、アプリが読めるログがありません。";
 "Time" = "時刻";
 "Cached" = "キャッシュ";
@@ -439,7 +444,7 @@
 "Post a notification when a request makes no progress for a minute; the flyout also shows an orange stuck card. Changing it does not restart the server." = "リクエストが1分間進捗しなくなったときに通知を表示します。flyout にはオレンジのスタックカードも表示されます。この項目の変更のみではサーバーは再起動されません。";
 "Post a notification when a downloaded model has loaded and is serving; loading a model that is already on disk stays silent. Changing it does not restart the server." = "ダウンロードしたモデルが読み込まれて提供を開始したときに通知を表示します。ディスクに既に存在するモデルの読み込みは無音のままです。この項目の変更のみではサーバーは再起動されません。";
 "Post a notification when the Mac's thermal state crosses into serious or critical, when the CPU and GPU are being throttled and generation slows down. Changing it does not restart the server." = "Mac のサーマル状態が serious または critical になり、CPU と GPU がスロットリングされて生成が遅くなるときに通知を表示します。この項目の変更のみではサーバーは再起動されません。";
-"Post a notification when, after idleness, splash frees the model weights from memory to give the RAM back; the next request restores them and is slower. Changing it does not restart the server." = "アイドルの後、splash が RAM を返すためメモリからモデルの重みを解放したときに通知を表示します。次のリクエストはそれらを復元するため遅くなります。この項目の変更のみではサーバーは再起動されません。";
+"Post a notification when, after idleness, splash frees the model weights and the prefix cache's memory to give the RAM back; the next request restores the weights and reads back what the SSD cache kept. Changing it does not restart the server." = "アイドル後に splash が RAM を返すためモデル重みとプレフィックスキャッシュのメモリを解放したときに通知を表示します。次のリクエストでは重みを復元し、SSD キャッシュが保持していた内容を読み戻します。変更してもサーバーは再起動されません。";
 "Post a notification with a Start splash action when splash exits on its own. A crash that is being auto-restarted stays silent either way. Changing it does not restart the server." = "splash が自分で終了したときに、splash 起動アクション付きで通知を表示します。自動再起動中のクラッシュは常に無音のままです。この項目の変更のみではサーバーは再起動されません。";
 "Post a notification when a request that ran at least %lld seconds finishes, with its output tokens and speed. Shorter requests stay silent. App-launched servers only — a server started outside the app has no log for the app to read. Changing it does not restart the server." = "少なくとも %lld 秒かかったリクエストが完了したときに、出力トークン数と速度を付けて通知します。それより短いリクエストは通知しません。アプリが起動したサーバーのみ対象です — アプリ外で起動したサーバーには、アプリが読めるログがありません。変更してもサーバーは再起動されません。";
 "Stop grace" = "停止猶予";

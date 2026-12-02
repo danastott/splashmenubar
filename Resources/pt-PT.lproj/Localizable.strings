@@ -130,8 +130,8 @@
 " · released" = " · liberado";
 " · %lld restored" = " · %lld restaurados";
 " · %lld failed" = " · %lld falhados";
-"How long loading the model weights took at startup, plus their lifecycle. splash releases the weights from memory after %lld s of idleness to give the RAM back, so the next request restores them (\"reloading\") and is slower." = "Quanto tempo demorou carregar os pesos do modelo no arranque, mais o seu ciclo de vida. O splash libera os pesos da memória depois de %lld s de inatividade para dar a RAM de volta, por isso o próximo pedido restaura-os (\"reloading\") e é mais lento.";
-"How long loading the model weights took at startup, plus their lifecycle. splash can release the weights from memory after idleness to give the RAM back, so the next request restores them (\"reloading\") and is slower." = "Quanto tempo demorou carregar os pesos do modelo no arranque, mais o seu ciclo de vida. O splash pode liberar os pesos da memória depois de inatividade para dar a RAM de volta, por isso o próximo pedido restaura-os (\"reloading\") e é mais lento.";
+"How long loading the model weights took at startup, plus their lifecycle. splash releases the weights and the prefix cache from memory after %lld s of idleness to give the RAM back, so the next request restores the weights (\"reloading\") and is slower, reading the prefix back from the SSD cache where it holds it." = "Quanto tempo demorou a carregar os pesos do modelo no arranque, mais o seu ciclo de vida. O splash liberta os pesos e a cache de prefixos da memória após %lld s de inatividade para devolver a RAM, por isso o pedido seguinte restaura os pesos (\"reloading\") e é mais lento, lendo o prefixo de volta da cache SSD onde o guarda.";
+"How long loading the model weights took at startup, plus their lifecycle. splash can release the weights and the prefix cache from memory after idleness to give the RAM back, so the next request restores the weights (\"reloading\") and is slower, reading the prefix back from the SSD cache where it holds it." = "Quanto tempo demorou a carregar os pesos do modelo no arranque, mais o seu ciclo de vida. O splash pode libertar os pesos e a cache de prefixos da memória após inatividade para devolver a RAM, por isso o pedido seguinte restaura os pesos (\"reloading\") e é mais lento, lendo o prefixo de volta da cache SSD onde o guarda.";
 " · writes gated" = " · escritas limitadas";
 "Persistent cache on disk (Settings: --max-cache-disk / --persistent-cache): used / limit." = "Cache persistente no disco (Definições: --max-cache-disk / --persistent-cache): usado / limite.";
 "Persistent cache on disk (Settings: --max-cache-disk / --persistent-cache): used / limit. \"writes gated\" means splash is pausing cache writes (budget or disk full), so new context may not be cached." = "Cache persistente no disco (Definições: --max-cache-disk / --persistent-cache): usado / limite. \"writes gated\" significa que o splash está a pausar as escritas do cache (orçamento ou disco cheio), por isso o novo contexto pode não ficar em cache.";
@@ -206,7 +206,7 @@
 "--max-memory: Metal memory budget, e.g. 28G. It can only lower the automatic budget. Blank = auto." = "--max-memory: orçamento de memória Metal, ex. 28G. Só pode baixar o orçamento automático. Vazio = auto.";
 "Idle release" = "Liberar em inatividade";
 "10m default (e.g. off)" = "10m predefinido (ex. off)";
-"--idle-release: time without a request before splash frees the model weights and memory, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release: tempo sem um pedido antes do splash liberar os pesos do modelo e a memória, ex. 30m, 1h; off mantém-na carregada. Vazio = 10m.";
+"--idle-release: time without a request before splash frees the model weights and the prefix cache's memory, writing the cache to the SSD cache first, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release: tempo sem pedidos antes de o splash libertar os pesos do modelo e a memória da cache de prefixos, escrevendo primeiro a cache para a cache SSD, ex. 30m, 1h; off mantém-nos carregados. Em branco = 10m.";
 "Max context" = "Contexto máximo";
 "auto (e.g. 100K)" = "auto (ex. 100K)";
 "--max-context: context token limit, e.g. 100K or 1M. Past the model's native window (256K) it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = "--max-context: limite de tokens de contexto, ex. 100K ou 1M. Para além da janela nativa do modelo (256K), ativa o YaRN, que muda as respostas, por isso só sobe quando necessário. Vazio = auto.";
@@ -226,6 +226,9 @@
 "--disable-ane: prefill on the GPU alone. By default long prompts on dense models also use the Neural Engine when that's faster." = "--disable-ane: prefill só na GPU. Por predefinição, prompts longos em modelos densos também usam o Neural Engine quando é mais rápido.";
 "Persistent cache" = "Cache persistente";
 "--persistent-cache: keep the SSD prompt cache across restarts, so earlier conversations resume without re-prefilling." = "--persistent-cache: mantém o cache de prompt SSD entre reinicializações, para que conversas anteriores retomem sem re-prefill.";
+"Cache history spacing" = "Espaçamento do histórico da cache";
+"8K default (e.g. 4K)" = "8K predefinido (ex. 4K)";
+"--cache-history-spacing (splash 1.7.5+): how far apart, in tokens, the SSD cache writes the points of a conversation's earlier turns once it goes on, from 4K; a turn regenerated or edited there recomputes from the nearest point, so a smaller spacing recomputes less and writes more to the SSD. Needs the SSD cache. Blank = 8K." = "--cache-history-spacing (splash 1.7.5+): de quantos em quantos tokens a cache SSD escreve os pontos dos turnos anteriores de uma conversa quando é ativada, a partir de 4K; um turno regenerado ou editado aí recalcula a partir do ponto mais próximo, por isso um espaçamento menor recalcula menos e escreve mais no SSD. Requer a cache SSD. Em branco = 8K.";
 "splash serve — parameters" = "splash serve — parâmetros";
 "Changing a splash option restarts the server." = "Mudar uma opção do splash reinicia o servidor.";
 "UI refresh" = "Atualização da UI";
@@ -335,7 +338,7 @@
 "Thermal: critical" = "Térmico: critical";
 "The Mac is overheating (thermal state \"critical\"): heavy throttling until it cools down." = "O Mac está a superaquecer (estado térmico \"critical\"): limitação pesada até arrefecer.";
 "splash released the model" = "o splash liberou o modelo";
-"After idleness, splash freed the model weights from memory to give the RAM back. The next request restores them and will be slower." = "Depois de inatividade, o splash libertou os pesos do modelo da memória para dar a RAM de volta. O próximo pedido restaura-os e será mais lento.";
+"After idleness, splash freed the model weights and the prefix cache's memory to give the RAM back. The next request restores the weights and reads back what the SSD cache kept." = "Após inatividade, o splash libertou os pesos do modelo e a memória da cache de prefixos para devolver a RAM. O pedido seguinte restaura os pesos e lê de volta o que a cache SSD guardou.";
 "%@ — the server is stopped." = "%@ — o servidor está parado.";
 "Quit Splash Menu Bar?" = "Sair do Splash Menu Bar?";
 "The splash server this app started is still running." = "O servidor splash que esta app iniciou ainda está em execução.";
@@ -382,6 +385,8 @@
 "A request has made no progress for 1 minute. Restart usually clears it." = "Um pedido não fez progresso há 1 minuto. Reiniciar normalmente resolve.";
 "Splash Menu Bar — Recent requests" = "Splash Menu Bar — Pedidos recentes";
 "No finished requests yet." = "Ainda não há pedidos concluídos.";
+"Retried" = "Repetido";
+"The engine crashed before the first token; splash 1.7.5+ restarted it and re-ran this request once, so the client sees one answer." = "O motor falhou antes do primeiro token; o splash 1.7.5+ reiniciou-o e voltou a executar este pedido uma vez, para que o cliente veja apenas uma resposta.";
 "Requests served by a server this app started appear here as they finish; a server started outside the app has no log for the app to read." = "Os pedidos atendidos por um servidor iniciado por esta app aparecem aqui à medida que terminam; um servidor iniciado fora da app não tem registo para a app ler.";
 "Time" = "Hora";
 "Cached" = "Em cache";
@@ -440,7 +445,7 @@
 "Post a notification when a request makes no progress for a minute; the flyout also shows an orange stuck card. Changing it does not restart the server." = "Envia uma notificação quando um pedido fica sem progresso por um minuto; o flyout também mostra um cartão laranja de bloqueio. Mudar só isto não reinicia o servidor.";
 "Post a notification when a downloaded model has loaded and is serving; loading a model that is already on disk stays silent. Changing it does not restart the server." = "Envia uma notificação quando um modelo descarregado foi carregado e está a servir; carregar um modelo que já está no disco fica silencioso. Mudar só isto não reinicia o servidor.";
 "Post a notification when the Mac's thermal state crosses into serious or critical, when the CPU and GPU are being throttled and generation slows down. Changing it does not restart the server." = "Envia uma notificação quando o estado térmico do Mac entra em serious ou critical, quando a CPU e a GPU são limitadas e a geração fica mais lenta. Mudar só isto não reinicia o servidor.";
-"Post a notification when, after idleness, splash frees the model weights from memory to give the RAM back; the next request restores them and is slower. Changing it does not restart the server." = "Envia uma notificação quando, após inatividade, o splash liberta os pesos do modelo da memória para devolver a RAM; o próximo pedido restaura-os e fica mais lento. Mudar só isto não reinicia o servidor.";
+"Post a notification when, after idleness, splash frees the model weights and the prefix cache's memory to give the RAM back; the next request restores the weights and reads back what the SSD cache kept. Changing it does not restart the server." = "Envia uma notificação quando, após inatividade, o splash liberta os pesos do modelo e a memória da cache de prefixos para devolver a RAM; o pedido seguinte restaura os pesos e lê de volta o que a cache SSD guardou. Alterar isto não reinicia o servidor.";
 "Post a notification with a Start splash action when splash exits on its own. A crash that is being auto-restarted stays silent either way. Changing it does not restart the server." = "Envia uma notificação com a ação Iniciar splash quando o splash termina por si só. Uma queda em reinício automático fica silenciosa em qualquer caso. Mudar só isto não reinicia o servidor.";
 "Post a notification when a request that ran at least %lld seconds finishes, with its output tokens and speed. Shorter requests stay silent. App-launched servers only — a server started outside the app has no log for the app to read. Changing it does not restart the server." = "Exibe uma notificação quando termina um pedido que durou pelo menos %lld segundos, com os tokens de saída e a velocidade. Pedidos mais curtos não notificam. Apenas servidores iniciados pela app — um servidor iniciado fora da app não tem registo para a app ler. A alteração não reinicia o servidor.";
 "Stop grace" = "Tolerância de paragem";

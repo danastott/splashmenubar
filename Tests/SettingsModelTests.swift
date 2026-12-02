@@ -66,6 +66,7 @@ final class SettingsModelTests: XCTestCase {
         c.recalibrateANE = true
         c.weights = "auto"
         c.shutdownTimeout = 10
+        c.cacheHistorySpacing = "4K"
         let m = SettingsModel(config: c)
         XCTAssertEqual(m.maxConcurrentRequests, 6)
         XCTAssertEqual(m.samplingDefaults, "top_k=4096")
@@ -75,6 +76,7 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertTrue(m.recalibrateANE)
         XCTAssertEqual(m.weights, "auto")
         XCTAssertEqual(m.shutdownTimeout, 10)
+        XCTAssertEqual(m.cacheHistorySpacing, "4K")
         let out = m.asConfig
         XCTAssertEqual(out.maxConcurrentRequests, 6)
         XCTAssertEqual(out.samplingDefaults, "top_k=4096")
@@ -84,6 +86,7 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertTrue(out.recalibrateANE)
         XCTAssertEqual(out.weights, "auto")
         XCTAssertEqual(out.shutdownTimeout, 10)
+        XCTAssertEqual(out.cacheHistorySpacing, "4K")
     }
 
     func testNewFlagFieldsDefaultsNormalizeToNil() {
@@ -95,6 +98,7 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertFalse(m.recalibrateANE)
         XCTAssertEqual(m.weights, "original")
         XCTAssertNil(m.shutdownTimeout)
+        XCTAssertEqual(m.cacheHistorySpacing, "")
         let out = m.asConfig
         XCTAssertNil(out.maxConcurrentRequests)
         XCTAssertNil(out.samplingDefaults)
@@ -104,6 +108,10 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertFalse(out.recalibrateANE)
         XCTAssertNil(out.weights)
         XCTAssertNil(out.shutdownTimeout)
+        XCTAssertNil(out.cacheHistorySpacing)
+        // Whitespace-only is the blank default: no flag either.
+        m.cacheHistorySpacing = "  "
+        XCTAssertNil(m.asConfig.cacheHistorySpacing)
         // Reset lands on the same defaults.
         m.maxConcurrentRequests = 2
         m.samplingDefaults = "temperature=1"
@@ -113,6 +121,7 @@ final class SettingsModelTests: XCTestCase {
         m.recalibrateANE = true
         m.weights = "auto"
         m.shutdownTimeout = 10
+        m.cacheHistorySpacing = "4K"
         m.resetToDefaults()
         let reset = m.asConfig
         XCTAssertNil(reset.maxConcurrentRequests)
@@ -123,6 +132,7 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertFalse(reset.recalibrateANE)
         XCTAssertNil(reset.weights)
         XCTAssertNil(reset.shutdownTimeout)
+        XCTAssertNil(reset.cacheHistorySpacing)
     }
 
     /// A hand-edited config file can carry values the pickers don't offer;

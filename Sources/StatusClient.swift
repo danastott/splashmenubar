@@ -144,7 +144,8 @@ struct StatusDoc: Decodable {
     struct Weights: Decodable {
         let released: Bool?
         let restoring: Bool?
-        /// Idle seconds after which splash releases the weights from memory.
+        /// Idle seconds after which splash releases the weights and the
+        /// prefix cache from memory.
         let idle_release_seconds: Double?
         let restores: Int?
         let restore_failures: Int?
@@ -336,9 +337,10 @@ enum StatusClient {
         case error
     }
 
-    /// Ask the server to release the model weights from memory. Maps the
-    /// HTTP answer: 200 → released, 409 → busy, anything else (including a
-    /// connection failure) → error.
+    /// Ask the server to release the model weights from memory — and, on
+    /// splash 1.7.5+, the prefix cache too (written to the SSD cache first,
+    /// where it takes writes). Maps the HTTP answer: 200 → released,
+    /// 409 → busy, anything else (including a connection failure) → error.
     static func releaseMemory(port: Int, timeout: TimeInterval = 5) async -> ReleaseResult {
         guard let url = URL(string: "http://127.0.0.1:\(port)/v1/memory/release") else {
             return .error

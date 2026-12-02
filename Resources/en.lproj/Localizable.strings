@@ -130,8 +130,8 @@
 " · released" = " · released";
 " · %lld restored" = " · %lld restored";
 " · %lld failed" = " · %lld failed";
-"How long loading the model weights took at startup, plus their lifecycle. splash releases the weights from memory after %lld s of idleness to give the RAM back, so the next request restores them (\"reloading\") and is slower." = "How long loading the model weights took at startup, plus their lifecycle. splash releases the weights from memory after %lld s of idleness to give the RAM back, so the next request restores them (\"reloading\") and is slower.";
-"How long loading the model weights took at startup, plus their lifecycle. splash can release the weights from memory after idleness to give the RAM back, so the next request restores them (\"reloading\") and is slower." = "How long loading the model weights took at startup, plus their lifecycle. splash can release the weights from memory after idleness to give the RAM back, so the next request restores them (\"reloading\") and is slower.";
+"How long loading the model weights took at startup, plus their lifecycle. splash releases the weights and the prefix cache from memory after %lld s of idleness to give the RAM back, so the next request restores the weights (\"reloading\") and is slower, reading the prefix back from the SSD cache where it holds it." = "How long loading the model weights took at startup, plus their lifecycle. splash releases the weights and the prefix cache from memory after %lld s of idleness to give the RAM back, so the next request restores the weights (\"reloading\") and is slower, reading the prefix back from the SSD cache where it holds it.";
+"How long loading the model weights took at startup, plus their lifecycle. splash can release the weights and the prefix cache from memory after idleness to give the RAM back, so the next request restores the weights (\"reloading\") and is slower, reading the prefix back from the SSD cache where it holds it." = "How long loading the model weights took at startup, plus their lifecycle. splash can release the weights and the prefix cache from memory after idleness to give the RAM back, so the next request restores the weights (\"reloading\") and is slower, reading the prefix back from the SSD cache where it holds it.";
 " · writes gated" = " · writes gated";
 "Persistent cache on disk (Settings: --max-cache-disk / --persistent-cache): used / limit." = "Persistent cache on disk (Settings: --max-cache-disk / --persistent-cache): used / limit.";
 "Persistent cache on disk (Settings: --max-cache-disk / --persistent-cache): used / limit. \"writes gated\" means splash is pausing cache writes (budget or disk full), so new context may not be cached." = "Persistent cache on disk (Settings: --max-cache-disk / --persistent-cache): used / limit. \"writes gated\" means splash is pausing cache writes (budget or disk full), so new context may not be cached.";
@@ -206,7 +206,7 @@
 "--max-memory: Metal memory budget, e.g. 28G. It can only lower the automatic budget. Blank = auto." = "--max-memory: Metal memory budget, e.g. 28G. It can only lower the automatic budget. Blank = auto.";
 "Idle release" = "Idle release";
 "10m default (e.g. off)" = "10m default (e.g. off)";
-"--idle-release: time without a request before splash frees the model weights and memory, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release: time without a request before splash frees the model weights and memory, e.g. 30m, 1h; off keeps them loaded. Blank = 10m.";
+"--idle-release: time without a request before splash frees the model weights and the prefix cache's memory, writing the cache to the SSD cache first, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release: time without a request before splash frees the model weights and the prefix cache's memory, writing the cache to the SSD cache first, e.g. 30m, 1h; off keeps them loaded. Blank = 10m.";
 "Max context" = "Max context";
 "auto (e.g. 100K)" = "auto (e.g. 100K)";
 "--max-context: context token limit, e.g. 100K or 1M. Past the model's native window (256K) it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = "--max-context: context token limit, e.g. 100K or 1M. Past the model's native window (256K) it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto.";
@@ -226,6 +226,9 @@
 "--disable-ane: prefill on the GPU alone. By default long prompts on dense models also use the Neural Engine when that's faster." = "--disable-ane: prefill on the GPU alone. By default long prompts on dense models also use the Neural Engine when that's faster.";
 "Persistent cache" = "Persistent cache";
 "--persistent-cache: keep the SSD prompt cache across restarts, so earlier conversations resume without re-prefilling." = "--persistent-cache: keep the SSD prompt cache across restarts, so earlier conversations resume without re-prefilling.";
+"Cache history spacing" = "Cache history spacing";
+"8K default (e.g. 4K)" = "8K default (e.g. 4K)";
+"--cache-history-spacing (splash 1.7.5+): how far apart, in tokens, the SSD cache writes the points of a conversation's earlier turns once it goes on, from 4K; a turn regenerated or edited there recomputes from the nearest point, so a smaller spacing recomputes less and writes more to the SSD. Needs the SSD cache. Blank = 8K." = "--cache-history-spacing (splash 1.7.5+): how far apart, in tokens, the SSD cache writes the points of a conversation's earlier turns once it goes on, from 4K; a turn regenerated or edited there recomputes from the nearest point, so a smaller spacing recomputes less and writes more to the SSD. Needs the SSD cache. Blank = 8K.";
 "splash serve — parameters" = "splash serve — parameters";
 "Changing a splash option restarts the server." = "Changing a splash option restarts the server.";
 "UI refresh" = "UI refresh";
@@ -335,7 +338,7 @@
 "Thermal: critical" = "Thermal: critical";
 "The Mac is overheating (thermal state \"critical\"): heavy throttling until it cools down." = "The Mac is overheating (thermal state \"critical\"): heavy throttling until it cools down.";
 "splash released the model" = "splash released the model";
-"After idleness, splash freed the model weights from memory to give the RAM back. The next request restores them and will be slower." = "After idleness, splash freed the model weights from memory to give the RAM back. The next request restores them and will be slower.";
+"After idleness, splash freed the model weights and the prefix cache's memory to give the RAM back. The next request restores the weights and reads back what the SSD cache kept." = "After idleness, splash freed the model weights and the prefix cache's memory to give the RAM back. The next request restores the weights and reads back what the SSD cache kept.";
 "%@ — the server is stopped." = "%@ — the server is stopped.";
 "Quit Splash Menu Bar?" = "Quit Splash Menu Bar?";
 "The splash server this app started is still running." = "The splash server this app started is still running.";
@@ -382,6 +385,8 @@
 "A request has made no progress for 1 minute. Restart usually clears it." = "A request has made no progress for 1 minute. Restart usually clears it.";
 "Splash Menu Bar — Recent requests" = "Splash Menu Bar — Recent requests";
 "No finished requests yet." = "No finished requests yet.";
+"Retried" = "Retried";
+"The engine crashed before the first token; splash 1.7.5+ restarted it and re-ran this request once, so the client sees one answer." = "The engine crashed before the first token; splash 1.7.5+ restarted it and re-ran this request once, so the client sees one answer.";
 "Requests served by a server this app started appear here as they finish; a server started outside the app has no log for the app to read." = "Requests served by a server this app started appear here as they finish; a server started outside the app has no log for the app to read.";
 "Time" = "Time";
 "Cached" = "Cached";
@@ -441,7 +446,7 @@
 "Post a notification when a request makes no progress for a minute; the flyout also shows an orange stuck card. Changing it does not restart the server." = "Post a notification when a request makes no progress for a minute; the flyout also shows an orange stuck card. Changing it does not restart the server.";
 "Post a notification when a downloaded model has loaded and is serving; loading a model that is already on disk stays silent. Changing it does not restart the server." = "Post a notification when a downloaded model has loaded and is serving; loading a model that is already on disk stays silent. Changing it does not restart the server.";
 "Post a notification when the Mac's thermal state crosses into serious or critical, when the CPU and GPU are being throttled and generation slows down. Changing it does not restart the server." = "Post a notification when the Mac's thermal state crosses into serious or critical, when the CPU and GPU are being throttled and generation slows down. Changing it does not restart the server.";
-"Post a notification when, after idleness, splash frees the model weights from memory to give the RAM back; the next request restores them and is slower. Changing it does not restart the server." = "Post a notification when, after idleness, splash frees the model weights from memory to give the RAM back; the next request restores them and is slower. Changing it does not restart the server.";
+"Post a notification when, after idleness, splash frees the model weights and the prefix cache's memory to give the RAM back; the next request restores the weights and reads back what the SSD cache kept. Changing it does not restart the server." = "Post a notification when, after idleness, splash frees the model weights and the prefix cache's memory to give the RAM back; the next request restores the weights and reads back what the SSD cache kept. Changing it does not restart the server.";
 "Post a notification with a Start splash action when splash exits on its own. A crash that is being auto-restarted stays silent either way. Changing it does not restart the server." = "Post a notification with a Start splash action when splash exits on its own. A crash that is being auto-restarted stays silent either way. Changing it does not restart the server.";
 "Post a notification when a request that ran at least %lld seconds finishes, with its output tokens and speed. Shorter requests stay silent. App-launched servers only — a server started outside the app has no log for the app to read. Changing it does not restart the server." = "Post a notification when a request that ran at least %lld seconds finishes, with its output tokens and speed. Shorter requests stay silent. App-launched servers only — a server started outside the app has no log for the app to read. Changing it does not restart the server.";
 "Stop grace" = "Stop grace";

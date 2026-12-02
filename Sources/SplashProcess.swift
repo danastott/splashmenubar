@@ -96,6 +96,7 @@ struct SplashConfig: Codable, Equatable {
     var recalibrateANE: Bool = false    // --recalibrate-ane (never with --disable-ane)
     var weights: String?                // --weights: "auto" (nil = original)
     var shutdownTimeout: Int?           // --shutdown-timeout in seconds (nil = 5 s)
+    var cacheHistorySpacing: String?    // --cache-history-spacing, e.g. "4K" (nil = 8K; splash 1.7.5+)
     /// Start with `--revision` set to the commit of the model's newest
     /// complete snapshot in the Hugging Face cache, so a new commit on the
     /// repository's default branch is not downloaded over the copy already
@@ -240,6 +241,7 @@ struct SplashConfig: Codable, Equatable {
          recalibrateANE: Bool = false,
          weights: String? = nil,
          shutdownTimeout: Int? = nil,
+         cacheHistorySpacing: String? = nil,
          pinModelVersion: Bool = false,
          refreshInterval: Double = 2,
          graphMinutes: Int = 5,
@@ -281,6 +283,7 @@ struct SplashConfig: Codable, Equatable {
         self.recalibrateANE = recalibrateANE
         self.weights = weights
         self.shutdownTimeout = shutdownTimeout
+        self.cacheHistorySpacing = cacheHistorySpacing
         self.pinModelVersion = pinModelVersion
         self.refreshInterval = refreshInterval
         self.graphMinutes = graphMinutes
@@ -330,6 +333,7 @@ struct SplashConfig: Codable, Equatable {
         // A hand-edited file can carry any number: clamp to splash's 0–15.
         shutdownTimeout = try c.decodeIfPresent(Int.self, forKey: .shutdownTimeout)
             .map { min(max($0, 0), 15) }
+        cacheHistorySpacing = try c.decodeIfPresent(String.self, forKey: .cacheHistorySpacing)
         pinModelVersion = try c.decodeIfPresent(Bool.self, forKey: .pinModelVersion) ?? false
         let interval = try c.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 2
         refreshInterval = min(max(interval, 0.25), 60)
@@ -448,6 +452,7 @@ struct SplashConfig: Codable, Equatable {
         if let v = clean(stateFormat) { args += ["--state-format", v] }
         if disableANE { args.append("--disable-ane") }
         if let v = clean(maxCacheDisk) { args += ["--max-cache-disk", v] }
+        if let v = clean(cacheHistorySpacing) { args += ["--cache-history-spacing", v] }
         if persistentCache { args.append("--persistent-cache") }
         if let n = maxConcurrentRequests { args += ["--max-concurrent-requests", String(n)] }
         // One --sampling-default per NAME=VALUE pair; splash checks the

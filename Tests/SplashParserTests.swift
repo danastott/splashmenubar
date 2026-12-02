@@ -10,6 +10,7 @@ final class SplashParserTests: XCTestCase {
             return XCTFail("expected .request")
         }
         XCTAssertFalse(r.isStarted)
+        XCTAssertEqual(r.requestID, 7)
         XCTAssertEqual(r.input, 1200)
         XCTAssertEqual(r.cached, 800)
         XCTAssertEqual(r.deduplicated, 12)
@@ -37,6 +38,7 @@ final class SplashParserTests: XCTestCase {
             return XCTFail("expected .request")
         }
         XCTAssertTrue(r.isStarted)
+        XCTAssertEqual(r.requestID, 7)
         XCTAssertNil(r.input)
     }
 
@@ -48,6 +50,7 @@ final class SplashParserTests: XCTestCase {
             return XCTFail("expected .request")
         }
         XCTAssertTrue(r.isStarted)
+        XCTAssertEqual(r.requestID, 7)
         XCTAssertEqual(r.input, 54)
         XCTAssertEqual(r.cached, 0)
     }
@@ -58,6 +61,7 @@ final class SplashParserTests: XCTestCase {
             return XCTFail("expected .request")
         }
         XCTAssertFalse(r.isStarted)
+        XCTAssertEqual(r.requestID, 7)
         XCTAssertEqual(r.output, 4)
         guard let ttft = r.ttftSeconds, let tps = r.tokensPerSecond else {
             return XCTFail("missing ttft/tps")
@@ -204,5 +208,20 @@ final class SplashParserTests: XCTestCase {
         XCTAssertEqual(SplashParser.decimalBytes(.nan), SplashParser.decimalBytes(0))
         XCTAssertEqual(SplashParser.decimalBytes(-10), SplashParser.decimalBytes(0))
         XCTAssertFalse(SplashParser.decimalBytes(.infinity).isEmpty)
+    }
+
+    func testRetryLineWithoutAndWithTimestamp() {
+        for line in [
+            "Retry \u{B7} request 7 \u{B7} after the engine restart",
+            "12:00:01 Retry \u{B7} request 7 \u{B7} after the engine restart",
+        ] {
+            guard case let .retriedRequest(id) = SplashParser.parse(line) else {
+                return XCTFail("expected .retriedRequest for \(line)")
+            }
+            XCTAssertEqual(id, 7)
+        }
+        if case .retriedRequest = SplashParser.parse("Retry \u{B7} after the engine restart") {
+            XCTFail("retry line without request <N> should not parse as .retriedRequest")
+        }
     }
 }
