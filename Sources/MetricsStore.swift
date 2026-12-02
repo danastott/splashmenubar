@@ -176,7 +176,8 @@ final class MetricsStore: ObservableObject {
     @Published var weightsRestoring = false
     @Published var weightsRestores = 0
     @Published var weightsRestoreFailures = 0
-    /// Idle seconds after which the server releases its weights from memory.
+    /// Idle seconds after which the server releases its weights and the
+    /// prefix cache from memory.
     @Published var weightsIdleReleaseSeconds: Double?
     /// Input types the server accepts (text, image, pdf, …).
     @Published var inputModalities: [String] = []

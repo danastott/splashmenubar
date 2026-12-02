@@ -28,6 +28,7 @@ final class SettingsModel: ObservableObject {
     @Published var disableANE: Bool
     @Published var maxCacheDisk: String
     @Published var persistentCache: Bool
+    @Published var cacheHistorySpacing: String
     @Published var maxConcurrentRequests: Int?
     @Published var samplingDefaults: String
     @Published var activations: String
@@ -158,6 +159,7 @@ final class SettingsModel: ObservableObject {
         disableANE = config.disableANE
         maxCacheDisk = config.maxCacheDisk ?? ""
         persistentCache = config.persistentCache
+        cacheHistorySpacing = config.cacheHistorySpacing ?? ""
         maxConcurrentRequests = config.maxConcurrentRequests
         samplingDefaults = config.samplingDefaults ?? ""
         activations = config.activations ?? "auto"
@@ -229,6 +231,7 @@ final class SettingsModel: ObservableObject {
         c.stateFormat = stateFormat == "fp32" ? nil : stateFormat
         c.disableANE = disableANE
         c.persistentCache = persistentCache
+        c.cacheHistorySpacing = Self.blank(cacheHistorySpacing)
         c.maxConcurrentRequests = maxConcurrentRequests
         c.samplingDefaults = Self.blank(samplingDefaults)
         c.activations = activations == "auto" ? nil : activations
@@ -323,6 +326,7 @@ final class SettingsModel: ObservableObject {
         disableANE = config.disableANE
         maxCacheDisk = config.maxCacheDisk ?? ""
         persistentCache = config.persistentCache
+        cacheHistorySpacing = config.cacheHistorySpacing ?? ""
         maxConcurrentRequests = config.maxConcurrentRequests
         samplingDefaults = config.samplingDefaults ?? ""
         activations = config.activations ?? "auto"
@@ -557,7 +561,7 @@ struct SettingsView: View {
                 TextField("Max memory", text: $settings.maxMemory, prompt: Text("auto (e.g. 28G)"))
                     .help("--max-memory: Metal memory budget, e.g. 28G. It can only lower the automatic budget. Blank = auto.")
                 TextField("Idle release", text: $settings.idleRelease, prompt: Text("10m default (e.g. off)"))
-                    .help("--idle-release: time without a request before splash frees the model weights and memory, e.g. 30m, 1h; off keeps them loaded. Blank = 10m.")
+                    .help("--idle-release: time without a request before splash frees the model weights and the prefix cache's memory, writing the cache to the SSD cache first, e.g. 30m, 1h; off keeps them loaded. Blank = 10m.")
                 Picker("Stop grace", selection: $settings.shutdownTimeout) {
                     Text("Stop at once (0)").tag(Int?.some(0))
                     Text("5 s (default)").tag(Int?.none)
@@ -590,6 +594,8 @@ struct SettingsView: View {
                     .help("--disable-ane: prefill on the GPU alone. By default long prompts on dense models also use the Neural Engine when that's faster.")
                 Toggle("Persistent cache", isOn: $settings.persistentCache)
                     .help("--persistent-cache: keep the SSD prompt cache across restarts, so earlier conversations resume without re-prefilling.")
+                TextField("Cache history spacing", text: $settings.cacheHistorySpacing, prompt: Text("8K default (e.g. 4K)"))
+                    .help("--cache-history-spacing (splash 1.7.5+): how far apart, in tokens, the SSD cache writes the points of a conversation's earlier turns once it goes on, from 4K; a turn regenerated or edited there recomputes from the nearest point, so a smaller spacing recomputes less and writes more to the SSD. Needs the SSD cache. Blank = 8K.")
                 Picker("Concurrency limit", selection: $settings.maxConcurrentRequests) {
                     ForEach(1...8, id: \.self) { n in
                         if n == 4 {
@@ -653,7 +659,7 @@ struct SettingsView: View {
                 Toggle("Thermal warnings", isOn: $settings.notifyThermal)
                     .help("Post a notification when the Mac's thermal state crosses into serious or critical, when the CPU and GPU are being throttled and generation slows down. Changing it does not restart the server.")
                 Toggle("splash released the model", isOn: $settings.notifyWeightsReleased)
-                    .help("Post a notification when, after idleness, splash frees the model weights from memory to give the RAM back; the next request restores them and is slower. Changing it does not restart the server.")
+                    .help("Post a notification when, after idleness, splash frees the model weights and the prefix cache's memory to give the RAM back; the next request restores the weights and reads back what the SSD cache kept. Changing it does not restart the server.")
                 Toggle("splash exited", isOn: $settings.notifyCrash)
                     .help("Post a notification with a Start splash action when splash exits on its own. A crash that is being auto-restarted stays silent either way. Changing it does not restart the server.")
             }

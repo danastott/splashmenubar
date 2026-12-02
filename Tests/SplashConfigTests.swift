@@ -13,6 +13,7 @@ final class SplashConfigTests: XCTestCase {
         c.pinModelVersion = true
         c.weights = "auto"
         c.shutdownTimeout = 10
+        c.cacheHistorySpacing = "4K"
         c.panelPinned = true
         c.pinnedPanelTopLeft = SplashConfig.PanelTopLeft(x: 123.5, y: 640.0)
         c.gaugesExpanded = false
@@ -434,10 +435,12 @@ final class SplashConfigTests: XCTestCase {
         c.recalibrateANE = true
         c.weights = "auto"
         c.shutdownTimeout = 10
+        c.cacheHistorySpacing = "4K"
         XCTAssertEqual(c.serveArguments, [
             "splash", "serve",
             "--model", "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M",
             "--port", "8000",
+            "--cache-history-spacing", "4K",
             "--max-concurrent-requests", "8",
             "--sampling-default", "temperature=0.7",
             "--sampling-default", "top_p=0.9",
@@ -453,7 +456,8 @@ final class SplashConfigTests: XCTestCase {
         let a = SplashConfig.default.serveArguments
         for flag in ["--max-concurrent-requests", "--sampling-default",
                      "--activations", "--verify-rows", "--cached-states",
-                     "--weights", "--recalibrate-ane", "--shutdown-timeout"] {
+                     "--weights", "--recalibrate-ane", "--shutdown-timeout",
+                     "--cache-history-spacing"] {
             XCTAssertFalse(a.contains(flag), "unexpected \(flag)")
         }
 

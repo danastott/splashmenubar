@@ -1043,9 +1043,9 @@ struct MetricsView: View {
 
     private var weightsHelp: LocalizedStringKey {
         if let idle = store.weightsIdleReleaseSeconds {
-            return "How long loading the model weights took at startup, plus their lifecycle. splash releases the weights from memory after \(Int(idle)) s of idleness to give the RAM back, so the next request restores them (\"reloading\") and is slower."
+            return "How long loading the model weights took at startup, plus their lifecycle. splash releases the weights and the prefix cache from memory after \(Int(idle)) s of idleness to give the RAM back, so the next request restores the weights (\"reloading\") and is slower, reading the prefix back from the SSD cache where it holds it."
         }
-        return "How long loading the model weights took at startup, plus their lifecycle. splash can release the weights from memory after idleness to give the RAM back, so the next request restores them (\"reloading\") and is slower."
+        return "How long loading the model weights took at startup, plus their lifecycle. splash can release the weights and the prefix cache from memory after idleness to give the RAM back, so the next request restores the weights (\"reloading\") and is slower, reading the prefix back from the SSD cache where it holds it."
     }
 
     private var serverInfo: some View {

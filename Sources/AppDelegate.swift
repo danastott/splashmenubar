@@ -797,7 +797,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self, released,
                       self.config.notificationsEnabled(.weightsReleased) else { return }
                 self.postNotification(title: String(localized: "splash released the model"),
-                                      body: String(localized: "After idleness, splash freed the model weights from memory to give the RAM back. The next request restores them and will be slower."))
+                                      body: String(localized: "After idleness, splash freed the model weights and the prefix cache's memory to give the RAM back. The next request restores the weights and reads back what the SSD cache kept."))
             }
             .store(in: &cancellables)
     }
