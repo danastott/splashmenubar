@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Bug in splash itself (not this app)
+    url: https://github.com/incoai/splash/issues
+    about: Splash Menu Bar is a companion to splash, not part of it. If the problem is in the splash CLI or a served model, report it upstream.

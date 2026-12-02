@@ -1,0 +1,69 @@
+name: Bug report
+description: Report a crash, wrong metrics, or something that doesn't work.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw, including the exact error text if there was any.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The exact sequence of actions, including any server or model settings involved.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: Splash Menu Bar version
+      description: Shown in Settings → About, or on the update card in the flyout.
+      placeholder: "1.1.2"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: macOS 15.2 on Apple M3
+    validations:
+      required: true
+  - type: input
+    id: splash-version
+    attributes:
+      label: splash version
+      description: The splash CLI version the server runs — the flyout shows it, or run `splash --version`.
+  - type: dropdown
+    id: installed-via
+    attributes:
+      label: How is the app installed?
+      options:
+        - Homebrew (brew install danastott/tap/splashmenubar)
+        - The app's own "Update App"
+        - Manually (zip / dmg)
+        - Built from source (make)
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |-
+        The scroll icon in the flyout's footer opens the Logs dialog.
+        Paste both the **Server** channel and the **App** channel.
+        The buffers are in memory only — capture them while the app is running.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Anything unusual about the setup — other apps, models, harnesses.
