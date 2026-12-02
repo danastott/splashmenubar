@@ -353,6 +353,11 @@ final class MetricsStore: ObservableObject {
         case .request(var r):
             nextID += 1
             r.id = nextID
+            if !r.isStarted, let reqID = r.requestID,
+               let idx = requests.lastIndex(where: { $0.requestID == reqID }),
+               requests[idx].isStarted, requests[idx].retried {
+                r.retried = true
+            }
             requests.append(r)
             if requests.count > 2000 {
                 requests.removeFirst(requests.count - 2000)
@@ -366,6 +371,11 @@ final class MetricsStore: ObservableObject {
                     tps: r.tokensPerSecond
                 )
                 requestFinished.send(r)
+            }
+        case .retriedRequest(let reqID):
+            if let idx = requests.lastIndex(where: { $0.requestID == reqID }),
+               requests[idx].isStarted {
+                requests[idx].retried = true
             }
         case .thermal(_, let to):
             thermalState = to

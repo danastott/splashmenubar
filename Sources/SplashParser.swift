@@ -3,6 +3,9 @@ import Foundation
 /// One parsed event from a splash stdout/stderr line.
 enum SplashEvent {
     case request(RequestMetrics)
+    /// `Retry · request <N> · after the engine restart`: the engine crashed
+    /// before the first token and splash re-ran the request once.
+    case retriedRequest(Int)
     case thermal(from: String, to: String)
     case ready(model: String, context: String?, url: String?)
     case weightsLoaded(Double)
@@ -43,6 +46,11 @@ struct RequestMetrics: Identifiable, Equatable {
     let ttftSeconds: Double?
     let tokensPerSecond: Double?
     let tokensPerCycle: Double?
+    /// Splash's own per-request counter (`request <N>` / `req <N>`), used to
+    /// correlate Started, Retry, and Done lines; distinct from `id`, which
+    /// gives every row in `MetricsStore.requests` a unique SwiftUI identity.
+    var requestID: Int? = nil
+    var retried: Bool = false
 }
 
 extension RequestMetrics {
@@ -130,6 +138,14 @@ enum SplashParser {
             return .loading(model: model)
         }
 
+        // Retry · request 7 · after the engine restart  (may be timestamp-prefixed)
+        let bodySegments = body.components(separatedBy: "·")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        if bodySegments.first == "Retry",
+           let reqID = requestID(in: bodySegments.dropFirst()) {
+            return .retriedRequest(reqID)
+        }
+
         // Ready · model · context 256K · http://127.0.0.1:8081  (may be timestamp-prefixed)
         let segments = trimmed.components(separatedBy: "·")
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -196,14 +212,35 @@ enum SplashParser {
             }
         }
 
+        let reqID = requestID(in: segments.dropFirst()) ?? requestID(inHeadTokens: headTokens)
+
         let req = RequestMetrics(
             id: 0,
             isStarted: kind == "Started",
             timestamp: ts,
             input: input, cached: cached, deduplicated: deduplicated, output: output,
-            ttftSeconds: ttft, tokensPerSecond: tps, tokensPerCycle: tpc
+            ttftSeconds: ttft, tokensPerSecond: tps, tokensPerCycle: tpc,
+            requestID: reqID
         )
         return .request(req)
+    }
+
+    /// Extracts `<N>` from a `"request <N>"` segment in `·`-delimited lines.
+    private static func requestID<S: Sequence>(in segments: S) -> Int? where S.Element == String {
+        for seg in segments {
+            let parts = seg.split(separator: " ")
+            if parts.count == 2, parts[0] == "request", let n = Int(parts[1]) {
+                return n
+            }
+        }
+        return nil
+    }
+
+    /// Extracts `<N>` from older `"req <N> Started|Done"` head tokens.
+    private static func requestID(inHeadTokens tokens: [String]) -> Int? {
+        guard let idx = tokens.firstIndex(of: "req") ?? tokens.firstIndex(of: "request"),
+              idx + 1 < tokens.count else { return nil }
+        return Int(tokens[idx + 1])
     }
 
     /// Progress lines, in the forms splash's download step prints:

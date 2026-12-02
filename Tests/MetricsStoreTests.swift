@@ -236,4 +236,39 @@ final class MetricsStoreTests: XCTestCase {
             XCTAssertTrue(finished[0].worthNotifying)
         }
     }
+
+    func testRetryLineMarksStartedAndFinishedRequest() {
+        withIsolatedStats {
+            let store = makeStore()
+            var finished: [RequestMetrics] = []
+            let sub = store.requestFinished.sink { finished.append($0) }
+            defer { sub.cancel() }
+
+            store.handle(line: "12:00:00 Started \u{B7} request 7 \u{B7} input 54 \u{B7} cached 0")
+            store.handle(line: "12:00:00 Started \u{B7} request 8 \u{B7} input 12 \u{B7} cached 0")
+            store.handle(line: "12:00:01 Retry \u{B7} request 7 \u{B7} after the engine restart")
+
+            let started7 = store.requests.first { $0.isStarted && $0.requestID == 7 }
+            let started8 = store.requests.first { $0.isStarted && $0.requestID == 8 }
+            XCTAssertEqual(started7?.retried, true)
+            XCTAssertEqual(started8?.retried, false)
+
+            store.handle(line: "12:00:02 Done \u{B7} request 8 \u{B7} input 12 \u{B7} output 5 \u{B7} TTFT 0.1s \u{B7} 50 tok/s")
+            store.handle(line: "12:00:03 Done \u{B7} request 7 \u{B7} input 54 \u{B7} output 4 \u{B7} TTFT 0.4s \u{B7} 47.7 tok/s")
+
+            // A stray retry arriving after Done must not retroactively mark a finished request.
+            store.handle(line: "12:00:04 Retry \u{B7} request 8 \u{B7} after the engine restart")
+
+            XCTAssertEqual(finished.count, 2)
+            XCTAssertEqual(finished[0].requestID, 8)
+            XCTAssertFalse(finished[0].retried)
+            XCTAssertEqual(finished[1].requestID, 7)
+            XCTAssertTrue(finished[1].retried)
+
+            let done8 = store.requests.last { !$0.isStarted && $0.requestID == 8 }
+            let done7 = store.requests.last { !$0.isStarted && $0.requestID == 7 }
+            XCTAssertEqual(done8?.retried, false)
+            XCTAssertEqual(done7?.retried, true)
+        }
+    }
 }

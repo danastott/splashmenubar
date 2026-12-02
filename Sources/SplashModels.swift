@@ -31,7 +31,7 @@ enum SplashModels {
     private static let tsvCatalog: [KnownModel]? = loadTsvCatalog()
 
     /// One recommended GGUF / MLX build per supported family
-    /// (https://github.com/incoai/splash#models), as of splash 1.7.3.
+    /// (https://github.com/incoai/splash#models), as of splash 1.7.5.
     static let fallbackCatalog: [KnownModel] = [
         .init(id: "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M", label: "Qwen3.8 27B · GGUF UD-Q4_K_M"),
         .init(id: "mlx-community/Qwen3.8-27B-4bit", label: "Qwen3.8 27B · MLX 4-bit"),
@@ -44,6 +44,7 @@ enum SplashModels {
         .init(id: "unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M", label: "Inkling-2-Mini · GGUF UD-Q4_K_M"),
         .init(id: "mlx-community/Inkling-2-Mini-4bit", label: "Inkling-2-Mini · MLX 4-bit"),
         .init(id: "unsloth/Inkling-2-Mini-GGUF:UD-IQ3_XXS", label: "Inkling-2-Mini · GGUF UD-IQ3_XXS"),
+        .init(id: "prism-ml/Ternary-Bonsai-2.5-27B-GGUF:PQ2_0", label: "Ternary Bonsai 2.5 27B · GGUF PQ2_0"),
         .init(id: "prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0", label: "Ternary Bonsai 2 27B · GGUF PQ2_0"),
     ]
 

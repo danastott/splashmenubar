@@ -64,10 +64,19 @@ struct RequestLogView: View {
     private var table: some View {
         Table(rows) {
             TableColumn("Time") { r in
-                Text(Self.timeFormatter.string(from: r.timestamp))
-                    .font(.system(size: 11, design: .monospaced))
+                HStack(spacing: 4) {
+                    Text(Self.timeFormatter.string(from: r.timestamp))
+                        .font(.system(size: 11, design: .monospaced))
+                    if r.retried {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundColor(.orange)
+                            .help(String(localized: "The engine crashed before the first token; splash 1.7.5+ restarted it and re-ran this request once, so the client sees one answer."))
+                            .accessibilityLabel(String(localized: "Retried"))
+                    }
+                }
             }
-            .width(64)
+            .width(min: 64, ideal: 80)
             TableColumn("Input") { r in
                 Text(Fmt.int(r.input))
                     .font(.system(size: 11).monospacedDigit())
