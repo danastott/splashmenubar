@@ -94,4 +94,10 @@ final class SplashModelsTests: XCTestCase {
         let models = SplashModels.parseSuggestedModels("a/b\tName\t8\t4\n")
         XCTAssertEqual(models.isEmpty, true)
     }
+
+    func testFallbackCatalogIncludesTernaryBonsai25() {
+        let ids = SplashModels.fallbackCatalog.map(\.id)
+        XCTAssertTrue(ids.contains("prism-ml/Ternary-Bonsai-2.5-27B-GGUF:PQ2_0"))
+        XCTAssertTrue(ids.contains("prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0"))
+    }
 }
