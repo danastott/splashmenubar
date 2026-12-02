@@ -56,6 +56,7 @@ final class SettingsModel: ObservableObject {
     /// chevron's expanded state stays the flyout's own.
     @Published var gaugesShown: Bool
     @Published var graphShown: Bool
+    @Published var lastRequestShown: Bool
     @Published var loadShown: Bool
     @Published var todayShown: Bool
     @Published var serverShown: Bool
@@ -192,6 +193,7 @@ final class SettingsModel: ObservableObject {
         temperatureUnit = config.temperatureUnit
         gaugesShown = config.gaugesShown
         graphShown = config.graphShown
+        lastRequestShown = config.lastRequestShown
         loadShown = config.loadShown
         todayShown = config.todayShown
         serverShown = config.serverShown
@@ -263,6 +265,7 @@ final class SettingsModel: ObservableObject {
         // The flyout's section show/hide toggles: the form's checkboxes.
         c.gaugesShown = gaugesShown
         c.graphShown = graphShown
+        c.lastRequestShown = lastRequestShown
         c.loadShown = loadShown
         c.todayShown = todayShown
         c.serverShown = serverShown
@@ -356,6 +359,7 @@ final class SettingsModel: ObservableObject {
         temperatureUnit = config.temperatureUnit
         gaugesShown = config.gaugesShown
         graphShown = config.graphShown
+        lastRequestShown = config.lastRequestShown
         loadShown = config.loadShown
         todayShown = config.todayShown
         serverShown = config.serverShown
@@ -715,6 +719,8 @@ struct SettingsView: View {
                     .help("Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches.")
                 Toggle("Graph", isOn: $settings.graphShown)
                     .help("Hide or show the metric graph. Your choice is remembered between launches.")
+                Toggle("Last request", isOn: $settings.lastRequestShown)
+                    .help("Hide or show the last request section — figures for the most recently finished request, from splash's Done log line. Your choice is remembered between launches.")
                 Toggle("Load", isOn: $settings.loadShown)
                     .help("Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches.")
                 Toggle("Today", isOn: $settings.todayShown)

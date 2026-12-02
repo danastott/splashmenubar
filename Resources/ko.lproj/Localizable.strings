@@ -5,7 +5,6 @@
 "DECODE SPEED · TOK/S" = "디코드 속도 · TOK/S";
 "Decode speed (tok/s): the last %lld samples taken while a request is generating, every %@ (span and UI refresh in Settings). Samples are evenly spaced by count, not by wall-clock time — idle gaps don't stretch them. The dotted line is the average of the samples shown. Right-click to pick the line's color." = "디코드 속도(tok/s): 요청이 생성 중인 동안 %2$@(스팬 및 UI 새로 고침은 설정에서 변경 가능)마다 수집한 최근 %1$lld개 샘플입니다. 샘플은 실제 시간이 아닌 개수로 균등 간격을 가지므로 유휴 간격이 이를 늘리지 않습니다. 점선은 표시된 샘플의 평균입니다. 우클릭으로 선 색상을 선택할 수 있습니다.";
 "LAST REQUEST" = "최근 요청";
-"Figures for the most recently finished request, from splash's Done log line." = "마지막으로 완료된 요청의 수치입니다. splash의 Done 로그 행에서 가져옵니다.";
 "LOAD" = "부하";
 "Server-wide totals and averages since splash started." = "splash 시작 이후 서버 전체의 합계와 평균입니다.";
 "SERVER" = "서버";
@@ -398,6 +397,7 @@
 "GRAPH" = "차트";
 "Hide or show the gauge row — the speed rings and the GPU/CPU/RAM bars. Your choice is remembered between launches." = "게이지 행(속도 링과 GPU/CPU/RAM 막대)을 표시하거나 숨깁니다. 선택 사항은 시작 사이에 기억됩니다.";
 "Hide or show the metric graph. Your choice is remembered between launches." = "메트릭 차트를 표시하거나 숨깁니다. 선택 사항은 시작 사이에 기억됩니다.";
+"Hide or show the last request section — figures for the most recently finished request, from splash's Done log line. Your choice is remembered between launches." = "마지막 요청 섹션(마지막으로 완료된 요청의 수치, splash의 Done 로그 행에서)을 표시하거나 숨깁니다. 선택 사항은 시작 사이에 기억됩니다.";
 "Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches." = "부하 섹션(splash 시작 후의 합계와 평균)을 표시하거나 숨깁니다. 선택 사항은 시작 사이에 기억됩니다.";
 "Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches." = "오늘 섹션(자정 이후의 오늘 요청 집계, 서버 재시작에도 유지)을 표시하거나 숨깁니다. 선택 사항은 시작 사이에 기억됩니다.";
 "Hide or show the server section — what splash is serving and where. Your choice is remembered between launches." = "서버 섹션(splash가 제공하고 있는 것과 위치)을 표시하거나 숨깁니다. 선택 사항은 시작 사이에 기억됩니다.";
@@ -565,6 +565,7 @@
 "Run this in a terminal, then update again:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar trusts just this cask.)" = "터미널에서 이 명령을 실행한 후 다시 업데이트하세요:\n    brew trust danastott/tap\n(brew trust --cask danastott/tap/splashmenubar은 이 cask만 신뢰합니다.)";
 "Flyout sections" = "플라이아웃 섹션";
 "Gauges" = "게이지";
+"Last request" = "마지막 요청";
 "Graph" = "그래프";
 "Load" = "로드";
 "Today" = "오늘";

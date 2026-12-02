@@ -159,6 +159,9 @@ struct SplashConfig: Codable, Equatable {
     /// App setting, not a splash flag: whether the flyout's graph section
     /// (the tabbed metric sparkline) is expanded.
     var graphExpanded: Bool = true
+    /// App setting, not a splash flag: whether the flyout's LAST REQUEST
+    /// section (figures for the most recently finished request) is expanded.
+    var lastRequestExpanded: Bool = true
     /// App setting, not a splash flag: whether the flyout's LOAD section
     /// (server-wide totals and averages) is expanded.
     var loadExpanded: Bool = true
@@ -175,6 +178,9 @@ struct SplashConfig: Codable, Equatable {
     /// App setting, not a splash flag: whether the flyout's graph section is
     /// shown at all (Settings toggle).
     var graphShown: Bool = true
+    /// App setting, not a splash flag: whether the flyout's LAST REQUEST
+    /// section is shown at all (Settings toggle).
+    var lastRequestShown: Bool = true
     /// App setting, not a splash flag: whether the flyout's LOAD section is
     /// shown at all (Settings toggle).
     var loadShown: Bool = true
@@ -256,11 +262,13 @@ struct SplashConfig: Codable, Equatable {
          notifications: [String: Bool] = [:],
          gaugesExpanded: Bool = true,
          graphExpanded: Bool = true,
+         lastRequestExpanded: Bool = true,
          loadExpanded: Bool = true,
          todayExpanded: Bool = true,
          serverExpanded: Bool = true,
          gaugesShown: Bool = true,
          graphShown: Bool = true,
+         lastRequestShown: Bool = true,
          loadShown: Bool = true,
          todayShown: Bool = true,
          serverShown: Bool = true) {
@@ -298,11 +306,13 @@ struct SplashConfig: Codable, Equatable {
         self.notifications = notifications
         self.gaugesExpanded = gaugesExpanded
         self.graphExpanded = graphExpanded
+        self.lastRequestExpanded = lastRequestExpanded
         self.loadExpanded = loadExpanded
         self.todayExpanded = todayExpanded
         self.serverExpanded = serverExpanded
         self.gaugesShown = gaugesShown
         self.graphShown = graphShown
+        self.lastRequestShown = lastRequestShown
         self.loadShown = loadShown
         self.todayShown = todayShown
         self.serverShown = serverShown
@@ -352,11 +362,13 @@ struct SplashConfig: Codable, Equatable {
         // shown (the unshipped single stats-flag build's key is ignored).
         gaugesExpanded = try c.decodeIfPresent(Bool.self, forKey: .gaugesExpanded) ?? true
         graphExpanded = try c.decodeIfPresent(Bool.self, forKey: .graphExpanded) ?? true
+        lastRequestExpanded = try c.decodeIfPresent(Bool.self, forKey: .lastRequestExpanded) ?? true
         loadExpanded = try c.decodeIfPresent(Bool.self, forKey: .loadExpanded) ?? true
         todayExpanded = try c.decodeIfPresent(Bool.self, forKey: .todayExpanded) ?? true
         serverExpanded = try c.decodeIfPresent(Bool.self, forKey: .serverExpanded) ?? true
         gaugesShown = try c.decodeIfPresent(Bool.self, forKey: .gaugesShown) ?? true
         graphShown = try c.decodeIfPresent(Bool.self, forKey: .graphShown) ?? true
+        lastRequestShown = try c.decodeIfPresent(Bool.self, forKey: .lastRequestShown) ?? true
         loadShown = try c.decodeIfPresent(Bool.self, forKey: .loadShown) ?? true
         todayShown = try c.decodeIfPresent(Bool.self, forKey: .todayShown) ?? true
         serverShown = try c.decodeIfPresent(Bool.self, forKey: .serverShown) ?? true
