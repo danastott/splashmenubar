@@ -229,7 +229,7 @@ enum SplashParser {
     private static func requestID<S: Sequence>(in segments: S) -> Int? where S.Element == String {
         for seg in segments {
             let parts = seg.split(separator: " ")
-            if parts.count == 2, parts[0] == "request", let n = Int(parts[1]) {
+            if parts.count == 2, parts[0] == "request", let n = Int(parts[1]), n >= 0 {
                 return n
             }
         }
@@ -239,8 +239,9 @@ enum SplashParser {
     /// Extracts `<N>` from older `"req <N> Started|Done"` head tokens.
     private static func requestID(inHeadTokens tokens: [String]) -> Int? {
         guard let idx = tokens.firstIndex(of: "req") ?? tokens.firstIndex(of: "request"),
-              idx + 1 < tokens.count else { return nil }
-        return Int(tokens[idx + 1])
+              idx + 1 < tokens.count,
+              let n = Int(tokens[idx + 1]), n >= 0 else { return nil }
+        return n
     }
 
     /// Progress lines, in the forms splash's download step prints:

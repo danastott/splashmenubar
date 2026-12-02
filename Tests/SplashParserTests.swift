@@ -10,6 +10,7 @@ final class SplashParserTests: XCTestCase {
             return XCTFail("expected .request")
         }
         XCTAssertFalse(r.isStarted)
+        XCTAssertEqual(r.requestID, 7)
         XCTAssertEqual(r.input, 1200)
         XCTAssertEqual(r.cached, 800)
         XCTAssertEqual(r.deduplicated, 12)
@@ -37,6 +38,7 @@ final class SplashParserTests: XCTestCase {
             return XCTFail("expected .request")
         }
         XCTAssertTrue(r.isStarted)
+        XCTAssertEqual(r.requestID, 7)
         XCTAssertNil(r.input)
     }
 

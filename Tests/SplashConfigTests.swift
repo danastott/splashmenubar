@@ -83,6 +83,8 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertFalse(c.pinModelVersion)
         XCTAssertFalse(c.panelPinned)
         XCTAssertNil(c.pinnedPanelTopLeft)
+        // Files from before the splash 1.7.x server flags load without them.
+        XCTAssertNil(c.cacheHistorySpacing)
         // Files from before the sections were collapsible load expanded.
         XCTAssertTrue(c.gaugesExpanded)
         XCTAssertTrue(c.graphExpanded)
@@ -460,6 +462,11 @@ final class SplashConfigTests: XCTestCase {
                      "--cache-history-spacing"] {
             XCTAssertFalse(a.contains(flag), "unexpected \(flag)")
         }
+
+        // A whitespace-only value is the blank default: no flag.
+        var w = SplashConfig.default
+        w.cacheHistorySpacing = "  "
+        XCTAssertFalse(w.serveArguments.contains("--cache-history-spacing"))
 
         // splash refuses the pair: --recalibrate-ane needs the Neural Engine,
         // so with --disable-ane on the app drops it rather than break the start.

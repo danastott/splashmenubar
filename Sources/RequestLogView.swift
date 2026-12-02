@@ -76,7 +76,7 @@ struct RequestLogView: View {
                     }
                 }
             }
-            .width(min: 64, ideal: 80)
+            .width(min: 72, ideal: 80)
             TableColumn("Input") { r in
                 Text(Fmt.int(r.input))
                     .font(.system(size: 11).monospacedDigit())
