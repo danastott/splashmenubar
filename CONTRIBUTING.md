@@ -13,7 +13,7 @@ get to them. A few ground rules:
 
 ## Requirements
 
-- Apple silicon (M1 or later), macOS 13.0 or later
+- Apple silicon (M3 or later), macOS 13.0 or later
 - The Swift toolchain from Xcode or the Command Line Tools
 - A full Xcode (not just the CLT) for the unit tests
 
