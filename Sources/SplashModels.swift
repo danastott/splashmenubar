@@ -24,11 +24,13 @@ enum SplashModels {
     /// below is the fallback when splash isn't installed or the file is
     /// missing.
     static var catalog: [KnownModel] {
-        tsvCatalog ?? fallbackCatalog
+        tsvCache.catalog() ?? fallbackCatalog
     }
 
-    /// Parsed TSV, read once (nil if the file can't be read or is empty).
-    private static let tsvCatalog: [KnownModel]? = loadTsvCatalog()
+    /// Caches the parsed TSV per (path, mtime): an in-app install of splash
+    /// changes which file answers, and the picker must see it without a
+    /// relaunch.
+    private static let tsvCache = TsvCatalogCache()
 
     /// One recommended GGUF / MLX build per supported family
     /// (https://github.com/incoai/splash#models), as of splash 1.7.6.
@@ -50,31 +52,62 @@ enum SplashModels {
         .init(id: "prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0", label: "Ternary Bonsai 2 27B · GGUF PQ2_0"),
     ]
 
-    private static func loadTsvCatalog() -> [KnownModel]? {
-        guard let url = suggestedModelsURL(),
-              let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        let models = parseSuggestedModels(text)
-        return models.isEmpty ? nil : models
+    /// A (path, mtime)-keyed cache of the parsed `suggested-models.tsv`.
+    private final class TsvCatalogCache {
+        private let lock = NSLock()
+        private var key: String?
+        private var value: [KnownModel]?
+
+        func catalog() -> [KnownModel]? {
+            lock.lock(); defer { lock.unlock() }
+            guard let url = suggestedModelsURL() else {
+                key = nil
+                value = nil
+                return nil
+            }
+            let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+            let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+            let cacheKey = "\(url.path)|\(mtime)"
+            if let key, key == cacheKey { return value }
+            guard let text = try? String(contentsOf: url, encoding: .utf8),
+                  !text.isEmpty else {
+                key = cacheKey
+                value = nil
+                return nil
+            }
+            let models = parseSuggestedModels(text)
+            key = cacheKey
+            value = models.isEmpty ? nil : models
+            return value
+        }
     }
 
     /// `suggested-models.tsv` ships inside the splash install, next to its
     /// launcher (`<install>/install/suggested-models.tsv`); nil when splash
-    /// isn't on the PATH or the file is missing (e.g. a pip install).
+    /// isn't installed or the file is missing (e.g. a pip install).
     static func suggestedModelsURL() -> URL? {
-        guard let splash = SplashInstaller.locate("splash") else { return nil }
         let fm = FileManager.default
-        let raw = URL(fileURLWithPath: splash)
-        let resolved = raw.resolvingSymlinksInPath()
         var candidates: [URL] = []
-        // Homebrew: <root>/bin/splash → <root>/opt/splash/libexec/install/.
-        let rawRoot = raw.deletingLastPathComponent().deletingLastPathComponent()
-        candidates.append(rawRoot.appendingPathComponent(
-            "opt/splash/libexec/install/suggested-models.tsv"))
-        // <prefix>/bin/splash → <prefix>/libexec/install/: a Homebrew Cellar
-        // version dir, or any prefix with bin/ and libexec/ as siblings.
-        let prefix = resolved.deletingLastPathComponent().deletingLastPathComponent()
-        candidates.append(prefix.appendingPathComponent(
-            "libexec/install/suggested-models.tsv"))
+        if let splash = SplashInstaller.locate("splash") {
+            let raw = URL(fileURLWithPath: splash)
+            let resolved = raw.resolvingSymlinksInPath()
+            // Homebrew: <root>/bin/splash → <root>/opt/splash/libexec/install/.
+            let rawRoot = raw.deletingLastPathComponent().deletingLastPathComponent()
+            candidates.append(rawRoot.appendingPathComponent(
+                "opt/splash/libexec/install/suggested-models.tsv"))
+            // <prefix>/bin/splash → <prefix>/libexec/install/: a Homebrew
+            // Cellar version dir, or any prefix with bin/ and libexec/ as
+            // siblings.
+            let prefix = resolved.deletingLastPathComponent().deletingLastPathComponent()
+            candidates.append(prefix.appendingPathComponent(
+                "libexec/install/suggested-models.tsv"))
+        }
+        // The Splash.app (DMG) install ships the same file beside its
+        // launcher; a missing CLI file doesn't hide it.
+        if let bundle = SplashInstaller.appBundle() {
+            candidates.append(bundle.appendingPathComponent(
+                "Contents/Resources/splash/install/suggested-models.tsv"))
+        }
         return candidates.first { fm.fileExists(atPath: $0.path) }
     }
 

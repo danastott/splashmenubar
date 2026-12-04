@@ -44,6 +44,7 @@ final class SettingsModel: ObservableObject {
     @Published var autoRestart: Bool
     @Published var startServerOnLaunch: Bool
     @Published var launchAtLogin: Bool
+    @Published var checkForUpdates: Bool
     /// The Notifications tab: one toggle per banner the app can post.
     @Published var notifyRequestFinished: Bool
     @Published var notifyRequestStuck: Bool
@@ -51,6 +52,7 @@ final class SettingsModel: ObservableObject {
     @Published var notifyThermal: Bool
     @Published var notifyWeightsReleased: Bool
     @Published var notifyCrash: Bool
+    @Published var notifyAppUpdate: Bool
     @Published var theme: UITheme
     @Published var temperatureUnit: TemperatureUnit
     /// The flyout's section show/hide toggles (Settings | App); the flyout
@@ -185,12 +187,14 @@ final class SettingsModel: ObservableObject {
         autoRestart = config.autoRestart
         startServerOnLaunch = config.startServerOnLaunch
         launchAtLogin = config.launchAtLogin
+        checkForUpdates = config.checkForUpdates
         notifyRequestFinished = config.notificationsEnabled(.requestFinished)
         notifyRequestStuck = config.notificationsEnabled(.requestStuck)
         notifyModelReady = config.notificationsEnabled(.modelReady)
         notifyThermal = config.notificationsEnabled(.thermal)
         notifyWeightsReleased = config.notificationsEnabled(.weightsReleased)
         notifyCrash = config.notificationsEnabled(.crash)
+        notifyAppUpdate = config.notificationsEnabled(.appUpdate)
         theme = config.theme
         temperatureUnit = config.temperatureUnit
         gaugesShown = config.gaugesShown
@@ -251,6 +255,7 @@ final class SettingsModel: ObservableObject {
         c.autoRestart = autoRestart
         c.startServerOnLaunch = startServerOnLaunch
         c.launchAtLogin = launchAtLogin
+        c.checkForUpdates = checkForUpdates
         c.notifications = [
             NotificationKind.requestFinished.rawValue: notifyRequestFinished,
             NotificationKind.requestStuck.rawValue: notifyRequestStuck,
@@ -258,6 +263,7 @@ final class SettingsModel: ObservableObject {
             NotificationKind.thermal.rawValue: notifyThermal,
             NotificationKind.weightsReleased.rawValue: notifyWeightsReleased,
             NotificationKind.crash.rawValue: notifyCrash,
+            NotificationKind.appUpdate.rawValue: notifyAppUpdate,
         ]
         c.theme = theme
         c.temperatureUnit = temperatureUnit
@@ -353,12 +359,14 @@ final class SettingsModel: ObservableObject {
         autoRestart = config.autoRestart
         startServerOnLaunch = config.startServerOnLaunch
         launchAtLogin = config.launchAtLogin
+        checkForUpdates = config.checkForUpdates
         notifyRequestFinished = config.notificationsEnabled(.requestFinished)
         notifyRequestStuck = config.notificationsEnabled(.requestStuck)
         notifyModelReady = config.notificationsEnabled(.modelReady)
         notifyThermal = config.notificationsEnabled(.thermal)
         notifyWeightsReleased = config.notificationsEnabled(.weightsReleased)
         notifyCrash = config.notificationsEnabled(.crash)
+        notifyAppUpdate = config.notificationsEnabled(.appUpdate)
         theme = config.theme
         temperatureUnit = config.temperatureUnit
         gaugesShown = config.gaugesShown
@@ -670,6 +678,8 @@ struct SettingsView: View {
                     .help("Post a notification when, after idleness, splash frees the model weights and the prefix cache's memory to give the RAM back; the next request restores the weights and reads back what the SSD cache kept. Changing it does not restart the server.")
                 Toggle("splash exited", isOn: $settings.notifyCrash)
                     .help("Post a notification with a Start splash action when splash exits on its own. A crash that is being auto-restarted stays silent either way. Changing it does not restart the server.")
+                Toggle("New app version", isOn: $settings.notifyAppUpdate)
+                    .help("Post a notification when a newer Splash Menu Bar release appears on GitHub; the flyout offers the update. Posted once per version. Changing it does not restart the server.")
             }
         }
         .formStyle(.grouped)
@@ -707,6 +717,8 @@ struct SettingsView: View {
                     .help("Start the splash server with the model above whenever Splash Menu Bar launches. Off by default: the app opens with the server stopped (a splash already running on the port is still picked up), and you press Start. Changing it does not restart the server.")
                 Toggle("Launch at login", isOn: $settings.launchAtLogin)
                     .help("Start Splash Menu Bar when you log in — with Start 'splash' server on launch also on, the splash server comes up without opening the app. Registered as a system login item (System Settings → General → Login Items); changing it does not restart the server.")
+                Toggle("Check for updates automatically", isOn: $settings.checkForUpdates)
+                    .help("Looks for newer Splash Menu Bar and splash releases on GitHub at launch and every 24 hours, and shows an update card when one is available. Nothing is installed without your confirmation. The first launch asks whether to turn this on; the answer is remembered here.")
                 Picker("Appearance", selection: $settings.theme) {
                     ForEach(UITheme.allCases, id: \.self) { t in
                         Text(t.label).tag(t)

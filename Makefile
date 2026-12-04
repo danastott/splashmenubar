@@ -80,11 +80,28 @@ test: $(SOURCES) $(TESTSRC)
 PLISTVER   = $(shell /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Info.plist)
 VERSION    ?= $(PLISTVER)
 ZIP        = $(APP)-$(VERSION).zip
+DMG        = $(APP)-$(VERSION).dmg
+DMGSTAGE   = build/dmg
 
-# Build, zip the .app as $(APP)-$(VERSION).zip, and print its sha256 (for the
-# Homebrew Cask). VERSION defaults to the Info.plist version. Upload with:
-#   gh release create v$(VERSION) $(ZIP) --title "Splash Menu Bar $(VERSION)"
-release: $(APP).app
+# Build a read-only .dmg holding the .app plus an Applications alias, as
+# $(DMG) and a versionless $(APP).dmg alias (a stable link target for the
+# README), and print their sha256. `hdiutil create` has no -readonly:
+# UDZO is the compressed read-only image format.
+dmg: $(APP).app
+	@test "$(VERSION)" = "$(PLISTVER)" || { echo "VERSION=$(VERSION) does not match Info.plist ($(PLISTVER)); run: make version VERSION=$(VERSION)"; exit 1; }
+	@rm -rf $(DMGSTAGE) $(DMG) $(APP).dmg
+	@mkdir -p $(DMGSTAGE)
+	cp -R $(APP).app $(DMGSTAGE)/
+	ln -s /Applications $(DMGSTAGE)/Applications
+	hdiutil create -volname "Splash Menu Bar" -srcfolder $(DMGSTAGE) -ov -format UDZO $(DMG)
+	@rm -rf $(DMGSTAGE)
+	cp $(DMG) $(APP).dmg
+	@shasum -a 256 $(DMG) $(APP).dmg
+
+# Build the zip (the Homebrew Cask's artifact) and the .dmg, and print
+# their sha256. VERSION defaults to the Info.plist version. Upload with:
+#   gh release create v$(VERSION) $(ZIP) $(DMG) $(APP).dmg --title "Splash Menu Bar $(VERSION)"
+release: $(APP).app dmg
 	@test "$(VERSION)" = "$(PLISTVER)" || { echo "VERSION=$(VERSION) does not match Info.plist ($(PLISTVER)); run: make version VERSION=$(VERSION)"; exit 1; }
 	@rm -f $(ZIP)
 	ditto -c -k --sequesterRsrc --keepParent $(APP).app $(ZIP)

@@ -34,6 +34,13 @@ enum AppUpdater {
     /// update window when Homebrew refuses to load the cask.
     static var trustCommand: String { "brew trust \(tap)" }
 
+    /// The app's release page, for the manual-install fallbacks.
+    static let releasePage = URL(string: "https://github.com/\(repo)/releases")!
+
+    /// Asset names for the app's own DMG, versioned first, then the
+    /// versionless alias (a stable link target for the README).
+    static let dmgAssetNames = ["SplashMenuBar-@V.dmg", "SplashMenuBar.dmg"]
+
     /// True when brew's output is the "untrusted tap" refusal
     /// (Homebrew 4.7+): `Error: Refusing to load cask ... from untrusted
     /// tap ...`.
@@ -52,25 +59,15 @@ enum AppUpdater {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0"
     }
 
+    /// The newest app release (version + DMG assets), nil on any failure.
+    static func fetchLatestRelease(timeout: TimeInterval = 5) async -> GitHubRelease? {
+        await SplashInstaller.fetchGitHubRelease(repo: repo, timeout: timeout)
+    }
+
     /// The newest app release, from this repository's GitHub releases
     /// ("v1.0.3" → "1.0.3"); nil on any network or parse failure.
     static func fetchLatestVersion(timeout: TimeInterval = 5) async -> String? {
-        guard let url = URL(string: "https://api.github.com/repos/\(repo)/releases/latest")
-        else { return nil }
-        var request = URLRequest(url: url, timeoutInterval: timeout)
-        request.setValue("SplashMenuBar", forHTTPHeaderField: "User-Agent")
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-            struct Release: Decodable { let tag_name: String? }
-            guard var tag = try JSONDecoder().decode(Release.self, from: data).tag_name else {
-                return nil
-            }
-            if tag.hasPrefix("v") { tag.removeFirst() }   // tolerate v-prefixed tags
-            return tag
-        } catch {
-            return nil
-        }
+        await fetchLatestRelease(timeout: timeout)?.version
     }
 
     /// The app is a Homebrew install, so a cask upgrade can reach it.
@@ -89,4 +86,5 @@ enum AppUpdater {
         p.waitUntilExit()
         return p.terminationStatus == 0
     }
+
 }

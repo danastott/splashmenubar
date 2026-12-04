@@ -231,6 +231,64 @@ final class SplashProcessTests: XCTestCase {
         XCTAssertEqual(SplashProcess.serveRecordPID(port: 8124, base: base), trailingPID)
     }
 
+    /// Every port a live splash serve record names — the starting servers
+    /// the listening scan can't see — is reported, sorted; stale records,
+    /// malformed files, and misnamed files are skipped.
+    func testLiveServeRecords() throws {
+        let base = URL(fileURLWithPath: (prefix as NSString)
+            .appendingPathComponent("runtime"))
+        try FileManager.default.createDirectory(
+            at: base, withIntermediateDirectories: true)
+        // No records yet: nothing.
+        XCTAssertEqual(SplashProcess.liveServeRecords(base: base).count, 0)
+        // A dead pid's record is stale, and malformed or misnamed files are
+        // skipped.
+        let dead = Process()
+        dead.executableURL = URL(fileURLWithPath: "/bin/echo")
+        dead.standardOutput = FileHandle.nullDevice
+        dead.standardError = FileHandle.nullDevice
+        try dead.run()
+        dead.waitUntilExit()
+        try #"{"pid":\#(dead.processIdentifier),"phase":"ready"}"#.write(
+            to: base.appendingPathComponent("serve-8122.json"),
+            atomically: true, encoding: .utf8)
+        try "not json".write(
+            to: base.appendingPathComponent("serve-8121.json"),
+            atomically: true, encoding: .utf8)
+        try "{}".write(
+            to: base.appendingPathComponent("serve-abc.json"),
+            atomically: true, encoding: .utf8)
+        XCTAssertEqual(SplashProcess.liveServeRecords(base: base).count, 0)
+        // The fixture's live splash server on 8123 is honored, and so is a
+        // second live server on another port.
+        let other = Process()
+        other.executableURL = URL(fileURLWithPath: engineExecutable)
+        other.arguments = ["--port", "8124", "300"]
+        other.standardOutput = FileHandle.nullDevice
+        other.standardError = FileHandle.nullDevice
+        try other.run()
+        defer {
+            if let kids = SplashProcess.runCapture(
+                "/usr/bin/pgrep", ["-P", "\(other.processIdentifier)"]) {
+                for kid in kids.split(separator: "\n") {
+                    if let k = Int(kid) { kill(pid_t(k), SIGTERM) }
+                }
+            }
+            other.terminate()
+        }
+        try #"{"pid":\#(engineSplashProc!.processIdentifier),"phase":"loading"}"#.write(
+            to: base.appendingPathComponent("serve-8123.json"),
+            atomically: true, encoding: .utf8)
+        try #"{"pid":\#(other.processIdentifier),"phase":"loading"}"#.write(
+            to: base.appendingPathComponent("serve-8124.json"),
+            atomically: true, encoding: .utf8)
+        let found = SplashProcess.liveServeRecords(base: base)
+        XCTAssertEqual(found.map { $0.port }, [8123, 8124])
+        XCTAssertEqual(found.map { $0.pid },
+                       [pid_t(engineSplashProc!.processIdentifier),
+                        pid_t(other.processIdentifier)])
+    }
+
     func testCellarVersion() {
         XCTAssertEqual(
             SplashProcess.cellarVersion(

@@ -76,6 +76,9 @@ struct MetricsView: View {
                     crashCard(info)
                 }
             }
+            if store.serverHiddenFromSplashUI, !store.serverHiddenFromSplashUISeen {
+                hiddenFromSplashUICard
+            }
             if store.effectiveRunning, let warn = engineWarning {
                 warningCard(warn)
             } else if store.effectiveRunning, store.requestStuck {
@@ -518,8 +521,9 @@ struct MetricsView: View {
     }
 
     /// A splash release newer than the installed one: update through
-    /// Homebrew (the button confirms first), then optionally restart the
-    /// server onto the new version.
+    /// Homebrew or by replacing the Splash.app (DMG) install (the button
+    /// confirms first), then optionally restart the server onto the new
+    /// version.
     private var updateCard: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
@@ -531,20 +535,32 @@ struct MetricsView: View {
                 Spacer()
                 Button("Update Splash") { onAction(.update) }
                     .controlSize(.small)
-                    .help("Confirm and update splash to \(store.latestVersion ?? String(localized: "the newest version")) through Homebrew; afterwards the server can be restarted onto it.")
+                    .help(store.splashInstall == .app
+                          ? "Confirm and update splash to \(store.latestVersion ?? String(localized: "the newest version")) by replacing the Splash app (DMG) install; afterwards the server can be restarted onto it."
+                          : "Confirm and update splash to \(store.latestVersion ?? String(localized: "the newest version")) through Homebrew; afterwards the server can be restarted onto it.")
             }
-            Text("Installed: \(store.installedVersion ?? "?"). The update runs `brew upgrade \(SplashInstaller.formula)`.")
-                .font(.system(size: 10))
-                .foregroundColor(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if store.splashInstall == .app {
+                Text(String(format: String(localized: "Installed: %@. Update Splash replaces the Splash app (DMG) install; the Splash app can also update itself (Splash ▸ Check for Updates…)."), store.installedVersion ?? "?"))
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text("Installed: \(store.installedVersion ?? "?"). The update runs `brew upgrade \(SplashInstaller.formula)`.")
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.1)))
-        .help("A newer splash release is available. Update Splash runs brew upgrade for the splash formula; the server restarts only if you confirm it afterwards.")
+        .help(store.splashInstall == .app
+              ? "A newer splash release is available. Update Splash replaces the Splash app (DMG) install; the Splash app can also update itself (Splash ▸ Check for Updates…)."
+              : "A newer splash release is available. Update Splash runs brew upgrade for the splash formula; the server restarts only if you confirm it afterwards.")
     }
 
     /// An app release newer than the running one: update through Homebrew
-    /// (the button confirms first), then relaunch onto the new version.
+    /// or by downloading the new DMG (the button confirms first), then
+    /// relaunch onto the new version.
     private var appUpdateCard: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
@@ -556,16 +572,27 @@ struct MetricsView: View {
                 Spacer()
                 Button("Update App") { onAction(.updateApp) }
                     .controlSize(.small)
-                    .help("Confirm and update Splash Menu Bar to \(store.appLatestVersion ?? String(localized: "the newest version")) through Homebrew; the app relaunches afterwards.")
+                    .help(store.appInstallIsBrew == false
+                          ? "Confirm and update Splash Menu Bar to \(store.appLatestVersion ?? String(localized: "the newest version")) by downloading the new DMG from GitHub; the app relaunches afterwards."
+                          : "Confirm and update Splash Menu Bar to \(store.appLatestVersion ?? String(localized: "the newest version")) through Homebrew; the app relaunches afterwards.")
             }
-            Text("Installed: \(store.appInstalledVersion ?? "?"). The update runs `brew upgrade --cask splashmenubar`.")
-                .font(.system(size: 10))
-                .foregroundColor(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if store.appInstallIsBrew == false {
+                Text(String(format: String(localized: "Installed: %@. Update App downloads the new Splash Menu Bar DMG from GitHub; the app relaunches afterwards."), store.appInstalledVersion ?? "?"))
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text("Installed: \(store.appInstalledVersion ?? "?"). The update runs `brew upgrade --cask splashmenubar`.")
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.1)))
-        .help("A newer Splash Menu Bar release is available. Update App runs brew upgrade for the splashmenubar cask; the app relaunches onto it.")
+        .help(store.appInstallIsBrew == false
+              ? "A newer Splash Menu Bar release is available. Update App downloads the new DMG from GitHub and replaces the copy in /Applications; the app relaunches afterwards."
+              : "A newer Splash Menu Bar release is available. Update App runs brew upgrade for the splashmenubar cask; the app relaunches onto it.")
     }
 
     /// A warning while the server is up but its inference engine is not:
@@ -735,6 +762,21 @@ struct MetricsView: View {
         case "serious": return .orange
         default: return .red
         }
+    }
+
+    /// While this app's own server runs but the Splash app's UI can't see
+    /// it (the GUI tracks only the child it spawned): say so, plainly.
+    private var hiddenFromSplashUICard: some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "info.circle")
+                .font(.system(size: 11))
+            Text("The Splash app's UI won't show this server: it only reflects servers launched from its own window.")
+                .font(.system(size: 11))
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
+        }
+        .foregroundColor(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Low Power Mode caps the CPU/GPU: one quiet line, not a card — it's

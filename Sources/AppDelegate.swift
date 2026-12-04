@@ -119,6 +119,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var discoveryTask: Task<Void, Never>?
     /// Seconds between scans for an externally started splash.
     private static let discoveryInterval: TimeInterval = 5
+    /// Ports whose server the app itself stopped, with the stop time: a
+    /// splash being stopped drains for its stop grace, and while it drains
+    /// its serve record still names a live pid — discovery must not
+    /// re-adopt it (as "starting") while it dies. Cooled for
+    /// `stopAdoptCooldown`; a per-process list, so a fresh launch adopts
+    /// whatever runs on a port a previous session stopped.
+    private var stoppedPorts: [(port: Int, at: Date)] = []
+    private static let stopAdoptCooldown: TimeInterval = 120
+    /// Set when the user presses Start or Restart: once the app's own
+    /// server is up and the Splash app's UI can't see it (the flyover's
+    /// notice condition), a banner says so at that moment too.
+    private var informAfterStartRequested = false
+    /// Seconds the flyover has shown the hidden-server notice in total
+    /// (accumulates across openings): at 10 s the notice is considered
+    /// read and retires until the next occurrence.
+    private var noticeSeenSeconds: TimeInterval = 0
+    private var noticeTick: Date = .now
     private let thermalSensor = ThermalSensor()
     private let systemMonitor = SystemMonitor()
     /// Set when the quit dialog chose to leave the app's own server
@@ -178,6 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             self.store.state = s
             self.logServerState(s)
+            self.updateSplashUINotice()
         }
 
         Publishers.CombineLatest(
@@ -308,6 +326,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             connectOrSetUp(openFlyout: firstLaunch, startIfNone: config.startServerOnLaunch)
         }
+        // First launch asks whether to check for updates automatically;
+        // the answer becomes the Settings → App default.
+        promptUpdateCheckConsentIfNeeded(firstLaunch: firstLaunch)
         // Afterwards, keep checking for a splash started outside the app.
         startDiscovery()
 
@@ -661,6 +682,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Tags the "Request finished" banner so a click can reopen the flyout
     /// (it carries no action button).
     private static let requestFinishedCategoryID = "splash.requestFinished"
+    /// Tags the "new app version" banner so a click can reopen the flyout
+    /// (it carries no action button).
+    private static let appUpdateCategoryID = "splash.appUpdate"
+    /// The app release version the update banner was last posted for: the
+    /// banner goes out once per version, across launches.
+    private static let appUpdateNotifiedKey = "AppUpdateNotifiedVersion"
 
     /// Crash notifications carry a "Start splash" action; requesting
     /// authorization once at launch surfaces the system prompt.
@@ -671,7 +698,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                          title: "Start splash", options: [])
         center.setNotificationCategories([
             UNNotificationCategory(identifier: Self.crashCategoryID,
-                                   actions: [start], intentIdentifiers: [])
+                                   actions: [start], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Self.appUpdateCategoryID,
+                                   actions: [], intentIdentifiers: []),
         ])
         center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
@@ -924,11 +953,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     || self?.store.state == .starting
                     || self?.panelVisible == true
                 let wait = fast ? interval : Self.idlePollInterval
-                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
                 guard let self, !Task.isCancelled else { return }
                 self.store.chipTemperatureC = self.thermalSensor?.celsius()
                 self.store.system = self.systemMonitor.sample()
                 self.store.lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+                self.updateSplashUINotice()
+                // Retire the flyover notice once its text has been on
+                // screen for 10 s in total.
+                let noticeNow = Date()
+                if store.serverHiddenFromSplashUI, !store.serverHiddenFromSplashUISeen,
+                   self.panelVisible {
+                    noticeSeenSeconds += noticeNow.timeIntervalSince(noticeTick)
+                    if noticeSeenSeconds >= 10 {
+                        store.serverHiddenFromSplashUISeen = true
+                    }
+                }
+                noticeTick = noticeNow
                 // The configured port, or a splash found running elsewhere.
                 let port = self.store.serverPort ?? self.config.port
                 // Time out well before a minute so a stalled server can't
@@ -958,6 +998,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 } else {
                     self.store.markPollFailed()
                 }
+                // Sleep after the pass, not before: the first fetch runs
+                // the moment polling starts (an adoption just learned the
+                // server is there), not a full interval later.
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
             }
         }
     }
@@ -970,12 +1014,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppLog.shared.log(String(localized: "Start requested"))
             store.showSetupTip = false
             dismissPanel()
+            informAfterStartRequested = true
             startServer()
         case .stop:
             dismissPanel()
             stopServer()
         case .restart:
             dismissPanel()
+            informAfterStartRequested = true
             restartServer()
         case .settings:
             dismissPanel()
@@ -1034,6 +1080,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store.state = .stopped
         }
         proc.stop()
+        // Cooldown: while the stopped server drains, its serve record
+        // still names a live pid; discovery must not re-adopt it.
+        stoppedPorts.append((store.serverPort ?? config.port, Date()))
     }
 
     /// The flyout's Restart.
@@ -1051,6 +1100,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// adopted server has no process to report, so its state settles in
     /// the store directly and its lifecycle is logged at the adopt and
     /// stop sites instead.
+    /// The Splash app's GUI tracks only the server it spawned itself, so
+    /// one this app started is invisible there. While that's the case the
+    /// flyout says so; the App log records the transition once.
+    private func updateSplashUINotice() {
+        // The divergence is a property of the install, not of the GUI
+        // being open right now: a Splash app on this machine never shows
+        // a server started here, whether it is running or not.
+        let splashInstalled = SplashInstaller.appBundle() != nil
+        let hidden = (store.state == .running || store.state == .starting)
+            && proc.ownsRunningChild && splashInstalled
+        let changed = hidden != store.serverHiddenFromSplashUI
+        store.serverHiddenFromSplashUI = hidden
+        if changed && hidden {
+            AppLog.shared.log(String(localized:
+                "The Splash app's UI won't show this server: it only reflects servers launched from its own window."))
+            // A fresh occurrence: the seen clock starts over.
+            noticeSeenSeconds = 0
+            store.serverHiddenFromSplashUISeen = false
+        }
+        // A start the user asked for gets its banner the moment the
+        // divergence is true — including a Restart, where the flyover
+        // flag never flips.
+        if hidden, informAfterStartRequested {
+            informAfterStartRequested = false
+            postNotification(
+                title: String(localized: "Splash Server UI won't show this server"),
+                body: String(localized: "The server was started by Splash Menu Bar. The Splash app's UI only reflects servers launched from its own window — start it there, or stop it here."))
+        }
+    }
+
     private func logServerState(_ s: SplashState) {
         let port = store.serverPort ?? config.port
         switch s {
@@ -1130,35 +1209,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// A splash server that's already running, if any: the configured port
     /// first, then any port a splash process listens on (each confirmed
-    /// with a /status probe). `starting`: the port isn't listening yet,
-    /// only splash 1.7.4+'s serve record knew of it.
-    private func findRunningServer() async -> (port: Int, starting: Bool)? {
+    /// with a /status probe), then any port whose serve record names a
+    /// live splash — still starting, not listening yet. `starting`: the
+    /// port isn't listening yet, only splash 1.7.4+'s serve record knew
+    /// of it.
+    private func findRunningServer(excluding stopped: Set<Int> = []) async
+        -> (port: Int, starting: Bool)? {
         let configured = config.port
-        switch await StatusClient.probe(port: configured, timeout: 1.5) {
-        case .splash:
-            return (configured, false)
-        case .other:
-            break   // a non-splash holds the port; the record can't own it
-        case .nothing:
-            // splash 1.7.4+ refuses a second serve for a port whose serve
-            // record has a live pid — even while the model is still loading
-            // and the port isn't listening yet. Treat such a starting
-            // server as running so we adopt it instead of racing it with a
-            // doomed child.
-            let recordPID: pid_t? = await Task.detached(priority: .utility) {
-                SplashProcess.serveRecordPID(port: configured)
-            }.value
-            if recordPID != nil {
-                return (configured, true)
+        if !stopped.contains(configured) {
+            switch await StatusClient.probe(port: configured, timeout: 1.5) {
+            case .splash:
+                return (configured, false)
+            case .other:
+                break   // a non-splash holds the port; the record can't own it
+            case .nothing:
+                // splash 1.7.4+ refuses a second serve for a port whose serve
+                // record has a live pid — even while the model is still loading
+                // and the port isn't listening yet. Treat such a starting
+                // server as running so we adopt it instead of racing it with a
+                // doomed child.
+                let recordPID: pid_t? = await Task.detached(priority: .utility) {
+                    SplashProcess.serveRecordPID(port: configured)
+                }.value
+                if recordPID != nil {
+                    return (configured, true)
+                }
             }
         }
         let candidates = await Task.detached(priority: .utility) {
             SplashProcess.discoverServerPorts()
         }.value
-        for port in candidates where port != configured {
+        for port in candidates
+        where port != configured && !stopped.contains(port) {
             if case .splash = await StatusClient.probe(port: port, timeout: 1.5) {
                 return (port, false)
             }
+        }
+        // A splash still starting on another port — the Splash app's
+        // server, warming its model on its own port before it listens —
+        // is invisible to the listening scan; its serve record knows of
+        // it. Adopt that instead of racing it with a second server. A
+        // port the app just stopped is excluded: its record still names a
+        // live pid while the server drains, but it is dying, not warming.
+        let records = await Task.detached(priority: .utility) {
+            SplashProcess.liveServeRecords()
+        }.value
+        for record in records
+        where record.port != configured && !candidates.contains(record.port)
+            && !stopped.contains(record.port) {
+            return (record.port, true)
         }
         return nil
     }
@@ -1179,6 +1278,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store.state = .starting
         } else if !starting, case .crashed = store.state {
             store.state = .stopped
+        }
+        if !starting {
+            // The probe that found it just answered: it is alive now,
+            // before the first poll's numbers land.
+            store.endpointAlive = true
         }
         startPolling()   // poll it now rather than after the interval
     }
@@ -1214,19 +1318,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: UInt64(Self.discoveryInterval * 1_000_000_000))
                 guard let self, !Task.isCancelled else { return }
-                guard !self.store.effectiveRunning, !self.store.isStartingUp,
+                // Re-evaluate while an adopted "starting" server has no
+                // child of ours behind it: its record may have gone dead
+                // (settle below) — but never over our own starting child.
+                guard !self.store.effectiveRunning
+                    || (self.store.state == .starting && !self.proc.ownsRunningChild),
                       SplashInstaller.isSplashInstalled
                 else { continue }
-                if let found = await self.findRunningServer(),
+                if let found = await self.findRunningServer(excluding: self.cooledPorts()),
                    !self.store.effectiveRunning {   // nothing else connected meanwhile
                     self.adopt(port: found.port, starting: found.starting)
+                } else if self.store.state == .starting, !self.proc.ownsRunningChild {
+                    // Nothing serving that port anymore (it died mid-start,
+                    // or the app just stopped it): settle out of "starting"
+                    // so the flyout stops claiming a start that isn't.
+                    self.store.state = .stopped
                 }
             }
         }
     }
 
+    /// Ports stopped within `stopAdoptCooldown`, pruning older entries.
+    private func cooledPorts() -> Set<Int> {
+        let cutoff = Date().addingTimeInterval(-Self.stopAdoptCooldown)
+        stoppedPorts.removeAll { $0.at < cutoff }
+        return Set(stoppedPorts.map(\.port))
+    }
+
     /// `thenStart`: start the server once installed (the user pressed Start
     /// or start-on-launch is on); otherwise show the setup tip instead.
+    /// The DMG path is offered alongside (or instead of) the Homebrew one
+    /// when it qualifies for this machine; the choices are laid out
+    /// explicitly rather than by button-index arithmetic.
     private func promptInstall(thenStart: Bool = true) {
         if let w = installWindow {
             NSApp.activate(ignoringOtherApps: true)
@@ -1234,11 +1357,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let brew = SplashInstaller.brewPath
+        let dmg = SplashInstaller.dmgEligible
 
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = String(localized: "splash is not installed")
-        if brew != nil {
+        if brew != nil && dmg {
+            alert.informativeText = String(
+                format: String(localized: "Splash Menu Bar needs splash to run the server.\n\nInstall it yourself with:\n    %@\n\nor let Splash Menu Bar install it another way: download the Splash app (DMG)."),
+                SplashInstaller.installCommand)
+            alert.addButton(withTitle: String(localized: "Install with Homebrew"))
+            alert.addButton(withTitle: String(localized: "Install from DMG"))
+            alert.addButton(withTitle: String(localized: "Not Now"))
+        } else if brew != nil {
             alert.informativeText = String(localized: """
             Splash Menu Bar needs the `splash` command-line tool to run the server.
 
@@ -1248,6 +1379,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             or let Splash Menu Bar run that command for you now.
             """)
             alert.addButton(withTitle: String(localized: "Install with Homebrew"))
+            alert.addButton(withTitle: String(localized: "Copy Command"))
+            alert.addButton(withTitle: String(localized: "Not Now"))
+        } else if dmg {
+            alert.informativeText = String(localized: "Splash Menu Bar needs splash to run the server, and Homebrew wasn't found to install it.\n\nLet Splash Menu Bar download the Splash app (DMG) for you, or install Homebrew from https://brew.sh, then run:\n    brew install incoai/tap/splash")
+            alert.addButton(withTitle: String(localized: "Install from DMG"))
+            alert.addButton(withTitle: String(localized: "Copy Command"))
+            alert.addButton(withTitle: String(localized: "Not Now"))
         } else {
             alert.informativeText = String(localized: """
             Splash Menu Bar needs the `splash` command-line tool to run the server, \
@@ -1258,17 +1396,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             Afterwards, press Start in the menu bar flyout.
             """)
+            alert.addButton(withTitle: String(localized: "Copy Command"))
+            alert.addButton(withTitle: String(localized: "Not Now"))
         }
-        alert.addButton(withTitle: String(localized: "Copy Command"))
-        alert.addButton(withTitle: String(localized: "Not Now"))
 
         NSApp.activate(ignoringOtherApps: true)
         let response = alert.runModal()
-        let copyButton: NSApplication.ModalResponse = brew != nil ? .alertSecondButtonReturn : .alertFirstButtonReturn
-
-        if let brew, response == .alertFirstButtonReturn {
-            runInstall(brew: brew, thenStart: thenStart)
-        } else if response == copyButton {
+        if let brew, dmg {
+            switch response {
+            case .alertFirstButtonReturn: runInstall(brew: brew, thenStart: thenStart)
+            case .alertSecondButtonReturn: runSplashDmgInstall(thenStart: thenStart)
+            default: break   // "Not Now" / closed: stay stopped; Start re-checks.
+            }
+        } else if let brew {
+            switch response {
+            case .alertFirstButtonReturn: runInstall(brew: brew, thenStart: thenStart)
+            case .alertSecondButtonReturn: copyCommand(SplashInstaller.installCommand)
+            default: break
+            }
+        } else if dmg {
+            switch response {
+            case .alertFirstButtonReturn: runSplashDmgInstall(thenStart: thenStart)
+            case .alertSecondButtonReturn: copyCommand(SplashInstaller.installCommand)
+            default: break
+            }
+        } else if response == .alertFirstButtonReturn {
             copyCommand(SplashInstaller.installCommand)
         }
         // "Not Now" / after copying: stay stopped; Start in the flyout re-checks.
@@ -1296,6 +1448,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.start(brew: brew)
     }
 
+    /// The DMG install path: download the Splash app from its release and
+    /// install it into /Applications (or ~/Applications), then start or
+    /// set up as the brew path does.
+    private func runSplashDmgInstall(thenStart: Bool) {
+        if let w = installWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            w.makeKeyAndOrderFront(nil)
+            return
+        }
+        let model = InstallModel()
+        model.job = .installSplashDmg
+        let view = InstallView(model: model) { [weak self] installed in
+            guard let self else { return }
+            self.closeInstallWindow()
+            if installed {
+                self.checkSplashUpdate()
+                self.connectOrSetUp(openFlyout: !thenStart, startIfNone: thenStart)
+            }
+        }
+        let w = NSWindow(contentViewController: NSHostingController(rootView: view))
+        w.title = String(localized: "Splash Menu Bar — Install splash")
+        w.styleMask = [.titled, .closable]
+        w.isReleasedWhenClosed = false
+        w.center()
+        installModel = model
+        installWindow = w
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+        model.startDmg(InstallModel.DmgWork(
+            fetch: { await SplashInstaller.fetchLatestRelease() },
+            assetNames: ["Splash-@V.dmg", "Splash.dmg"],
+            payloadApp: "Splash.app",
+            destination: SplashInstaller.appInstallDestination(),
+            bundleID: "ai.inco.splash",
+            releasePage: SplashInstaller.releasePage))
+    }
+
     private func closeInstallWindow() {
         let w = installWindow
         installWindow = nil
@@ -1306,34 +1495,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - splash updates
 
     /// Compares the installed splash with the newest release and stores the
-    /// answer in the flyout state; a newer release shows the update card.
-    /// Runs on the main actor but never blocks (the `--version` probe is
-    /// detached).
+    /// answer — plus the install source and the release's DMG asset — in
+    /// the flyout state; a newer release shows the update card. Runs on the
+    /// main actor but never blocks (the `--version` probe is detached).
     private func checkSplashUpdate() {
+        guard config.checkForUpdates else {
+            // Off: no network check, and whatever a previous check found is
+            // cleared so the card goes away.
+            store.latestVersion = nil
+            store.latestDmgAsset = nil
+            return
+        }
         Task { @MainActor [weak self] in
             let installed = await Task.detached(priority: .utility) {
                 SplashInstaller.installedVersion()
             }.value
-            let latest = await SplashInstaller.fetchLatestVersion()
+            let release = await SplashInstaller.fetchLatestRelease()
             guard let self else { return }
             self.store.installedVersion = installed
-            self.store.latestVersion = latest
+            self.store.latestVersion = release?.version
+            self.store.latestDmgAsset = release?.asset(named: ["Splash-@V.dmg", "Splash.dmg"])
+            self.store.splashInstall = SplashInstaller.installSource()
             if self.store.updateAvailable, !self.announcedSplashUpdate {
                 self.announcedSplashUpdate = true
                 AppLog.shared.log(String(
                     format: String(localized: "splash %@ is available (installed %@)"),
-                    latest ?? "?", installed ?? "?"))
+                    release?.version ?? "?", installed ?? "?"))
             }
         }
     }
 
-    /// The flyout's "Update Splash": confirm the upgrade, run it through
-    /// Homebrew, then offer a restart so the server picks up the new
-    /// version.
+    /// The flyout's "Update Splash": branch on where the installed splash
+    /// comes from — the PATH CLI upgrades through Homebrew, the Splash.app
+    /// (DMG) bundle is replaced by downloading the new one — then offer a
+    /// restart so the server picks up the new version.
     private func updateSplash() {
         guard store.updateAvailable else { return }
         let latest = store.latestVersion ?? "?"
         let current = store.installedVersion ?? "?"
+        // Branch on the install source before requiring brew: a DMG-only
+        // user must not see "Homebrew not found".
+        if store.splashInstall == .app {
+            updateSplashDmg(latest: latest, current: current)
+            return
+        }
         guard confirm(String(localized: "Update splash to \(latest)?"),
                       info: String(localized: "You have splash \(current). This runs:\n    brew upgrade \(SplashInstaller.formula)\nA progress window shows what Homebrew is doing."),
                       button: String(localized: "Update")) else { return }
@@ -1348,6 +1553,112 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         runUpgrade(brew: brew)
+    }
+
+    /// The DMG update path for a Splash.app install: confirm, make sure the
+    /// GUI app isn't running (replacing it mid-run leaves the old process
+    /// alive), then download and replace; the running server keeps the
+    /// brew path's restart flow.
+    private func updateSplashDmg(latest: String, current: String) {
+        guard confirm(String(localized: "Update splash to \(latest)?"),
+                      info: String(format: String(localized: "You have splash %@ installed through the Splash app (DMG). This downloads the new Splash app and replaces it.\nThe Splash app can also update itself: Splash ▸ Check for Updates…"), current),
+                      button: String(localized: "Update")) else { return }
+        guard let dmg = store.latestDmgAsset else {
+            alertNoDmgAsset(SplashInstaller.releasePage)
+            return
+        }
+        if let running = NSRunningApplication
+            .runningApplications(withBundleIdentifier: "ai.inco.splash").first {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = String(localized: "The Splash app is running")
+            alert.informativeText = String(localized: "Replaced while it's running, the old copy keeps running until it quits.\n\nQuit the Splash app first (or update it there: Splash ▸ Check for Updates…), then run the update again.")
+            alert.addButton(withTitle: String(localized: "Quit the Splash app"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() != .alertFirstButtonReturn { return }
+            running.terminate()
+        }
+        runSplashDmgUpdate(dmg: dmg)
+    }
+
+    private func runSplashDmgUpdate(dmg: DmgAsset) {
+        if let w = installWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            w.makeKeyAndOrderFront(nil)
+            return
+        }
+        let model = InstallModel()
+        model.job = .updateSplashDmg
+        // Set when the swap stops a server the app started from the bundle,
+        // so the restart offer below shows even though it is now down.
+        var stoppedChild = false
+        let view = InstallView(model: model) { [weak self] updated in
+            guard let self else { return }
+            self.closeInstallWindow()
+            if updated {
+                AppLog.shared.log(String(
+                    format: String(localized: "splash updated to %@"),
+                    self.store.latestVersion ?? "?"))
+            }
+            self.checkSplashUpdate()
+            guard updated else { return }
+            // The running server (if any) still uses the old install until
+            // it restarts; a stopped server picks the new version up on
+            // Start. A server the swap stopped gets the offer too.
+            guard stoppedChild || self.store.effectiveRunning,
+                  self.confirm(String(localized: "Restart the splash server?"),
+                               info: String(localized: "splash was updated, but the running server still uses the old version until it restarts. Requests in progress are cancelled."),
+                               button: String(localized: "Restart")) else { return }
+            AppLog.shared.log(String(localized: "Restart requested"))
+            self.store.resetForRestart()
+            self.store.serverPort = nil   // ours restarts on the configured port
+            self.proc.restart(with: self.config)
+        }
+        let w = NSWindow(contentViewController: NSHostingController(rootView: view))
+        w.title = String(localized: "Splash Menu Bar — Update splash")
+        w.styleMask = [.titled, .closable]
+        w.isReleasedWhenClosed = false
+        w.center()
+        installModel = model
+        installWindow = w
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+        model.startDmg(InstallModel.DmgWork(
+            fetch: { await SplashInstaller.fetchLatestRelease() },
+            assetNames: ["Splash-@V.dmg", "Splash.dmg"],
+            payloadApp: "Splash.app",
+            destination: SplashInstaller.appBundle()?.deletingLastPathComponent()
+                ?? SplashInstaller.appInstallDestination(),
+            bundleID: "ai.inco.splash",
+            releasePage: SplashInstaller.releasePage,
+            beforeSwap: { [weak self] in
+                guard let self, self.proc.ownsRunningChild else { return }
+                // Stop the server before the bundle it reads from is
+                // replaced, and wait out the drain so the swap can't race
+                // a lazy resource read.
+                self.proc.stop()
+                for _ in 0..<100 where self.proc.ownsRunningChild {
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+                stoppedChild = true
+            }))
+    }
+
+    /// The fallback when the newest release carries no DMG the app can
+    /// install: point the user at the release page.
+    private func alertNoDmgAsset(_ releasePage: URL) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "Update Splash")
+        alert.informativeText = String(localized: "This release has no DMG that Splash Menu Bar can install. Download it from the release page:")
+            + "\n" + releasePage.absoluteString
+        alert.addButton(withTitle: String(localized: "Open Download"))
+        alert.addButton(withTitle: String(localized: "OK"))
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(releasePage)
+        }
     }
 
     private func runUpgrade(brew: String) {
@@ -1395,56 +1706,213 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Compares the running app with the newest GitHub release and stores
     /// the answer in the flyout state; a newer release shows the app
-    /// update card.
+    /// update card (and, once per version, posts a banner). Runs at launch
+    /// and re-checks every 24 hours while the app runs.
     private func checkAppUpdate() {
+        checkAppUpdateOnce()
+        guard config.checkForUpdates else { return }
+        scheduleAppUpdateRecheck()
+    }
+
+    private func checkAppUpdateOnce() {
+        guard config.checkForUpdates else {
+            // Off (toggled while running, or the 24-hour recheck fired
+            // after a turn-off): clear what the last check found.
+            store.appLatestVersion = nil
+            store.appLatestDmg = nil
+            return
+        }
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let latest = await AppUpdater.fetchLatestVersion()
+            let release = await AppUpdater.fetchLatestRelease()
             self.store.appInstalledVersion = AppUpdater.currentVersion
-            self.store.appLatestVersion = latest
+            self.store.appLatestVersion = release?.version
+            self.store.appLatestDmg = release?.asset(named: AppUpdater.dmgAssetNames)
+            self.store.appInstallIsBrew = await Task.detached(priority: .utility) {
+                guard let brew = SplashInstaller.brewPath else { return false }
+                return AppUpdater.isInstalledViaHomebrew(brew: brew)
+            }.value
             if self.store.appUpdateAvailable, !self.announcedAppUpdate {
                 self.announcedAppUpdate = true
                 AppLog.shared.log(String(
                     format: String(localized: "Splash Menu Bar %@ is available (running %@)"),
-                    latest ?? "?", AppUpdater.currentVersion))
+                    release?.version ?? "?", AppUpdater.currentVersion))
+            }
+            self.postAppUpdateNotificationIfNeeded()
+        }
+    }
+
+    /// A long-running menu bar app should not wait for the next launch to
+    /// notice a release: re-check every 24 hours.
+    private var appUpdateRecheckTask: Task<Void, Never>?
+    private func scheduleAppUpdateRecheck() {
+        appUpdateRecheckTask?.cancel()
+        appUpdateRecheckTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 24 * 3600 * 1_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                self.checkAppUpdateOnce()
             }
         }
     }
 
-    /// The flyout's "Update App": confirm the upgrade, run it through
-    /// Homebrew, then relaunch the app onto the new version.
+    /// Posts the "new app version" banner once per release version (the
+    /// version is remembered across launches); clicking it reopens the
+    /// flyout, which carries the update card.
+    private func postAppUpdateNotificationIfNeeded() {
+        guard store.appUpdateAvailable,
+              let latest = store.appLatestVersion,
+              config.notificationsEnabled(.appUpdate) else { return }
+        let defaults = UserDefaults.standard
+        guard defaults.string(forKey: Self.appUpdateNotifiedKey) != latest else { return }
+        defaults.set(latest, forKey: Self.appUpdateNotifiedKey)
+        postNotification(
+            title: String(format: String(localized: "Splash Menu Bar %@ is available"), latest),
+            body: String(format: String(localized: "You have %@. Open the flyout to update."),
+                         store.appInstalledVersion ?? "?"),
+            identifier: Self.appUpdateCategoryID,
+            category: Self.appUpdateCategoryID)
+    }
+
+    // MARK: - Update-check consent
+
+    /// First launch asks whether to check for updates automatically; the
+    /// answer becomes the Settings → App default. "Not Now" (or closing the
+    /// alert) keeps the default (on) and is remembered so the question is
+    /// not repeated.
+    private static let updateConsentPromptedKey = "UpdateCheckPrompted"
+
+    private func promptUpdateCheckConsentIfNeeded(firstLaunch: Bool) {
+        guard firstLaunch,
+              !UserDefaults.standard.bool(forKey: Self.updateConsentPromptedKey) else { return }
+        UserDefaults.standard.set(true, forKey: Self.updateConsentPromptedKey)
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Check for updates automatically?")
+        alert.informativeText = String(localized: "Splash Menu Bar looks for newer Splash Menu Bar and splash releases at launch and every 24 hours, and shows an update card when one is available. Nothing is installed without your confirmation. You can change this anytime in Settings → App.")
+        alert.addButton(withTitle: String(localized: "Check automatically"))
+        alert.addButton(withTitle: String(localized: "Don't check"))
+        alert.addButton(withTitle: String(localized: "Not Now"))
+        NSApp.activate(ignoringOtherApps: true)
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: setUpdateCheckEnabled(true)
+        case .alertSecondButtonReturn: setUpdateCheckEnabled(false)
+        default: break   // "Not Now" / closed: the default (on) stays.
+        }
+    }
+
+    private func setUpdateCheckEnabled(_ enabled: Bool) {
+        var c = config
+        c.checkForUpdates = enabled
+        if !c.save() {
+            // The answer applies for this session either way; a config that
+            // can't be written is logged rather than blocking the prompt.
+            AppLog.shared.log(String(localized: "Couldn't save the update-check setting."))
+        }
+        config = c
+    }
+
+    /// The flyout's "Update App": branch on the install source — a Homebrew
+    /// cask upgrade, or (for a DMG install in /Applications) a download and
+    /// in-place replacement — then relaunch the app onto the new version.
     private func updateApp() {
         guard store.appUpdateAvailable else { return }
         let latest = store.appLatestVersion ?? "?"
         let current = store.appInstalledVersion ?? "?"
-        guard let brew = SplashInstaller.brewPath else {
+        let known = store.appInstallIsBrew
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            // The install source: the launch check's answer, else a fresh
+            // one (`brew list` blocks, so it runs detached). A DMG-only
+            // user must not see "Homebrew not found".
+            let isBrew: Bool
+            if let known {
+                isBrew = known
+            } else {
+                isBrew = await Task.detached(priority: .utility) {
+                    guard let brew = SplashInstaller.brewPath else { return false }
+                    return AppUpdater.isInstalledViaHomebrew(brew: brew)
+                }.value
+            }
+            guard isBrew, let brew = SplashInstaller.brewPath else {
+                self.updateAppDmg(latest: latest, current: current)
+                return
+            }
+            let commands = AppUpdater.updateCommands
+                .map { "    brew " + $0.joined(separator: " ") }
+                .joined(separator: "\n")
+            guard self.confirm(String(localized: "Update Splash Menu Bar to \(latest)?"),
+                               info: String(localized: "You have \(current). This runs:\n\(commands)\nA progress window shows what Homebrew is doing; the app relaunches afterwards."),
+                               button: String(localized: "Update")) else { return }
+            self.runAppUpdate(brew: brew)
+        }
+    }
+
+    /// The DMG update path for the app itself: when the running bundle is
+    /// the canonical /Applications one, download and replace it in place;
+    /// a copy elsewhere (or translocated, or a release without a DMG
+    /// asset) gets the download offer instead.
+    private func updateAppDmg(latest: String, current: String) {
+        let bundleURL = Bundle.main.bundleURL
+        let apps = URL(fileURLWithPath: "/Applications").standardizedFileURL
+        let inApps = bundleURL.standardizedFileURL.resolvingSymlinksInPath()
+            .deletingLastPathComponent().path == apps.path
+        guard inApps, let dmg = store.appLatestDmg, dmg.sha256 != nil else {
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = String(localized: "Homebrew not found")
-            alert.informativeText = String(localized: "The update needs Homebrew to run:\n    \(AppUpdater.updateCommandLine)")
+            alert.messageText = String(localized: "Update Splash Menu Bar")
+            alert.informativeText = String(localized: "This copy of Splash Menu Bar isn't in /Applications, so it can't be replaced in place.\nDownload the new release and drag SplashMenuBar.app into /Applications:")
+                + "\n" + (store.appLatestDmg?.url.absoluteString
+                          ?? AppUpdater.releasePage.absoluteString)
+            alert.addButton(withTitle: String(localized: "Open Download"))
             alert.addButton(withTitle: String(localized: "OK"))
             NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
+            if alert.runModal() == .alertFirstButtonReturn {
+                NSWorkspace.shared.open(store.appLatestDmg?.url ?? AppUpdater.releasePage)
+            }
             return
         }
-        // A manual copy (not a Homebrew install) can't be upgraded by brew.
-        guard AppUpdater.isInstalledViaHomebrew(brew: brew) else {
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = String(localized: "Not installed through Homebrew")
-            alert.informativeText = String(localized: "This copy of Splash Menu Bar isn't a Homebrew install, so brew can't update it.\nInstall it once with:\n    \(AppUpdater.installCommand)\nor download the new release from GitHub.")
-            alert.addButton(withTitle: String(localized: "OK"))
-            NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
-            return
-        }
-        let commands = AppUpdater.updateCommands
-            .map { "    brew " + $0.joined(separator: " ") }
-            .joined(separator: "\n")
         guard confirm(String(localized: "Update Splash Menu Bar to \(latest)?"),
-                      info: String(localized: "You have \(current). This runs:\n\(commands)\nA progress window shows what Homebrew is doing; the app relaunches afterwards."),
+                      info: String(format: String(localized: "You have %1$@. This downloads SplashMenuBar-%2$@.dmg from GitHub and replaces the copy in /Applications; the app relaunches afterwards."), current, latest),
                       button: String(localized: "Update")) else { return }
-        runAppUpdate(brew: brew)
+        runAppUpdateDmg(dmg: dmg)
+    }
+
+    private func runAppUpdateDmg(dmg: DmgAsset) {
+        if let w = installWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            w.makeKeyAndOrderFront(nil)
+            return
+        }
+        let model = InstallModel()
+        model.job = .updateAppDmg
+        let view = InstallView(model: model) { [weak self] updated in
+            guard let self else { return }
+            self.closeInstallWindow()
+            self.store.appLatestVersion = nil
+            guard updated else { return }
+            guard self.confirm(String(localized: "Restart Splash Menu Bar?"),
+                               info: String(localized: "The new version starts now; anything in progress in this one is lost."),
+                               button: String(localized: "Restart")) else { return }
+            AppLog.shared.log(String(localized: "Relaunching Splash Menu Bar"))
+            self.relaunchApp()
+        }
+        let w = NSWindow(contentViewController: NSHostingController(rootView: view))
+        w.title = String(localized: "Splash Menu Bar — Update app")
+        w.styleMask = [.titled, .closable]
+        w.isReleasedWhenClosed = false
+        w.center()
+        installModel = model
+        installWindow = w
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+        model.startDmg(InstallModel.DmgWork(
+            fetch: { await AppUpdater.fetchLatestRelease() },
+            assetNames: AppUpdater.dmgAssetNames,
+            payloadApp: "SplashMenuBar.app",
+            destination: Bundle.main.bundleURL.deletingLastPathComponent(),
+            bundleID: (Bundle.main.infoDictionary?["CFBundleIdentifier"] as? String)
+                ?? "com.danastott.splashmenubar",
+            releasePage: AppUpdater.releasePage))
     }
 
     private func runAppUpdate(brew: String) {
@@ -1621,6 +2089,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store.todayExpanded = new.todayExpanded
             store.serverExpanded = new.serverExpanded
             settingsModel.reload(from: new)
+            // Turning the update check off clears what it last found and
+            // stops the 24-hour recheck; turning it on picks the cards up
+            // at the next check.
+            if !new.checkForUpdates {
+                store.latestVersion = nil
+                store.latestDmgAsset = nil
+                store.appLatestVersion = nil
+                store.appLatestDmg = nil
+                appUpdateRecheckTask?.cancel()
+            }
             if !new.save() {
                 let alert = NSAlert()
                 alert.alertStyle = .warning
@@ -1885,11 +2363,13 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
             startServer()
             return
         }
-        // A plain click on "Request finished": bring the flyout back, since
-        // the point of the banner is to call the user back to the app.
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-              response.notification.request.content.categoryIdentifier
-                == Self.requestFinishedCategoryID else { return }
+        // A plain click on "Request finished" or "new app version": bring
+        // the flyout back, since the point of the banner is to call the
+        // user back to the app.
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        let category = response.notification.request.content.categoryIdentifier
+        guard category == Self.requestFinishedCategoryID
+                || category == Self.appUpdateCategoryID else { return }
         DispatchQueue.main.async { [weak self] in
             NSApp.activate(ignoringOtherApps: true)
             self?.reopenPanel()
