@@ -9,6 +9,10 @@ FLAGS      = -O
 TARGET     = $(shell uname -m)-apple-macosx13.0
 SOURCES    = $(wildcard Sources/*.swift)
 LOCALES    = $(wildcard Resources/*.lproj)
+# The .lproj files themselves, not just the directories: a directory's mtime
+# doesn't change when a file inside it is edited, so the app would not be
+# re-resourced (stale strings would ship in the bundle and the zip).
+LOCALE_FILES = $(wildcard Resources/*.lproj/*)
 
 # Tests link Xcode's XCTest (the Command Line Tools don't ship it), so they
 # build against a full Xcode — override with `make test DEV=/path/to/Xcode.app`.
@@ -34,7 +38,7 @@ MENUBAR_ICONS = \
     Resources/MenuBarIconDropTemplate@2x.png \
     Resources/MenuBarIconDropTemplate@3x.png
 
-$(APP).app: $(BIN) Info.plist Resources/AppIcon.icns $(MENUBAR_ICONS) $(LOCALES)
+$(APP).app: $(BIN) Info.plist Resources/AppIcon.icns $(MENUBAR_ICONS) $(LOCALE_FILES)
 	@rm -rf $(APP).app
 	@mkdir -p $(APP).app/Contents/MacOS $(APP).app/Contents/Resources
 	@cp $(BIN) $(APP).app/Contents/MacOS/$(APP)
