@@ -60,7 +60,8 @@ from source: [`make`](#build).
 ## Requirements
 
 - Apple silicon (M3 or later — splash's own minimum)
-- macOS 13.0 (Ventura) or later
+- macOS 13.0 (Ventura) or later — the app's own floor; splash's installers
+  require macOS 26.4 or later
 - [Homebrew](https://brew.sh) — optional: the app uses it to install
   [splash](https://github.com/incoai/splash) on demand (the DMG install
   path works without it), and brew installs update the app through it
