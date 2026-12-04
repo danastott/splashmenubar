@@ -207,7 +207,7 @@
 "--idle-release: time without a request before splash frees the model weights and the prefix cache's memory, writing the cache to the SSD cache first, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release：splash 释放模型权重和前缀缓存内存前的无请求时长，释放前会先将缓存写入 SSD 缓存，例如 30m、1h；off 表示保持加载。留空 = 10m。";
 "Max context" = "最大上下文";
 "auto (e.g. 100K)" = "自动(例如 100K)";
-"--max-context: context token limit, e.g. 100K or 1M. Past the model's native window (256K) it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = "--max-context:上下文 token 上限,例如 100K 或 1M。超过模型原生窗口(256K)时会启用 YaRN,这会使答案发生变化,因此只在需要时调高。留空 = 自动。";
+"--max-context: context token limit, e.g. 100K or 1M. Past the model's native window it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = ""--max-context:上下文 token 上限,例如 100K 或 1M。超过模型原生窗口时会启用 YaRN,这会使答案发生变化,因此只在需要时调高。留空 = 自动。";
 "KV format" = "KV 格式";
 "int8 (default)" = "int8(默认)";
 "bf16" = "bf16";
@@ -233,7 +233,7 @@
 "%lld ms" = "%lld ms";
 "%lld s (default)" = "%lld s(默认)";
 "%lld s" = "%lld s";
-"How often the app polls splash's /status endpoint to update the flyout and the menu bar. Faster is more responsive and costs a little more CPU. Changing only this does not restart the server." = "应用轮询 splash 的 /status 端点以更新弹出面板和菜单栏的频率。更快会更灵敏,但稍费 CPU。只更改此项不会重启服务器。";
+"How often the app polls splash's /status endpoint to update the flyout and the menu bar. With Adaptive refresh on, this is the rate while a request is in flight, a model is loading, or the flyout is open; while idle the app polls only every 10 s. Faster is more responsive and costs a little more CPU. Changing only this does not restart the server." = "应用轮询 splash 的 /status 端点以更新弹出面板和菜单栏的频率。开启「自适应刷新」时,这是有请求进行中、正在加载模型或弹出面板打开时的频率;空闲时应用仅每 10 秒轮询一次。更快会更灵敏,但稍费 CPU。只更改此项不会重启服务器。";
 "Speed graph span" = "速度图跨度";
 "%lld min (default)" = "%lld min(默认)";
 "%lld min" = "%lld min";
@@ -569,3 +569,5 @@
 "Graph" = "图表";
 "Load" = "负载";
 "Today" = "今天";
+"Adaptive refresh" = "自适应刷新";
+"Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server." = "在有请求进行中、正在加载模型或弹出面板打开时,按上面的「UI 刷新」频率轮询 splash 状态,空闲时仅每 10 秒一次,以节省电量。关闭后,UI 刷新频率始终生效。更改此项不会重启服务器。";

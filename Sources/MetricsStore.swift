@@ -217,6 +217,12 @@ final class MetricsStore: ObservableObject {
     @Published var cpuHistory: [Double] = []
     @Published var ramHistory: [Double] = []
     @Published var lastPollAt: Date?
+    /// The last successful /status poll had a request in flight (prefilling,
+    /// decoding, or queued): the adaptive poll loop polls at the UI refresh
+    /// rate while this is true and at the idle rate while it is not.
+    /// A poll failure keeps the last known value — a server that went quiet
+    /// with a request in flight is worth watching at the fast rate.
+    @Published var isBusy = false
     /// macOS's Low Power Mode is on (it caps the CPU/GPU; decode slows).
     @Published var lowPowerMode = false
     /// A request has been in flight for over a minute without progress —
@@ -457,13 +463,19 @@ final class MetricsStore: ObservableObject {
         }
     }
 
-    func apply(status doc: StatusDoc) {
+    /// `sampling` gates the graph history appends: the adaptive poll loop
+    /// passes false on its slow idle polls so the graphs keep their sample
+    /// cadence (one sample per UI refresh) instead of stretching their span
+    /// with a point every 10 s. Gauges and flags update on every poll.
+    func apply(status doc: StatusDoc, sampling: Bool = true) {
         endpointAlive = true
         pollFailureStreak = 0
         // A splash answering again means the port is splash's, whatever a
         // stale probe said.
         portOccupiedByOther = false
         endpointReady = doc.ready ?? endpointReady
+        isBusy = ((doc.scheduler?.prefilling ?? 0)
+            + (doc.scheduler?.decoding ?? 0) + (doc.scheduler?.queued ?? 0)) > 0
         if let t = doc.thermal_state { thermalState = t }
         maxContextTokens = doc.maximum_context_tokens ?? maxContextTokens
         if let m = doc.instance?.model { modelFromStatus = m }
@@ -531,29 +543,34 @@ final class MetricsStore: ObservableObject {
             cacheHitRate = cache.token_hit_rate ?? cache.hit_rate
             kvHitTokens = cache.kv_hit_tokens
         }
-        if let cacheHitRate {
-            cacheHitHistory.append(cacheHitRate * 100)
-            if cacheHitHistory.count > cap {
-                cacheHitHistory.removeFirst(cacheHitHistory.count - cap)
+        // The always-on graph tabs sample only while the app polls at the
+        // fast rate: on a slow idle poll a point would stretch the graph's
+        // time span (the span is a fixed sample count).
+        if sampling {
+            if let cacheHitRate {
+                cacheHitHistory.append(cacheHitRate * 100)
+                if cacheHitHistory.count > cap {
+                    cacheHitHistory.removeFirst(cacheHitHistory.count - cap)
+                }
             }
-        }
-        if let gpu = system.gpu {
-            // system.gpu is a 0-1 fraction (like cpu/memory) — plot percent.
-            gpuHistory.append(gpu * 100)
-            if gpuHistory.count > cap {
-                gpuHistory.removeFirst(gpuHistory.count - cap)
+            if let gpu = system.gpu {
+                // system.gpu is a 0-1 fraction (like cpu/memory) — plot percent.
+                gpuHistory.append(gpu * 100)
+                if gpuHistory.count > cap {
+                    gpuHistory.removeFirst(gpuHistory.count - cap)
+                }
             }
-        }
-        if let cpu = system.cpu {
-            cpuHistory.append(cpu * 100)
-            if cpuHistory.count > cap {
-                cpuHistory.removeFirst(cpuHistory.count - cap)
+            if let cpu = system.cpu {
+                cpuHistory.append(cpu * 100)
+                if cpuHistory.count > cap {
+                    cpuHistory.removeFirst(cpuHistory.count - cap)
+                }
             }
-        }
-        if let ram = system.memory {
-            ramHistory.append(ram * 100)
-            if ramHistory.count > cap {
-                ramHistory.removeFirst(ramHistory.count - cap)
+            if let ram = system.memory {
+                ramHistory.append(ram * 100)
+                if ramHistory.count > cap {
+                    ramHistory.removeFirst(ramHistory.count - cap)
+                }
             }
         }
         if let r = doc.requests {
@@ -747,6 +764,7 @@ final class MetricsStore: ObservableObject {
         readyURL = nil
         endpointReady = false
         endpointAlive = false
+        isBusy = false
         pollFailureStreak = 0
         portOccupiedByOther = false
         serverVersion = nil

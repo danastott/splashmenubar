@@ -31,8 +31,10 @@ enum SplashModels {
     private static let tsvCatalog: [KnownModel]? = loadTsvCatalog()
 
     /// One recommended GGUF / MLX build per supported family
-    /// (https://github.com/incoai/splash#models), as of splash 1.7.5.
+    /// (https://github.com/incoai/splash#models), as of splash 1.7.6.
     static let fallbackCatalog: [KnownModel] = [
+        .init(id: "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M", label: "Qwen4-35B-A3B · GGUF UD-Q4_K_M"),
+        .init(id: "mlx-community/Qwen4-35B-A3B-4bit", label: "Qwen4-35B-A3B · MLX 4-bit"),
         .init(id: "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M", label: "Qwen3.8 27B · GGUF UD-Q4_K_M"),
         .init(id: "mlx-community/Qwen3.8-27B-4bit", label: "Qwen3.8 27B · MLX 4-bit"),
         .init(id: "unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q4_K_M", label: "Qwen3.6 35B-A3B · GGUF UD-Q4_K_M"),

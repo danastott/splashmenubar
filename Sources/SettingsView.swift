@@ -40,6 +40,7 @@ final class SettingsModel: ObservableObject {
     @Published var pinModelVersion: Bool
     @Published var refreshInterval: Double
     @Published var graphMinutes: Int
+    @Published var adaptivePolling: Bool
     @Published var autoRestart: Bool
     @Published var startServerOnLaunch: Bool
     @Published var launchAtLogin: Bool
@@ -180,6 +181,7 @@ final class SettingsModel: ObservableObject {
         pinModelVersion = config.pinModelVersion
         refreshInterval = config.refreshInterval
         graphMinutes = config.graphMinutes
+        adaptivePolling = config.adaptivePolling
         autoRestart = config.autoRestart
         startServerOnLaunch = config.startServerOnLaunch
         launchAtLogin = config.launchAtLogin
@@ -245,6 +247,7 @@ final class SettingsModel: ObservableObject {
         c.pinModelVersion = pinModelVersion
         c.refreshInterval = refreshInterval
         c.graphMinutes = graphMinutes
+        c.adaptivePolling = adaptivePolling
         c.autoRestart = autoRestart
         c.startServerOnLaunch = startServerOnLaunch
         c.launchAtLogin = launchAtLogin
@@ -346,6 +349,7 @@ final class SettingsModel: ObservableObject {
         pinModelVersion = config.pinModelVersion
         refreshInterval = config.refreshInterval
         graphMinutes = config.graphMinutes
+        adaptivePolling = config.adaptivePolling
         autoRestart = config.autoRestart
         startServerOnLaunch = config.startServerOnLaunch
         launchAtLogin = config.launchAtLogin
@@ -574,7 +578,7 @@ struct SettingsView: View {
                 }
                 .help("--shutdown-timeout: seconds splash gives in-flight requests to finish after a stop (splash 1.7.4+; 5 s by default, at most 15; 0 stops at once, as before). Longer lets a running reply finish when you press Stop, at the cost of a slower stop.")
                 TextField("Max context", text: $settings.maxContext, prompt: Text("auto (e.g. 100K)"))
-                    .help("--max-context: context token limit, e.g. 100K or 1M. Past the model's native window (256K) it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto.")
+                    .help("--max-context: context token limit, e.g. 100K or 1M. Past the model's native window it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto.")
                 Picker("KV format", selection: $settings.kvFormat) {
                     Text("int8 (default)").tag("int8")
                     Text("bf16").tag("bf16")
@@ -688,7 +692,9 @@ struct SettingsView: View {
                                           : "\(Int(v)) s").tag(v)
                     }
                 }
-                .help("How often the app polls splash's /status endpoint to update the flyout and the menu bar. Faster is more responsive and costs a little more CPU. Changing only this does not restart the server.")
+                .help("How often the app polls splash's /status endpoint to update the flyout and the menu bar. With Adaptive refresh on, this is the rate while a request is in flight, a model is loading, or the flyout is open; while idle the app polls only every 10 s. Faster is more responsive and costs a little more CPU. Changing only this does not restart the server.")
+                Toggle("Adaptive refresh", isOn: $settings.adaptivePolling)
+                    .help("Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server.")
                 Picker("Speed graph span", selection: $settings.graphMinutes) {
                     ForEach(SplashConfig.graphMinutesChoices, id: \.self) { m in
                         Text(m == 5 ? "\(m) min (default)" : "\(m) min").tag(m)

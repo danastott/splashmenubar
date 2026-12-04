@@ -153,6 +153,48 @@ final class MetricsStoreTests: XCTestCase {
         XCTAssertEqual(MetricsStore.inFlightProgress(from: doc), 420)
     }
 
+    func testIsBusyTracksInFlightRequests() {
+        let store = makeStore()
+        XCTAssertFalse(store.isBusy)
+        store.apply(status: activeDoc(progress: 10))
+        XCTAssertTrue(store.isBusy)
+        store.apply(status: idleDoc())
+        XCTAssertFalse(store.isBusy)
+        // Queued-only still counts as in flight (same rule as the stuck
+        // detector: prefilling + decoding + queued).
+        let json = """
+        {"ready": true,
+         "instance": {"model": "m"},
+         "scheduler": {"prefilling": 0, "decoding": 0, "queued": 1},
+         "active_requests": [{"id": 1, "phase": "queued"}]}
+        """
+        let queued = try! JSONDecoder().decode(StatusDoc.self, from: json.data(using: .utf8)!)
+        store.apply(status: queued)
+        XCTAssertTrue(store.isBusy)
+        store.resetForRestart()
+        XCTAssertFalse(store.isBusy)
+    }
+
+    func testIdlePollSkipsGraphSampling() {
+        let store = makeStore()
+        let json = """
+        {"ready": true,
+         "instance": {"model": "m"},
+         "scheduler": {"prefilling": 0, "decoding": 0, "queued": 0},
+         "cache": {"hit_rate": 0.5},
+         "active_requests": []}
+        """
+        let doc = try! JSONDecoder().decode(StatusDoc.self, from: json.data(using: .utf8)!)
+        store.apply(status: doc, sampling: true)
+        XCTAssertEqual(store.cacheHitHistory.count, 1)
+        // A slow idle poll updates the gauge but adds no graph point.
+        store.apply(status: doc, sampling: false)
+        XCTAssertEqual(store.cacheHitHistory.count, 1)
+        XCTAssertEqual(store.cacheHitRate, 0.5)
+        store.apply(status: doc, sampling: true)
+        XCTAssertEqual(store.cacheHitHistory.count, 2)
+    }
+
     func testResetForRestartClearsStuck() {
         let store = makeStore()
         store.evaluateStuck(doc: activeDoc(progress: 100), now: Date())

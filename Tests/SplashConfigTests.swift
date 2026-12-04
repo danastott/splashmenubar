@@ -26,12 +26,23 @@ final class SplashConfigTests: XCTestCase {
         c.loadShown = false
         c.todayShown = false
         c.serverShown = false
+        c.adaptivePolling = false
         // Toggle away from the default so a field missing from the encoded
         // JSON would be caught (the decoder's default would restore it).
         c.notifications[NotificationKind.requestFinished.rawValue] = true
         let data = try JSONEncoder().encode(c)
         let d = try JSONDecoder().decode(SplashConfig.self, from: data)
         XCTAssertEqual(d, c)
+    }
+
+    /// A file from before the setting existed gets adaptive polling on
+    /// (the default); the user can turn it off in Settings.
+    func testAdaptivePollingDefaultsOnForOldFiles() throws {
+        let legacy = """
+        {"model": "owner/repo:V", "port": 9000, "refreshInterval": 0.5}
+        """
+        let c = try JSONDecoder().decode(SplashConfig.self, from: Data(legacy.utf8))
+        XCTAssertTrue(c.adaptivePolling)
     }
 
     /// A pre-1.0.15 file's single "request finished" toggle is ignored

@@ -95,6 +95,15 @@ final class SplashModelsTests: XCTestCase {
         XCTAssertEqual(models.isEmpty, true)
     }
 
+    func testFallbackCatalogIncludesQwen4() {
+        let ids = SplashModels.fallbackCatalog.map(\.id)
+        XCTAssertTrue(ids.contains("unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"))
+        XCTAssertTrue(ids.contains("mlx-community/Qwen4-35B-A3B-4bit"))
+        // Qwen4 is the newest family, so it leads the list.
+        XCTAssertEqual(SplashModels.fallbackCatalog.first?.id,
+                       "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M")
+    }
+
     func testFallbackCatalogIncludesTernaryBonsai25() {
         let ids = SplashModels.fallbackCatalog.map(\.id)
         XCTAssertTrue(ids.contains("prism-ml/Ternary-Bonsai-2.5-27B-GGUF:PQ2_0"))

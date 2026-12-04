@@ -207,7 +207,7 @@
 "--idle-release: time without a request before splash frees the model weights and the prefix cache's memory, writing the cache to the SSD cache first, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release: splash가 모델 가중치와 프리픽스 캐시 메모리를 해제하기까지의 무요청 시간(예: 30m, 1h)이며, 먼저 캐시를 SSD 캐시에 기록합니다. off이면 로드된 상태로 유지. 공백 = 10m.";
 "Max context" = "최대 컨텍스트";
 "auto (e.g. 100K)" = "자동(예: 100K)";
-"--max-context: context token limit, e.g. 100K or 1M. Past the model's native window (256K) it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = "--max-context: 컨텍스트 토큰 한도(예: 100K 또는 1M). 모델의 네이티브 윈도우(256K)를 넘으면 YaRN이 켜져 답이 달라지므로 필요할 때만 높입니다. 공백 = 자동.";
+"--max-context: context token limit, e.g. 100K or 1M. Past the model's native window it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = ""--max-context: 컨텍스트 토큰 한도(예: 100K 또는 1M). 모델의 네이티브 윈도우를 넘으면 YaRN이 켜져 답이 달라지므로 필요할 때만 높입니다. 공백 = 자동.";
 "KV format" = "KV 형식";
 "int8 (default)" = "int8(기본)";
 "bf16" = "bf16";
@@ -233,7 +233,7 @@
 "%lld ms" = "%lld ms";
 "%lld s (default)" = "%lld초(기본)";
 "%lld s" = "%lld초";
-"How often the app polls splash's /status endpoint to update the flyout and the menu bar. Faster is more responsive and costs a little more CPU. Changing only this does not restart the server." = "앱이 splash의 /status 엔드포인트를 폴링하여 플라이아웃과 메뉴 막대를 업데이트하는 빈도입니다. 빠를수록 반응이 좋아지지만 CPU 비용이 조금 듭니다. 이 항목만 변경해도 서버는 다시 시작되지 않습니다.";
+"How often the app polls splash's /status endpoint to update the flyout and the menu bar. With Adaptive refresh on, this is the rate while a request is in flight, a model is loading, or the flyout is open; while idle the app polls only every 10 s. Faster is more responsive and costs a little more CPU. Changing only this does not restart the server." = "앱이 splash의 /status 엔드포인트를 폴링하여 플라이아웃과 메뉴바를 업데이트하는 간격. 적응형 새로고침이 켜 있으면 요청이 진행 중이거나 모델이 로드 중이거나 플라이아웃이 열려 있는 동안의 속도이며, 유휴 상태에서는 10초마다만 폴링합니다. 빠를수록 반응이 빨라지지만 CPU 사용이 약간 증가합니다. 이 항목만 변경해도 서버는 다시 시작되지 않습니다.";
 "Speed graph span" = "속도 그래프 범위";
 "%lld min (default)" = "%lld분(기본)";
 "%lld min" = "%lld분";
@@ -569,3 +569,5 @@
 "Graph" = "그래프";
 "Load" = "로드";
 "Today" = "오늘";
+"Adaptive refresh" = "적응형 새로고침";
+"Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server." = "요청이 진행 중이거나 모델이 로드 중이거나 플라이아웃이 열려 있는 동안은 위의 UI 새로고침 속도로 splash 상태를 확인하고, 유휴 상태에서는 10초마다만 확인하여 배터리를 절약합니다. 꺼 있으면 UI 새로고침 속도가 항상 적용됩니다. 서버는 다시 시작되지 않습니다.";
