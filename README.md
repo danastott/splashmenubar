@@ -23,6 +23,8 @@ With [Homebrew](https://brew.sh):
 brew install danastott/tap/splashmenubar
 ```
 
+or download [SplashMenuBar.dmg](https://github.com/danastott/splashmenubar/releases/latest/download/SplashMenuBar.dmg), open it, and drag **SplashMenuBar** into **Applications** (the app is unsigned — see the note below).
+
 Newer Homebrew versions refuse to load from a tap you haven't explicitly
 trusted. If the install fails with "Refusing to load cask
 `danastott/tap/splashmenubar` from untrusted tap `danastott/tap`", trust
@@ -41,8 +43,11 @@ brew update
 brew upgrade --cask splashmenubar
 ```
 
-or press **Update App** on the flyout's update card, which runs the same
-commands.
+or press **Update App** on the flyout's update card. For a Homebrew
+install, the card runs the same commands; for a DMG install in
+`/Applications`, it downloads the new DMG and replaces the copy in place
+(the app relaunches afterwards); a DMG copy anywhere else gets a link to
+the download instead.
 
 The app is unsigned, so macOS blocks a downloaded copy on its first
 launch: right-click SplashMenuBar in `/Applications` → **Open** and
@@ -56,9 +61,9 @@ from source: [`make`](#build).
 
 - Apple silicon (M1 or later)
 - macOS 13.0 (Ventura) or later
-- [Homebrew](https://brew.sh) — the app uses it to install
-  [splash](https://github.com/incoai/splash) on demand and to update itself
-  (it prints the commands instead if Homebrew is missing)
+- [Homebrew](https://brew.sh) — optional: the app uses it to install
+  [splash](https://github.com/incoai/splash) on demand (the DMG install
+  path works without it), and brew installs update the app through it
 - To build from source: the Swift toolchain from Xcode or the Command Line
   Tools (see [Build](#build))
 
@@ -316,7 +321,8 @@ make          # builds SplashMenuBar.app (needs the Xcode/CLT Swift toolchain)
 make run      # builds and launches
 make test     # runs the unit tests (XCTest; needs a full Xcode, not just the CLT)
 make version VERSION=1.1.1   # sets the app version in Info.plist (build = 111)
-make release  # zips the .app as SplashMenuBar-<version>.zip and prints its sha256 (for the Homebrew Cask)
+make release  # zips the .app as SplashMenuBar-<version>.zip and builds the .dmg, printing their sha256
+make dmg      # builds SplashMenuBar-<version>.dmg and the versionless SplashMenuBar.dmg alias
 make clean
 ```
 
@@ -325,11 +331,11 @@ make clean
 The Homebrew Cask in [danastott/homebrew-tap](https://github.com/danastott/homebrew-tap) (`Casks/splashmenubar.rb`) and the app's own update check both read this repository's GitHub releases, so a release is:
 
 1. Bump and commit the version: `make version VERSION=1.1.1` (commit message "Splash Menu Bar: release 1.1.1").
-2. `make release` — builds, zips the app as `SplashMenuBar-1.1.1.zip` and prints its sha256.
-3. Update the cask in the tap — `version` and `sha256` — and push. Before step 4, so the cask already has the new version by the time the app's update card can point at it.
-4. Create the release with the zip, and note what's new:
+2. `make release` — builds, zips the app as `SplashMenuBar-1.1.1.zip`, builds `SplashMenuBar-1.1.1.dmg` (plus the versionless `SplashMenuBar.dmg` alias the README links to), and prints their sha256.
+3. Update the cask in the tap — `version` and `sha256` (the zip's) — and push. Before step 4, so the cask already has the new version by the time the app's update card can point at it.
+4. Create the release with the zip and both dmg names, and note what's new:
    ```sh
-   gh release create v1.1.1 SplashMenuBar-1.1.1.zip --title "Splash Menu Bar 1.1.1"
+   gh release create v1.1.1 SplashMenuBar-1.1.1.zip SplashMenuBar-1.1.1.dmg SplashMenuBar.dmg --title "Splash Menu Bar 1.1.1"
    ```
    (open the release on GitHub afterwards to edit the notes)
 

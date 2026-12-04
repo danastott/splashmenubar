@@ -63,6 +63,14 @@ final class MetricsStore: ObservableObject {
     // Endpoint-derived (live, from /status).
     @Published var endpointReady = false
     @Published var endpointAlive = false
+    /// Set while this app's own server runs but the Splash app's UI can't
+    /// see it (the GUI only tracks the server it spawned itself): the
+    /// flyout explains the discrepancy.
+    @Published var serverHiddenFromSplashUI = false
+    /// Set once the flyover has shown `serverHiddenFromSplashUI` for
+    /// 10 s in total: the notice is considered read and retires until
+    /// the next occurrence resets it.
+    @Published var serverHiddenFromSplashUISeen = false
     /// True when the server on the port is up: our child, or an external
     /// splash process the app did not start.
     var effectiveRunning: Bool {
@@ -90,12 +98,19 @@ final class MetricsStore: ObservableObject {
     /// install its process was launched out of (shown in the menu bar
     /// tooltip); nil while no server answers /status.
     @Published var serverVersion: String?
-    /// Version of the `splash` on the PATH — what `brew upgrade` would
-    /// change (nil when splash isn't installed).
+    /// Version of the installed `splash` — the PATH CLI's or the
+    /// Splash.app (DMG) bundle's (nil when splash isn't installed).
     @Published var installedVersion: String?
-    /// Newest splash release the app has seen from the tap (nil while
+    /// Where the installed splash comes from (the PATH CLI, the Splash.app
+    /// DMG bundle, or both — the CLI wins): the update card's wording and
+    /// the update flow follow it.
+    @Published var splashInstall: SplashInstaller.SplashInstallSource?
+    /// Newest splash release the app has seen from GitHub (nil while
     /// unknown or the check failed).
     @Published var latestVersion: String?
+    /// The newest splash release's DMG asset, for the DMG update path
+    /// (nil while unknown or the release carries none).
+    @Published var latestDmgAsset: DmgAsset?
     /// A release newer than the installed one: the flyout offers an update.
     var updateAvailable: Bool {
         guard let installed = installedVersion, let latest = latestVersion else { return false }
@@ -106,6 +121,13 @@ final class MetricsStore: ObservableObject {
     /// Newest app release the app has seen from GitHub (nil while unknown
     /// or the check failed).
     @Published var appLatestVersion: String?
+    /// Whether the running app is a Homebrew cask install (nil = not yet
+    /// known): the app update card's wording and the update flow follow
+    /// it.
+    @Published var appInstallIsBrew: Bool?
+    /// The newest app release's DMG asset, for the in-place DMG update
+    /// (nil while unknown or the release carries none).
+    @Published var appLatestDmg: DmgAsset?
     /// An app release newer than the running one: the flyout offers an
     /// update.
     var appUpdateAvailable: Bool {

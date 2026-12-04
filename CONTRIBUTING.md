@@ -24,6 +24,7 @@ make                # builds SplashMenuBar.app
 make run            # builds and launches
 make test           # runs the unit tests (needs a full Xcode)
 make check-i18n     # verifies the localization files (see below)
+make dmg              # builds the release .dmg (maintainers; see README "Releasing")
 make clean
 ```
 

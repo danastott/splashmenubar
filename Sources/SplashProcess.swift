@@ -67,6 +67,7 @@ enum NotificationKind: String, Codable, CaseIterable {
     case thermal
     case weightsReleased
     case crash
+    case appUpdate
 
     /// The kind's default: on, except "request finished" — a banner after
     /// every slower chat turn should be opted into, while the others
@@ -127,6 +128,10 @@ struct SplashConfig: Codable, Equatable {
     /// App setting, not a splash flag: start the app (and with it the
     /// server) at login, registered via `SMAppService.mainApp`.
     var launchAtLogin: Bool = false
+    /// App setting, not a splash flag: look for newer Splash Menu Bar and
+    /// splash releases (GitHub) at launch and every 24 hours, and show the
+    /// update cards. The first launch asks; Settings → App toggles it.
+    var checkForUpdates: Bool = true
     /// App setting, not a splash flag: which of the app's banner
     /// notifications post, keyed by `NotificationKind.rawValue` (Settings ›
     /// Notifications). An absent entry means the kind's `defaultEnabled`:
@@ -260,6 +265,7 @@ struct SplashConfig: Codable, Equatable {
          autoRestart: Bool = false,
          startServerOnLaunch: Bool = false,
          launchAtLogin: Bool = false,
+         checkForUpdates: Bool = true,
          panelPinned: Bool = false,
          pinnedPanelTopLeft: PanelTopLeft? = nil,
          theme: UITheme = .system,
@@ -305,6 +311,7 @@ struct SplashConfig: Codable, Equatable {
         self.autoRestart = autoRestart
         self.startServerOnLaunch = startServerOnLaunch
         self.launchAtLogin = launchAtLogin
+        self.checkForUpdates = checkForUpdates
         self.panelPinned = panelPinned
         self.pinnedPanelTopLeft = pinnedPanelTopLeft
         self.theme = theme
@@ -360,6 +367,7 @@ struct SplashConfig: Codable, Equatable {
         autoRestart = try c.decodeIfPresent(Bool.self, forKey: .autoRestart) ?? false
         startServerOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .startServerOnLaunch) ?? false
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
+        checkForUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdates) ?? true
         notifications = try c.decodeIfPresent([String: Bool].self, forKey: .notifications) ?? [:]
         panelPinned = try c.decodeIfPresent(Bool.self, forKey: .panelPinned) ?? false
         pinnedPanelTopLeft = try c.decodeIfPresent(PanelTopLeft.self, forKey: .pinnedPanelTopLeft)
@@ -577,15 +585,28 @@ final class SplashProcess {
         let gen = generation
         setState(.starting)
 
+        guard let launch = SplashInstaller.serveLaunch(config) else {
+            self.proc = nil
+            self.setState(.crashed(CrashInfo(code: -1, bySignal: false,
+                                             note: "splash is not installed")))
+            return
+        }
         let p = Process()
         let stdout = Pipe()
         let stderr = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        p.arguments = config.serveArguments
+        p.executableURL = URL(fileURLWithPath: launch.executable)
+        p.arguments = launch.arguments
         var env = Self.childEnvironment()
         // huggingface_hub hides its download progress bars when stderr is not
         // a TTY; -1 forces them on so the app can show download progress.
         env["TQDM_POSITION"] = "-1"
+        if launch.workingDirectory != nil {
+            // The bundle's launcher runs the same CLI as the brew wrapper,
+            // which sets PYTHONDONTWRITEBYTECODE; keep them in parity, and
+            // give the launcher a stable cwd.
+            env["PYTHONDONTWRITEBYTECODE"] = "1"
+            p.currentDirectoryURL = launch.workingDirectory
+        }
         p.environment = env
         p.standardOutput = stdout
         p.standardError = stderr
@@ -620,6 +641,13 @@ final class SplashProcess {
         self.proc = p
         do {
             try p.run()
+            // Record the version of the install this child runs out of:
+            // after a bundle swap the kernel still reports the old path,
+            // which would resolve to the new install's version.
+            if launch.workingDirectory != nil,
+               let version = SplashInstaller.bundleVersion() {
+                Self.recordLaunchedVersion(pid: p.processIdentifier, version: version)
+            }
         } catch {
             self.proc = nil
             self.setState(.crashed(CrashInfo(code: -1, bySignal: false,
@@ -819,6 +847,14 @@ final class SplashProcess {
         return ports.sorted()
     }
 
+    /// The runtime directory splash writes its serve records into
+    /// (`~/Library/Application Support/Splash/runtime`).
+    static func serveRecordDir(_ base: URL? = nil) -> URL? {
+        base ?? FileManager.default
+            .urls(for: .libraryDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Application Support/Splash/runtime")
+    }
+
     /// The live splash pid that owns `port`'s serve record (splash 1.7.4+):
     /// splash writes `~/Library/Application Support/Splash/runtime/
     /// serve-<port>.json` early in startup and refuses another serve for
@@ -828,11 +864,35 @@ final class SplashProcess {
     /// splash process (recycled). Blocking (ps), so call it off the main
     /// thread.
     static func serveRecordPID(port: Int, base: URL? = nil) -> pid_t? {
-        let dir = base ?? FileManager.default
-            .urls(for: .libraryDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Application Support/Splash/runtime")
-        guard let dir,
-              let data = try? Data(contentsOf: dir
+        guard let dir = serveRecordDir(base) else { return nil }
+        return serveRecordPID(port: port, in: dir)
+    }
+
+    /// Every port with a live splash serve record (splash 1.7.4+), sorted
+    /// by port: a server still starting — the model warming before its
+    /// port listens, the Splash app's server on its own port, say — is
+    /// known only by its record, invisible to a listening-port scan.
+    /// Stale records (pid gone, no longer splash, or a recycled pid
+    /// serving another port) and malformed or misnamed files are skipped.
+    /// Blocking (ps per record), so call it off the main thread.
+    static func liveServeRecords(base: URL? = nil) -> [(port: Int, pid: pid_t)] {
+        guard let dir = serveRecordDir(base),
+              let names = try? FileManager.default
+                  .contentsOfDirectory(atPath: dir.path)
+        else { return [] }
+        var out: [(port: Int, pid: pid_t)] = []
+        for name in names
+        where name.hasPrefix("serve-") && name.hasSuffix(".json") {
+            let stem = name.dropFirst("serve-".count).dropLast(".json".count)
+            guard let port = Int(String(stem)),
+                  let pid = serveRecordPID(port: port, in: dir) else { continue }
+            out.append((port, pid))
+        }
+        return out.sorted { $0.port < $1.port }
+    }
+
+    private static func serveRecordPID(port: Int, in dir: URL) -> pid_t? {
+        guard let data = try? Data(contentsOf: dir
                   .appendingPathComponent("serve-\(port).json")),
               let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let raw = obj["pid"] as? Int,
@@ -922,15 +982,58 @@ final class SplashProcess {
     /// The version of the splash server `pid` is running, read from the
     /// install the process was launched out of — a `brew upgrade` may have
     /// replaced (or removed) that install since, so the PATH's `splash`
-    /// only answers for the current install and is the fallback.
+    /// only answers for the current install and is the fallback. A launch
+    /// recorded by the app (a bundle-launched child) wins over all of it:
+    /// after a bundle swap the path still resolves, but to the new version.
     static func serverVersion(pid: pid_t) -> String? {
+        if let recorded = launchedVersion(pid: pid) { return recorded }
         guard let exec = executablePath(of: pid) else { return pathSplashVersion() }
+        // The Splash.app (DMG) install: its release.json, else Info.plist.
+        // Runs before the Cellar/prefix walk — a bundle has no `bin/splash`.
+        if let v = appBundleVersion(of: exec) { return v }
         if let v = cellarVersion(in: exec) { return v }
         if let prefix = prefixWithSplashBinary(exec) {
             let bin = (prefix as NSString).appendingPathComponent("bin/splash")
             if let v = versionString(runCapture(bin, ["--version"])) { return v }
         }
         return pathSplashVersion()
+    }
+
+    /// The version of the Splash.app (DMG install) a process runs out of:
+    /// its server stack's release.json, else the bundle's Info.plist — for
+    /// when the path is inside a `Splash.app` bundle.
+    static func appBundleVersion(of path: String) -> String? {
+        var dir = (path as NSString).deletingLastPathComponent
+        for _ in 0..<12 {
+            if (dir as NSString).lastPathComponent.lowercased() == "splash.app" {
+                return SplashInstaller.bundleVersion(in: URL(fileURLWithPath: dir))
+            }
+            let parent = (dir as NSString).deletingLastPathComponent
+            guard parent != dir else { return nil }
+            dir = parent
+        }
+        return nil
+    }
+
+    /// Versions recorded at launch, for servers the app started itself:
+    /// after a bundle swap the kernel still reports the old executable
+    /// path, which resolves to the new install's version — the recorded
+    /// version is what the child actually runs.
+    private static var launchedVersions: [pid_t: String] = [:]
+    private static let launchedVersionsLock = NSLock()
+
+    private static func recordLaunchedVersion(pid: pid_t, version: String?) {
+        launchedVersionsLock.lock(); defer { launchedVersionsLock.unlock() }
+        if let version {
+            launchedVersions[pid] = version
+        } else {
+            launchedVersions.removeValue(forKey: pid)
+        }
+    }
+
+    private static func launchedVersion(pid: pid_t) -> String? {
+        launchedVersionsLock.lock(); defer { launchedVersionsLock.unlock() }
+        return launchedVersions[pid]
     }
 
     /// The PATH's `splash --version`, for when the running server's own
@@ -1072,6 +1175,9 @@ final class SplashProcess {
         readers.removeAll()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             old.forEach { $0.cancel() }
+        }
+        if let pid = proc?.processIdentifier {
+            Self.recordLaunchedVersion(pid: pid, version: nil)
         }
         proc = nil
     }
