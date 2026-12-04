@@ -208,7 +208,7 @@
 "--idle-release: time without a request before splash frees the model weights and the prefix cache's memory, writing the cache to the SSD cache first, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release: tempo senza richieste prima che splash liberi i pesi del modello e la memoria della cache dei prefissi, scrivendo prima la cache nella cache SSD, es. 30m, 1h; off li tiene caricati. Vuoto = 10m.";
 "Max context" = "Contesto max";
 "auto (e.g. 100K)" = "auto (es. 100K)";
-"--max-context: context token limit, e.g. 100K or 1M. Past the model's native window (256K) it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = "--max-context: limite di token del contesto, es. 100K o 1M. Oltre la finestra nativa del modello (256K) attiva YaRN, che cambia le risposte: salire solo se necessario. Vuoto = auto.";
+"--max-context: context token limit, e.g. 100K or 1M. Past the model's native window it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = "--max-context: limite di token del contesto, es. 100K o 1M. Oltre la finestra nativa del modello attiva YaRN, che cambia le risposte: salire solo se necessario. Vuoto = auto.";
 "KV format" = "Formato KV";
 "int8 (default)" = "int8 (predefinito)";
 "bf16" = "bf16";
@@ -234,7 +234,7 @@
 "%lld ms" = "%lld ms";
 "%lld s (default)" = "%lld s (predefinito)";
 "%lld s" = "%lld s";
-"How often the app polls splash's /status endpoint to update the flyout and the menu bar. Faster is more responsive and costs a little more CPU. Changing only this does not restart the server." = "Quanto spesso l'app interroga l'endpoint /status di splash per aggiornare il flyout e la barra dei menu. Più veloce è reattivo, ma costa un po' più di CPU. Modificare solo questo non riavvia il server.";
+"How often the app polls splash's /status endpoint to update the flyout and the menu bar. With Adaptive refresh on, this is the rate while a request is in flight, a model is loading, or the flyout is open; while idle the app polls only every 10 s. Faster is more responsive and costs a little more CPU. Changing only this does not restart the server." = "Con quale frequenza l'app interroga l'endpoint /status di splash per aggiornare il flyout e la barra dei menu. Con l'aggiornamento adattivo attivo, questa è la frequenza mentre una richiesta è in corso, un modello viene caricato o il flyout è aperto; quando inattivo l'app interroga solo ogni 10 s. Più veloce è più reattivo, ma costa un po' più di CPU. Cambiare solo questo non riavvia il server.";
 "Speed graph span" = "Intervallo del grafico di velocità";
 "%lld min (default)" = "%lld min (predefinito)";
 "%lld min" = "%lld min";
@@ -570,3 +570,5 @@
 "Graph" = "Grafico";
 "Load" = "Carico";
 "Today" = "Oggi";
+"Adaptive refresh" = "Aggiornamento adattivo";
+"Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server." = "Interroga splash alla frequenza di aggiornamento dell'interfaccia indicata sopra mentre una richiesta è in corso, un modello viene caricato o il flyout è aperto, e solo ogni 10 secondi quando inattivo, per risparmiare batteria. Se disattivato, la frequenza di aggiornamento si applica sempre. Non riavvia il server.";

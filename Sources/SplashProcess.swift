@@ -111,6 +111,11 @@ struct SplashConfig: Codable, Equatable {
     /// App setting, not a splash flag: minutes of generation the tok/s
     /// graph spans.
     var graphMinutes: Int = 5
+    /// App setting, not a splash flag: poll at the UI refresh rate while a
+    /// request is in flight (or the flyout is open, or the server is
+    /// starting) and only every 10 s when idle, to save battery. Off = the
+    /// fixed UI refresh interval applies at all times.
+    var adaptivePolling: Bool = true
     /// App setting, not a splash flag: if splash exits on its own, start it
     /// again (up to `SplashProcess.maxAutoRestarts` attempts in a row before
     /// giving up; a manual Start resets the count).
@@ -251,6 +256,7 @@ struct SplashConfig: Codable, Equatable {
          pinModelVersion: Bool = false,
          refreshInterval: Double = 2,
          graphMinutes: Int = 5,
+         adaptivePolling: Bool = true,
          autoRestart: Bool = false,
          startServerOnLaunch: Bool = false,
          launchAtLogin: Bool = false,
@@ -295,6 +301,7 @@ struct SplashConfig: Codable, Equatable {
         self.pinModelVersion = pinModelVersion
         self.refreshInterval = refreshInterval
         self.graphMinutes = graphMinutes
+        self.adaptivePolling = adaptivePolling
         self.autoRestart = autoRestart
         self.startServerOnLaunch = startServerOnLaunch
         self.launchAtLogin = launchAtLogin
@@ -349,6 +356,7 @@ struct SplashConfig: Codable, Equatable {
         refreshInterval = min(max(interval, 0.25), 60)
         let minutes = try c.decodeIfPresent(Int.self, forKey: .graphMinutes) ?? 5
         graphMinutes = min(max(minutes, 1), Self.graphMinutesChoices.max()!)
+        adaptivePolling = try c.decodeIfPresent(Bool.self, forKey: .adaptivePolling) ?? true
         autoRestart = try c.decodeIfPresent(Bool.self, forKey: .autoRestart) ?? false
         startServerOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .startServerOnLaunch) ?? false
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false

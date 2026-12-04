@@ -903,13 +903,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Polling
 
+    /// The adaptive poll loop's slow rate: while nothing is in flight and
+    /// the flyout is closed, /status is only needed this often (saving
+    /// battery wakeups); the UI refresh rate applies otherwise.
+    static let idlePollInterval: TimeInterval = 10
+
     private func startPolling() {
         pollTask?.cancel()
         pollTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 // Re-read each pass so a new Settings value applies at once.
                 let interval = self?.config.refreshInterval ?? 2
-                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                // Adaptive refresh: the UI refresh rate while a request is
+                // in flight (or stuck), the server is starting, or the
+                // flyout is open; the idle rate otherwise. With the setting
+                // off the rate is fixed.
+                let fast = !(self?.config.adaptivePolling ?? true)
+                    || self?.store.isBusy == true
+                    || self?.store.requestStuck == true
+                    || self?.store.state == .starting
+                    || self?.panelVisible == true
+                let wait = fast ? interval : Self.idlePollInterval
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
                 guard let self, !Task.isCancelled else { return }
                 self.store.chipTemperatureC = self.thermalSensor?.celsius()
                 self.store.system = self.systemMonitor.sample()
@@ -917,10 +932,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // The configured port, or a splash found running elsewhere.
                 let port = self.store.serverPort ?? self.config.port
                 // Time out well before a minute so a stalled server can't
-                // freeze the flyout; the next poll tries again.
-                let timeout = min(max(interval * 2, 2), 10)
+                // freeze the flyout; the next poll tries again. The timeout
+                // scales with the wait, so an idle poll (10 s) is allowed a
+                // longer grace than a fast one.
+                let timeout = min(max(wait * 2, 2), 10)
                 if let doc = await StatusClient.fetch(port: port, timeout: timeout) {
-                    self.store.apply(status: doc)
+                    self.store.apply(status: doc, sampling: fast)
                     // An adopted server that was still starting has answered.
                     // state tracks our child only, so it settles back to
                     // stopped; "running" for it is the live endpoint.

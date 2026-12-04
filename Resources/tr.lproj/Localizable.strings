@@ -208,7 +208,7 @@
 "--idle-release: time without a request before splash frees the model weights and the prefix cache's memory, writing the cache to the SSD cache first, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release: splash'in model ağırlıklarını ve önek önbelleğinin belleğini serbest bırakmadan önceki isteksiz süre (önbelleği önce SSD önbelleğine yazar), örn. 30m, 1h; off yüklü tutar. Boş = 10m.";
 "Max context" = "Maks. bağlam";
 "auto (e.g. 100K)" = "oto (örn. 100K)";
-"--max-context: context token limit, e.g. 100K or 1M. Past the model's native window (256K) it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = "--max-context: bağlam token sınırı, örn. 100K veya 1M. Modelin doğal penceresini (256K) aşarsa YaRN devreye girer ve yanıtları değiştirir, bu yüzden yalnızca gerektiğinde daha yükseğe çık. Boş = oto.";
+"--max-context: context token limit, e.g. 100K or 1M. Past the model's native window it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = "--max-context: bağlam token sınırı, örn. 100K veya 1M. Modelin doğal penceresini aşarsa YaRN devreye girer ve yanıtları değiştirir, bu yüzden yalnızca gerektiğinde daha yükseğe çık. Boş = oto.";
 "KV format" = "KV biçimi";
 "int8 (default)" = "int8 (varsayılan)";
 "bf16" = "bf16";
@@ -234,7 +234,7 @@
 "%lld ms" = "%lld ms";
 "%lld s (default)" = "%lld sn (varsayılan)";
 "%lld s" = "%lld sn";
-"How often the app polls splash's /status endpoint to update the flyout and the menu bar. Faster is more responsive and costs a little more CPU. Changing only this does not restart the server." = "Uygulamanın flyout ve menü çubuğunu güncellemek için splash'ın /status ucunu ne sıklıkta sorguladığı. Hızlı olan daha tepkisel olur ve biraz daha CPU harcar. Yalnızca bunu değiştirmek sunucuyu yeniden başlatmaz.";
+"How often the app polls splash's /status endpoint to update the flyout and the menu bar. With Adaptive refresh on, this is the rate while a request is in flight, a model is loading, or the flyout is open; while idle the app polls only every 10 s. Faster is more responsive and costs a little more CPU. Changing only this does not restart the server." = "Uygulamanın flyout ve menü çubuğunu güncellemek için splash'ın /status uç noktasını ne sıklıkla sorguladığı. Uyarlanabilir yenileme açıkken bu, bir istek sürerken, bir model yüklenirken veya flyout açıkken geçerli olan hızdır; boştaiken uygulama yalnızca 10 saniyede bir sorgular. Hızlı olan daha tepkisel olur, ama biraz daha fazla CPU harcar. Sadece bunu değiştirmek sunucuyu yeniden başlatmaz.";
 "Speed graph span" = "Hız grafiği aralığı";
 "%lld min (default)" = "%lld dk (varsayılan)";
 "%lld min" = "%lld dk";
@@ -570,3 +570,5 @@
 "Graph" = "Grafik";
 "Load" = "Yük";
 "Today" = "Bugün";
+"Adaptive refresh" = "Uyarlanabilir yenileme";
+"Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server." = "Bir istek sürerken, bir model yüklenirken veya flyout açıkken yukarıdaki UI yenileme hızıyla splash durumunu sorgular ve boştaiken yalnızca 10 saniyede bir sorgulayarak pili tasarruf eder. Kapalıyken UI yenileme hızı her zaman uygulanır. Bu, sunucuyu yeniden başlatmaz.";
