@@ -208,7 +208,7 @@
 "--idle-release: time without a request before splash frees the model weights and the prefix cache's memory, writing the cache to the SSD cache first, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release: tempo senza richieste prima che splash liberi i pesi del modello e la memoria della cache dei prefissi, scrivendo prima la cache nella cache SSD, es. 30m, 1h; off li tiene caricati. Vuoto = 10m.";
 "Max context" = "Contesto max";
 "auto (e.g. 100K)" = "auto (es. 100K)";
-"--max-context: context token limit, e.g. 100K or 1M. Past the model's native window it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = ""--max-context: limite di token del contesto, es. 100K o 1M. Oltre la finestra nativa del modello attiva YaRN, che cambia le risposte: salire solo se necessario. Vuoto = auto.";
+"--max-context: context token limit, e.g. 100K or 1M. Past the model's native window it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = "--max-context: limite di token del contesto, es. 100K o 1M. Oltre la finestra nativa del modello attiva YaRN, che cambia le risposte: salire solo se necessario. Vuoto = auto.";
 "KV format" = "Formato KV";
 "int8 (default)" = "int8 (predefinito)";
 "bf16" = "bf16";

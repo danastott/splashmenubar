@@ -207,7 +207,7 @@
 "--idle-release: time without a request before splash frees the model weights and the prefix cache's memory, writing the cache to the SSD cache first, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release：splash 释放模型权重和前缀缓存内存前的无请求时长，释放前会先将缓存写入 SSD 缓存，例如 30m、1h；off 表示保持加载。留空 = 10m。";
 "Max context" = "最大上下文";
 "auto (e.g. 100K)" = "自动(例如 100K)";
-"--max-context: context token limit, e.g. 100K or 1M. Past the model's native window it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = ""--max-context:上下文 token 上限,例如 100K 或 1M。超过模型原生窗口时会启用 YaRN,这会使答案发生变化,因此只在需要时调高。留空 = 自动。";
+"--max-context: context token limit, e.g. 100K or 1M. Past the model's native window it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = "--max-context:上下文 token 上限,例如 100K 或 1M。超过模型原生窗口时会启用 YaRN,这会使答案发生变化,因此只在需要时调高。留空 = 自动。";
 "KV format" = "KV 格式";
 "int8 (default)" = "int8(默认)";
 "bf16" = "bf16";

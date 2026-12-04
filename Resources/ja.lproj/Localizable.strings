@@ -207,7 +207,7 @@
 "--idle-release: time without a request before splash frees the model weights and the prefix cache's memory, writing the cache to the SSD cache first, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release: splash がモデル重みとプレフィックスキャッシュのメモリを解放するまでのリクエストなし時間（例: 30m、1h）。解放前にキャッシュは SSD キャッシュへ書き込まれます。off で読み込んだまま。空白 = 10m。";
 "Max context" = "コンテキスト上限";
 "auto (e.g. 100K)" = "auto(例:100K)";
-"--max-context: context token limit, e.g. 100K or 1M. Past the model's native window it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = ""--max-context: コンテキストのトークン上限 (例: 100K や 1M)。モデルのネイティブウィンドウ を超えると YaRN がオンになり回答が変わるので、必要なときだけに。空白 = 自動。";
+"--max-context: context token limit, e.g. 100K or 1M. Past the model's native window it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = "--max-context: コンテキストのトークン上限 (例: 100K や 1M)。モデルのネイティブウィンドウ を超えると YaRN がオンになり回答が変わるので、必要なときだけに。空白 = 自動。";
 "KV format" = "KV フォーマット";
 "int8 (default)" = "int8(既定)";
 "bf16" = "bf16";

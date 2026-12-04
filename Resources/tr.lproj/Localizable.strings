@@ -208,7 +208,7 @@
 "--idle-release: time without a request before splash frees the model weights and the prefix cache's memory, writing the cache to the SSD cache first, e.g. 30m, 1h; off keeps them loaded. Blank = 10m." = "--idle-release: splash'in model ağırlıklarını ve önek önbelleğinin belleğini serbest bırakmadan önceki isteksiz süre (önbelleği önce SSD önbelleğine yazar), örn. 30m, 1h; off yüklü tutar. Boş = 10m.";
 "Max context" = "Maks. bağlam";
 "auto (e.g. 100K)" = "oto (örn. 100K)";
-"--max-context: context token limit, e.g. 100K or 1M. Past the model's native window it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = ""--max-context: bağlam token sınırı, örn. 100K veya 1M. Modelin doğal penceresini aşarsa YaRN devreye girer ve yanıtları değiştirir, bu yüzden yalnızca gerektiğinde daha yükseğe çık. Boş = oto.";
+"--max-context: context token limit, e.g. 100K or 1M. Past the model's native window it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto." = "--max-context: bağlam token sınırı, örn. 100K veya 1M. Modelin doğal penceresini aşarsa YaRN devreye girer ve yanıtları değiştirir, bu yüzden yalnızca gerektiğinde daha yükseğe çık. Boş = oto.";
 "KV format" = "KV biçimi";
 "int8 (default)" = "int8 (varsayılan)";
 "bf16" = "bf16";

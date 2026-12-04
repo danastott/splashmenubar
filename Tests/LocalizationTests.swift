@@ -6,11 +6,12 @@ import XCTest
 /// CLDR category selection. A wrong or missing key falls back to the key
 /// text, so the exact-value assertions catch regressions.
 final class LocalizationTests: XCTestCase {
-    /// The built app bundle if present, else the source Resources directory
-    /// (both carry the same .lproj contents; the test target runs from the
-    /// repo root).
+    /// The source Resources directory (the committed .lproj files — the
+    /// built app bundle is only a copy of them and can be stale, which
+    /// would mask a broken strings file), else the app bundle. The test
+    /// target runs from the repo root.
     private var bundle: Bundle {
-        for candidate in ["SplashMenuBar.app", "Resources"] {
+        for candidate in ["Resources", "SplashMenuBar.app"] {
             if let b = Bundle(path: candidate),
                b.path(forResource: "Localizable", ofType: "strings", inDirectory: nil, forLocalization: "en") != nil {
                 return b
