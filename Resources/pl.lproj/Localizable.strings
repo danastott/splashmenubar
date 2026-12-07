@@ -228,6 +228,11 @@
 "Cache history spacing" = "Odstęp historii pamięci podręcznej";
 "8K default (e.g. 4K)" = "8K domyślnie (np. 4K)";
 "--cache-history-spacing (splash 1.7.5+): how far apart, in tokens, the SSD cache writes the points of a conversation's earlier turns once it goes on, from 4K; a turn regenerated or edited there recomputes from the nearest point, so a smaller spacing recomputes less and writes more to the SSD. Needs the SSD cache. Blank = 8K." = "--cache-history-spacing (splash 1.7.5+): co ile tokenów pamięć podręczna SSD zapisuje punkty wcześniejszych tur rozmowy po jej włączeniu, od 4K; tura wygenerowana ponownie lub edytowana w tym miejscu przelicza się od najbliższego punktu, więc mniejszy odstęp przelicza mniej i zapisuje więcej na SSD. Wymaga pamięci podręcznej SSD. Puste = 8K.";
+"Finish thinking" = "Dokończenie myślenia";
+"--strict-thinking (splash 1.7.8+): never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Off by default." = "--strict-thinking (splash 1.7.8+): nigdy nie kończ odpowiedzi, gdy model wciąż myśli — niektóre modele zatrzymują się w połowie myśli, zostawiając agentowi kodującemu odpowiedź złożoną wyłącznie z rozumowania. Domyślnie wyłączone.";
+"Loop adapter" = "Adapter pętli";
+"none (e.g. OWNER/REPO:FOLDER)" = "brak (np. OWNER/REPO:FOLDER)";
+"--loop-adapter (splash 1.7.7+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. Blank = none." = "--loop-adapter (splash 1.7.7+): folder z adapterem Looped Qwen4 — loop_adapter_mlx.json i .safetensors, tak jak dostarcza je Looped-Qwen4-35B-A3B — na dysku lub repozytorium Hub jako OWNER/REPO:FOLDER, np. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, który wykonuje warstwy pośrednie Qwen4-35B-A3B dwa lub trzy razy na token. Puste = brak.";
 "splash serve — parameters" = "splash serve — parametry";
 "Changing a splash option restarts the server." = "Zmiana opcji splash ponownie uruchamia serwer.";
 "UI refresh" = "Odświeżanie UI";

@@ -67,6 +67,8 @@ final class SettingsModelTests: XCTestCase {
         c.weights = "auto"
         c.shutdownTimeout = 10
         c.cacheHistorySpacing = "4K"
+        c.loopAdapter = "owner/repo:mlx/default_t3"
+        c.strictThinking = true
         let m = SettingsModel(config: c)
         XCTAssertEqual(m.maxConcurrentRequests, 6)
         XCTAssertEqual(m.samplingDefaults, "top_k=4096")
@@ -77,6 +79,8 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(m.weights, "auto")
         XCTAssertEqual(m.shutdownTimeout, 10)
         XCTAssertEqual(m.cacheHistorySpacing, "4K")
+        XCTAssertEqual(m.loopAdapter, "owner/repo:mlx/default_t3")
+        XCTAssertTrue(m.strictThinking)
         let out = m.asConfig
         XCTAssertEqual(out.maxConcurrentRequests, 6)
         XCTAssertEqual(out.samplingDefaults, "top_k=4096")
@@ -87,6 +91,8 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(out.weights, "auto")
         XCTAssertEqual(out.shutdownTimeout, 10)
         XCTAssertEqual(out.cacheHistorySpacing, "4K")
+        XCTAssertEqual(out.loopAdapter, "owner/repo:mlx/default_t3")
+        XCTAssertTrue(out.strictThinking)
     }
 
     func testNewFlagFieldsDefaultsNormalizeToNil() {
@@ -99,6 +105,8 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(m.weights, "original")
         XCTAssertNil(m.shutdownTimeout)
         XCTAssertEqual(m.cacheHistorySpacing, "")
+        XCTAssertEqual(m.loopAdapter, "")
+        XCTAssertFalse(m.strictThinking)
         let out = m.asConfig
         XCTAssertNil(out.maxConcurrentRequests)
         XCTAssertNil(out.samplingDefaults)
@@ -109,9 +117,13 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertNil(out.weights)
         XCTAssertNil(out.shutdownTimeout)
         XCTAssertNil(out.cacheHistorySpacing)
+        XCTAssertNil(out.loopAdapter)
+        XCTAssertFalse(out.strictThinking)
         // Whitespace-only is the blank default: no flag either.
         m.cacheHistorySpacing = "  "
         XCTAssertNil(m.asConfig.cacheHistorySpacing)
+        m.loopAdapter = "  "
+        XCTAssertNil(m.asConfig.loopAdapter)
         // Reset lands on the same defaults.
         m.maxConcurrentRequests = 2
         m.samplingDefaults = "temperature=1"
@@ -122,6 +134,8 @@ final class SettingsModelTests: XCTestCase {
         m.weights = "auto"
         m.shutdownTimeout = 10
         m.cacheHistorySpacing = "4K"
+        m.loopAdapter = "owner/repo:mlx/default_t3"
+        m.strictThinking = true
         m.resetToDefaults()
         let reset = m.asConfig
         XCTAssertNil(reset.maxConcurrentRequests)
@@ -133,6 +147,8 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertNil(reset.weights)
         XCTAssertNil(reset.shutdownTimeout)
         XCTAssertNil(reset.cacheHistorySpacing)
+        XCTAssertNil(reset.loopAdapter)
+        XCTAssertFalse(reset.strictThinking)
     }
 
     /// A hand-edited config file can carry values the pickers don't offer;

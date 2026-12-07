@@ -228,6 +228,11 @@
 "Cache history spacing" = "快取歷史間隔";
 "8K default (e.g. 4K)" = "8K 預設（例如 4K）";
 "--cache-history-spacing (splash 1.7.5+): how far apart, in tokens, the SSD cache writes the points of a conversation's earlier turns once it goes on, from 4K; a turn regenerated or edited there recomputes from the nearest point, so a smaller spacing recomputes less and writes more to the SSD. Needs the SSD cache. Blank = 8K." = "--cache-history-spacing (splash 1.7.5+)：開啟後，SSD 快取每隔多少個 token 為對話早期輪次寫入檢查點，最低 4K；在某處重新生成或編輯輪次時會從最近的檢查點重新計算，因此間隔越小重算越少、寫入 SSD 越多。需要啟用 SSD 快取。留空 = 8K。";
+"Finish thinking" = "完成思考";
+"--strict-thinking (splash 1.7.8+): never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Off by default." = "--strict-thinking (splash 1.7.8+)：模型還在思考時絕不結束回覆——有些模型會在思考中途停下，讓編碼代理只得到一段推理。預設關閉。";
+"Loop adapter" = "迴路轉接器";
+"none (e.g. OWNER/REPO:FOLDER)" = "無（例如 OWNER/REPO:FOLDER）";
+"--loop-adapter (splash 1.7.7+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. Blank = none." = "--loop-adapter (splash 1.7.7+)：Looped Qwen4 轉接器的資料夾——即 Looped-Qwen4-35B-A3B 隨附的 loop_adapter_mlx.json 和 .safetensors——位於磁碟上，或為 Hub 儲存庫，寫法 OWNER/REPO:FOLDER，例如 sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3，它讓 Qwen4-35B-A3B 的中間層每個 token 執行兩到三次。留空 = 無。";
 "splash serve — parameters" = "splash serve — 參數";
 "Changing a splash option restarts the server." = "變更 splash 選項會重啟伺服器。";
 "UI refresh" = "UI 刷新";

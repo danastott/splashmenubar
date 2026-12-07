@@ -227,6 +227,11 @@
 "Cache history spacing" = "キャッシュ履歴の間隔";
 "8K default (e.g. 4K)" = "8K デフォルト（例: 4K）";
 "--cache-history-spacing (splash 1.7.5+): how far apart, in tokens, the SSD cache writes the points of a conversation's earlier turns once it goes on, from 4K; a turn regenerated or edited there recomputes from the nearest point, so a smaller spacing recomputes less and writes more to the SSD. Needs the SSD cache. Blank = 8K." = "--cache-history-spacing (splash 1.7.5+): 有効化後、SSD キャッシュが会話の以前のターンのポイントを何トークン間隔で書き込むか（4K から）。そこでターンを再生成または編集すると最も近いポイントから再計算されるため、間隔を小さくすると再計算が減り SSD への書き込みが増えます。SSD キャッシュが必要です。空白 = 8K。";
+"Finish thinking" = "思考を完了";
+"--strict-thinking (splash 1.7.8+): never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Off by default." = "--strict-thinking (splash 1.7.8+): モデルがまだ思考している間に回答を終わらせない — 思考の途中で止まるモデルもあり、そのままだとコーディングエージェントに推論だけの回答が残る。デフォルトではオフ。";
+"Loop adapter" = "ループアダプタ";
+"none (e.g. OWNER/REPO:FOLDER)" = "なし（例: OWNER/REPO:FOLDER）";
+"--loop-adapter (splash 1.7.7+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. Blank = none." = "--loop-adapter (splash 1.7.7+): Looped Qwen4 のアダプタフォルダ — Looped-Qwen4-35B-A3B が同梱する loop_adapter_mlx.json と .safetensors — をディスク上か、Hub リポジトリを OWNER/REPO:FOLDER 形式で指定（例: sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3）。Qwen4-35B-A3B の中間層をトークンあたり 2〜3 回実行する。空 = なし。";
 "splash serve — parameters" = "splash serve — パラメータ";
 "Changing a splash option restarts the server." = "splash のオプションを変更すると、サーバーが再起動します。";
 "UI refresh" = "UI 更新";

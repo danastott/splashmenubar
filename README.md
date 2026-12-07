@@ -360,6 +360,9 @@ edits the full `splash serve` command line, persisted to
 | Language only | `--language-only` | skip vision |
 | Disable Neural Engine | `--disable-ane` | prefill on GPU alone |
 | Persistent cache | `--persistent-cache` | keep the SSD cache across restarts |
+| Cache history spacing | `--cache-history-spacing` | SSD-cache checkpoint spacing for a conversation's earlier turns (splash 1.7.5+); e.g. `4K` (blank = 8K) |
+| Finish thinking | `--strict-thinking` | never end a reply while the model is still thinking (splash 1.7.8+); off by default |
+| Loop adapter | `--loop-adapter` | a Looped Qwen4 adapter's folder, local or `OWNER/REPO:FOLDER` (splash 1.7.7+); blank = none |
 | Concurrency limit | `--max-concurrent-requests` | `1`–`8` (`4` (default) omits the flag) |
 | Sampling defaults | `--sampling-default` | `NAME=VALUE` pairs for requests that set none, e.g. `temperature=0.7 top_p=0.9` (blank = the model's published sampling) |
 | Activations | `--activations` | the model's own default (`auto`, omits the flag) or `bf16`; on splash 1.7.4+ Inkling-2 models default to `bf16`, and other models round activations to 8 bits where the GPU multiplies them twice as fast (M5 and later) |

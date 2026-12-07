@@ -228,6 +228,11 @@
 "Cache history spacing" = "Spaziatura cronologia cache";
 "8K default (e.g. 4K)" = "8K predefinito (es. 4K)";
 "--cache-history-spacing (splash 1.7.5+): how far apart, in tokens, the SSD cache writes the points of a conversation's earlier turns once it goes on, from 4K; a turn regenerated or edited there recomputes from the nearest point, so a smaller spacing recomputes less and writes more to the SSD. Needs the SSD cache. Blank = 8K." = "--cache-history-spacing (splash 1.7.5+): ogni quanti token la cache SSD salva i punti dei turni precedenti di una conversazione una volta attiva, a partire da 4K; un turno rigenerato o modificato lì ricalcola dal punto più vicino, quindi una spaziatura minore ricalcola meno e scrive di più sull'SSD. Richiede la cache SSD. Vuoto = 8K.";
+"Finish thinking" = "Terminare il pensiero";
+"--strict-thinking (splash 1.7.8+): never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Off by default." = "--strict-thinking (splash 1.7.8+): non terminare mai una risposta mentre il modello sta ancora pensando — alcuni modelli si fermano a metà del pensiero, lasciando a un agente di codice una risposta di puro ragionamento. Disattivato per impostazione predefinita.";
+"Loop adapter" = "Adapter di loop";
+"none (e.g. OWNER/REPO:FOLDER)" = "nessuno (es. OWNER/REPO:FOLDER)";
+"--loop-adapter (splash 1.7.7+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. Blank = none." = "--loop-adapter (splash 1.7.7+): la cartella di un adapter Looped Qwen4 — loop_adapter_mlx.json e .safetensors, come le distribuisce Looped-Qwen4-35B-A3B — su disco, o di un repository Hub come OWNER/REPO:FOLDER, es. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, che esegue gli strati intermedi di Qwen4-35B-A3B due o tre volte per token. Vuoto = nessuno.";
 "splash serve — parameters" = "splash serve — parametri";
 "Changing a splash option restarts the server." = "Modificare un'opzione di splash riavvia il server.";
 "UI refresh" = "Aggiornamento interfaccia";

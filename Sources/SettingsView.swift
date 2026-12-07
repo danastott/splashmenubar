@@ -29,6 +29,8 @@ final class SettingsModel: ObservableObject {
     @Published var maxCacheDisk: String
     @Published var persistentCache: Bool
     @Published var cacheHistorySpacing: String
+    @Published var loopAdapter: String
+    @Published var strictThinking: Bool
     @Published var maxConcurrentRequests: Int?
     @Published var samplingDefaults: String
     @Published var activations: String
@@ -164,6 +166,8 @@ final class SettingsModel: ObservableObject {
         maxCacheDisk = config.maxCacheDisk ?? ""
         persistentCache = config.persistentCache
         cacheHistorySpacing = config.cacheHistorySpacing ?? ""
+        loopAdapter = config.loopAdapter ?? ""
+        strictThinking = config.strictThinking
         maxConcurrentRequests = config.maxConcurrentRequests
         samplingDefaults = config.samplingDefaults ?? ""
         activations = config.activations ?? "auto"
@@ -240,6 +244,8 @@ final class SettingsModel: ObservableObject {
         c.disableANE = disableANE
         c.persistentCache = persistentCache
         c.cacheHistorySpacing = Self.blank(cacheHistorySpacing)
+        c.loopAdapter = Self.blank(loopAdapter)
+        c.strictThinking = strictThinking
         c.maxConcurrentRequests = maxConcurrentRequests
         c.samplingDefaults = Self.blank(samplingDefaults)
         c.activations = activations == "auto" ? nil : activations
@@ -339,6 +345,8 @@ final class SettingsModel: ObservableObject {
         maxCacheDisk = config.maxCacheDisk ?? ""
         persistentCache = config.persistentCache
         cacheHistorySpacing = config.cacheHistorySpacing ?? ""
+        loopAdapter = config.loopAdapter ?? ""
+        strictThinking = config.strictThinking
         maxConcurrentRequests = config.maxConcurrentRequests
         samplingDefaults = config.samplingDefaults ?? ""
         activations = config.activations ?? "auto"
@@ -612,6 +620,10 @@ struct SettingsView: View {
                     .help("--persistent-cache: keep the SSD prompt cache across restarts, so earlier conversations resume without re-prefilling.")
                 TextField("Cache history spacing", text: $settings.cacheHistorySpacing, prompt: Text("8K default (e.g. 4K)"))
                     .help("--cache-history-spacing (splash 1.7.5+): how far apart, in tokens, the SSD cache writes the points of a conversation's earlier turns once it goes on, from 4K; a turn regenerated or edited there recomputes from the nearest point, so a smaller spacing recomputes less and writes more to the SSD. Needs the SSD cache. Blank = 8K.")
+                Toggle("Finish thinking", isOn: $settings.strictThinking)
+                    .help("--strict-thinking (splash 1.7.8+): never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Off by default.")
+                TextField("Loop adapter", text: $settings.loopAdapter, prompt: Text("none (e.g. OWNER/REPO:FOLDER)"))
+                    .help("--loop-adapter (splash 1.7.7+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. Blank = none.")
                 Picker("Concurrency limit", selection: $settings.maxConcurrentRequests) {
                     ForEach(1...8, id: \.self) { n in
                         if n == 4 {

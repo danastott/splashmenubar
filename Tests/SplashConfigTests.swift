@@ -14,6 +14,8 @@ final class SplashConfigTests: XCTestCase {
         c.weights = "auto"
         c.shutdownTimeout = 10
         c.cacheHistorySpacing = "4K"
+        c.loopAdapter = "owner/repo:mlx/default_t3"
+        c.strictThinking = true
         c.panelPinned = true
         c.pinnedPanelTopLeft = SplashConfig.PanelTopLeft(x: 123.5, y: 640.0)
         c.gaugesExpanded = false
@@ -96,6 +98,8 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertNil(c.pinnedPanelTopLeft)
         // Files from before the splash 1.7.x server flags load without them.
         XCTAssertNil(c.cacheHistorySpacing)
+        XCTAssertNil(c.loopAdapter)
+        XCTAssertFalse(c.strictThinking)
         // Files from before the sections were collapsible load expanded.
         XCTAssertTrue(c.gaugesExpanded)
         XCTAssertTrue(c.graphExpanded)
@@ -449,11 +453,15 @@ final class SplashConfigTests: XCTestCase {
         c.weights = "auto"
         c.shutdownTimeout = 10
         c.cacheHistorySpacing = "4K"
+        c.loopAdapter = "owner/repo:mlx/default_t3"
+        c.strictThinking = true
         XCTAssertEqual(c.serveArguments, [
             "splash", "serve",
             "--model", "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M",
             "--port", "8000",
             "--cache-history-spacing", "4K",
+            "--loop-adapter", "owner/repo:mlx/default_t3",
+            "--strict-thinking",
             "--max-concurrent-requests", "8",
             "--sampling-default", "temperature=0.7",
             "--sampling-default", "top_p=0.9",
@@ -470,7 +478,8 @@ final class SplashConfigTests: XCTestCase {
         for flag in ["--max-concurrent-requests", "--sampling-default",
                      "--activations", "--verify-rows", "--cached-states",
                      "--weights", "--recalibrate-ane", "--shutdown-timeout",
-                     "--cache-history-spacing"] {
+                     "--cache-history-spacing", "--loop-adapter",
+                     "--strict-thinking"] {
             XCTAssertFalse(a.contains(flag), "unexpected \(flag)")
         }
 
@@ -478,6 +487,8 @@ final class SplashConfigTests: XCTestCase {
         var w = SplashConfig.default
         w.cacheHistorySpacing = "  "
         XCTAssertFalse(w.serveArguments.contains("--cache-history-spacing"))
+        w.loopAdapter = "  "
+        XCTAssertFalse(w.serveArguments.contains("--loop-adapter"))
 
         // splash refuses the pair: --recalibrate-ane needs the Neural Engine,
         // so with --disable-ane on the app drops it rather than break the start.
