@@ -205,7 +205,12 @@ final class DmgInstall {
                           onProgress: @escaping @Sendable (Double, Int64, Int64) -> Void) async throws {
         let delegate = DownloadDelegate()
         delegate.destination = file
-        let session = URLSession(configuration: .ephemeral)
+        // The delegate must be attached at session creation: a session
+        // built without one never delivers the download callbacks, and
+        // the continuation below would never resume.
+        let session = URLSession(configuration: .ephemeral,
+                                 delegate: delegate,
+                                 delegateQueue: nil)
         let task = session.downloadTask(with: url)
         downloadTask = task
         delegate.onProgress = { frac, written, total in
@@ -248,7 +253,9 @@ final class DmgInstall {
         func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                         didFinishDownloadingTo location: URL) {
             do {
-                try FileManager.default.removeItem(at: destination)
+                // The destination is a fresh temp path and normally absent;
+                // removeItem throws when there is nothing to remove.
+                try? FileManager.default.removeItem(at: destination)
                 try FileManager.default.moveItem(at: location, to: destination)
                 finish(.success(()))
             } catch {
