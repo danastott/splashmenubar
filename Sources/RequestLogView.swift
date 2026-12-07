@@ -102,6 +102,11 @@ struct RequestLogView: View {
                     .font(.system(size: 11).monospacedDigit())
             }
             .width(min: 56, ideal: 56)
+            TableColumn("Est. elapsed") { r in
+                Text(Fmt.seconds(r.requestSeconds))
+                    .font(.system(size: 11).monospacedDigit())
+            }
+            .width(min: 68, ideal: 72)
         }
     }
 }
