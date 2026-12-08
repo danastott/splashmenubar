@@ -627,7 +627,7 @@ struct SettingsView: View {
                 Toggle("Finish thinking", isOn: $settings.strictThinking)
                     .help("--strict-thinking (splash 1.7.8+): never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Off by default.")
                 TextField("Loop adapter", text: $settings.loopAdapter, prompt: Text("none (e.g. OWNER/REPO:FOLDER)"))
-                    .help("--loop-adapter (splash 1.7.7+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. Blank = none.")
+                    .help("--loop-adapter (splash 1.7.7+; Hub 1.7.8+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. With a Hub path, splash fetches the two files into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Blank = none.")
                 Picker("Concurrency limit", selection: $settings.maxConcurrentRequests) {
                     ForEach(1...8, id: \.self) { n in
                         if n == 4 {

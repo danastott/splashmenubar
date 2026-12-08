@@ -121,7 +121,7 @@ struct SplashConfig: Codable, Equatable {
     var weights: String?                // --weights: "auto" (nil = original)
     var shutdownTimeout: Int?           // --shutdown-timeout in seconds (nil = 5 s)
     var cacheHistorySpacing: String?    // --cache-history-spacing, e.g. "4K" (nil = 8K; splash 1.7.5+)
-    var loopAdapter: String?          // --loop-adapter: local folder or OWNER/REPO:FOLDER (nil = none; splash 1.7.7+)
+    var loopAdapter: String?          // --loop-adapter: local folder (splash 1.7.7+) or OWNER/REPO:FOLDER Hub path (1.7.8+); nil = none
     var strictThinking: Bool = false  // --strict-thinking (splash 1.7.8+)
     /// Start with `--revision` set to the commit of the model's newest
     /// complete snapshot in the Hugging Face cache, so a new commit on the
