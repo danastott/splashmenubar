@@ -232,7 +232,7 @@
 "--strict-thinking (splash 1.7.8+): never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Off by default." = "--strict-thinking (splash 1.7.8+): never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Off by default.";
 "Loop adapter" = "Loop adapter";
 "none (e.g. OWNER/REPO:FOLDER)" = "none (e.g. OWNER/REPO:FOLDER)";
-"--loop-adapter (splash 1.7.7+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. Blank = none." = "--loop-adapter (splash 1.7.7+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. Blank = none.";
+"--loop-adapter (splash 1.7.7+; Hub 1.7.8+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. With a Hub path, splash fetches the two files into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Blank = none." = "--loop-adapter (splash 1.7.7+; Hub 1.7.8+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. With a Hub path, splash fetches the two files into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Blank = none.";
 "splash serve — parameters" = "splash serve — parameters";
 "Changing a splash option restarts the server." = "Changing a splash option restarts the server.";
 "UI refresh" = "UI refresh";
@@ -577,6 +577,12 @@
 "Today" = "Today";
 "Adaptive refresh" = "Adaptive refresh";
 "Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server." = "Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server.";
+"Menu bar shows" = "Menu bar shows";
+"Speed (default)" = "Speed (default)";
+"Model name" = "Model name";
+"Last request tokens" = "Last request tokens";
+"Icon only" = "Icon only";
+"What the menu bar shows next to the Splash icon. Speed (the default): the live token rate while generating. Model name: the active model's short name. Last request tokens: the output of the last finished request (App-launched servers only — a server started outside the app has no log for the app to read). Icon only: the icon alone. Changing it does not restart the server." = "What the menu bar shows next to the Splash icon. Speed (the default): the live token rate while generating. Model name: the active model's short name. Last request tokens: the output of the last finished request (App-launched servers only — a server started outside the app has no log for the app to read). Icon only: the icon alone. Changing it does not restart the server.";
 
 // DMG install and update: splash from its release DMG, and Splash Menu Bar
 // itself from its own DMG release.

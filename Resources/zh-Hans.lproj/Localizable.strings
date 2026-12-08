@@ -231,7 +231,7 @@
 "--strict-thinking (splash 1.7.8+): never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Off by default." = "--strict-thinking (splash 1.7.8+)：模型还在思考时绝不结束回复——有些模型会在思考中途停下，让编码代理只得到一段推理。默认关闭。";
 "Loop adapter" = "循环适配器";
 "none (e.g. OWNER/REPO:FOLDER)" = "无（例如 OWNER/REPO:FOLDER）";
-"--loop-adapter (splash 1.7.7+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. Blank = none." = "--loop-adapter (splash 1.7.7+)：Looped Qwen4 适配器的文件夹——即 Looped-Qwen4-35B-A3B 随附的 loop_adapter_mlx.json 和 .safetensors——位于磁盘上，或为 Hub 仓库，写法 OWNER/REPO:FOLDER，例如 sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3，它让 Qwen4-35B-A3B 的中间层每个 token 运行两到三次。留空 = 无。";
+"--loop-adapter (splash 1.7.7+; Hub 1.7.8+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. With a Hub path, splash fetches the two files into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Blank = none." = "--loop-adapter (splash 1.7.7+; Hub 1.7.8+)：Looped Qwen4 适配器的文件夹——即 Looped-Qwen4-35B-A3B 随附的 loop_adapter_mlx.json 和 .safetensors——位于磁盘上，或为 Hub 仓库，写法 OWNER/REPO:FOLDER，例如 sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3，它让 Qwen4-35B-A3B 的中间层每个 token 运行两到三次。使用 Hub 路径时，splash 会在服务器启动时把这两个文件取到 Hub 缓存中，除非设置了 HF_HUB_OFFLINE。留空 = 无。";
 "splash serve — parameters" = "splash serve — 参数";
 "Changing a splash option restarts the server." = "更改 splash 选项会重启服务器。";
 "UI refresh" = "UI 刷新";
@@ -576,6 +576,12 @@
 "Today" = "今天";
 "Adaptive refresh" = "自适应刷新";
 "Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server." = "在有请求进行中、正在加载模型或弹出面板打开时,按上面的「UI 刷新」频率轮询 splash 状态,空闲时仅每 10 秒一次,以节省电量。关闭后,UI 刷新频率始终生效。更改此项不会重启服务器。";
+"Menu bar shows" = "菜单栏显示";
+"Speed (default)" = "速度(默认)";
+"Model name" = "模型名称";
+"Last request tokens" = "上次请求的 token 数";
+"Icon only" = "仅图标";
+"What the menu bar shows next to the Splash icon. Speed (the default): the live token rate while generating. Model name: the active model's short name. Last request tokens: the output of the last finished request (App-launched servers only — a server started outside the app has no log for the app to read). Icon only: the icon alone. Changing it does not restart the server." = "菜单栏在 Splash 图标旁显示的内容。速度(默认):生成期间的实时 token 速率。模型名称:活跃模型的短名称。上次请求的 token 数:最近一次已完成请求的输出(仅适用于应用启动的服务器——在应用外启动的服务器没有可供应用读取的日志)。仅图标:仅显示图标。更改此选项不会重启服务器。";
 
 "Installing splash from the DMG…" = "正在从 DMG 安装 splash…";
 "Updating splash from the DMG…" = "正在从 DMG 更新 splash…";

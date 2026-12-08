@@ -17,12 +17,102 @@ final class MetricsPanel: NSPanel {
 /// The status item's text and how its "●" is colored: yellow while splash is
 /// starting, green once it runs — the same states and colors as the flyout's
 /// status dot.
-private struct MenuBarStatus: Equatable {
+struct MenuBarStatus: Equatable {
     let title: String
     let startingUp: Bool
     init(_ title: String, startingUp: Bool = false) {
         self.title = title
         self.startingUp = startingUp
+    }
+}
+
+/// What the status item should say, decided from the store's state, before
+/// the display setting (Settings › App › "Menu bar shows") formats it.
+enum MenuBarContent: Equatable {
+    /// Downloading or loading a model; the fraction is the progress, nil
+    /// while nothing measurable is reported yet.
+    case starting(Double?)
+    /// Processing the prompt, this far along.
+    case prefill(Double)
+    /// Generating, at this many tokens per second.
+    case decoding(Double)
+    /// A model is serving and nothing is in flight.
+    case serving
+    /// The server crashed.
+    case crashed
+    /// Stopped with nothing answering — no text.
+    case none
+}
+
+/// One title-pipeline emission: the state content plus everything the
+/// display setting needs to render it. A struct, not a plain tuple, so
+/// the pipeline's removeDuplicates can deduplicate emissions.
+struct MenuBarRenderInput: Equatable {
+    let content: MenuBarContent
+    let mode: MenuBarDisplayMode
+    let model: String?
+    let lastTokens: Int?
+}
+
+extension MenuBarStatus {
+    /// The text for `content` under the user's display `mode`. `model` is
+    /// the served model's id (nil = unknown), `lastTokens` the last finished
+    /// request's output tokens (nil = none yet). The transient states —
+    /// startup and prefill progress, the crash mark — read the same in every
+    /// mode; the mode only swaps the steady metric. Icon only shows no text.
+    static func render(_ content: MenuBarContent,
+                       mode: MenuBarDisplayMode,
+                       model: String?,
+                       lastTokens: Int?) -> MenuBarStatus {
+        switch content {
+        case .starting(let fraction):
+            guard mode != .iconOnly else { return MenuBarStatus("") }
+            if let fraction {
+                return MenuBarStatus(String(format: " ● %d%%", Int(fraction * 100)),
+                                     startingUp: true)
+            }
+            return MenuBarStatus(" ●", startingUp: true)
+        case .prefill(let fraction):
+            guard mode != .iconOnly else { return MenuBarStatus("") }
+            return MenuBarStatus(String(format: " ◐ %d%%", Int(fraction * 100)))
+        case .decoding(let tps):
+            switch mode {
+            case .iconOnly: return MenuBarStatus("")
+            case .speed: return MenuBarStatus(String(format: " %.1f t/s", tps))
+            case .model: return MenuBarStatus(model.map { " ● \(shortModelName($0))" } ?? " ●")
+            case .lastTokens:
+                return MenuBarStatus(lastTokens.map { " ● \(Fmt.int($0)) tok" } ?? " ●")
+            }
+        case .serving:
+            switch mode {
+            case .iconOnly: return MenuBarStatus("")
+            case .speed: return MenuBarStatus(" ●")
+            case .model: return MenuBarStatus(model.map { " ● \(shortModelName($0))" } ?? " ●")
+            case .lastTokens:
+                return MenuBarStatus(lastTokens.map { " ● \(Fmt.int($0)) tok" } ?? " ●")
+            }
+        case .crashed:
+            return mode == .iconOnly ? MenuBarStatus("") : MenuBarStatus(" ✕")
+        case .none:
+            return MenuBarStatus("")
+        }
+    }
+
+    /// The menu bar's short form of a model id: the repo name without the
+    /// Hugging Face org or the variant tag —
+    /// "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M" becomes "Qwen3.8-27B".
+    static func shortModelName(_ id: String) -> String {
+        var name = id
+        if let slash = name.lastIndex(of: "/") {
+            name = String(name[name.index(after: slash)...])
+        }
+        if let colon = name.firstIndex(of: ":") {
+            name = String(name[..<colon])
+        }
+        for suffix in ["-GGUF", "-gguf"] where name.hasSuffix(suffix) {
+            name = String(name.dropLast(suffix.count))
+        }
+        return name
     }
 }
 
@@ -51,6 +141,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var statusItem: NSStatusItem!
+    /// The Settings › App display choice, fed to the title pipeline so a
+    /// Save re-renders the menu bar without waiting for the next state change.
+    private let menuBarMode = CurrentValueSubject<MenuBarDisplayMode, Never>(.speed)
     private let store = MetricsStore()
 
     private let proc = SplashProcess()
@@ -198,17 +291,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.updateSplashUINotice()
         }
 
+        // The saved display choice seeds the title pipeline; every Save
+        // re-sends it (applySettings) so the menu bar re-renders right away.
+        menuBarMode.send(config.menuBarDisplay)
         Publishers.CombineLatest(
-            Publishers.CombineLatest4(
-                store.$state, store.$liveTokensPerSecond, store.$requests, store.$endpointAlive
+            Publishers.CombineLatest(
+                Publishers.CombineLatest4(
+                    store.$state, store.$liveTokensPerSecond, store.$requests, store.$endpointAlive
+                ),
+                Publishers.CombineLatest4(
+                    store.$startupFraction, store.$readyModel, store.$endpointReady, store.$prefillFraction
+                )
             ),
-            Publishers.CombineLatest4(
-                store.$startupFraction, store.$readyModel, store.$endpointReady, store.$prefillFraction
-            )
+            // The display setting plus the /status model id, so a changed
+            // choice or model re-renders the menu bar without waiting for
+            // the next state change.
+            Publishers.CombineLatest(store.$modelFromStatus, menuBarMode)
         )
-            .map { first, startup -> MenuBarStatus in
-                let (state, live, _, endpointAlive) = first
+            .map { first, modelMode -> MenuBarRenderInput in
+                let (activity, startup) = first
+                let (state, live, requests, endpointAlive) = activity
                 let (fraction, readyModel, endpointReady, prefill) = startup
+                let (modelFromStatus, mode) = modelMode
                 // Same as store.isStartingStatus, from the emitted (new)
                 // values: @Published fires before the property is stored.
                 let startingUp = state == .starting || (readyModel == nil && !endpointReady)
@@ -217,36 +321,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let tps = live
                 // Prompt prefill in progress and nothing decoding: show how far
                 // along the prompt is instead of a stale speed.
-                let prefillTitle: String? = (live == nil ? prefill : nil)
-                    .map { String(format: " ◐ %d%%", Int($0 * 100)) }
+                let prefillFraction: Double? = (live == nil ? prefill : nil)
+                let content: MenuBarContent
                 switch state {
                 case .running, .starting:
                     if startingUp {
                         // Downloading / loading: show how far along it is.
-                        if let fraction {
-                            return MenuBarStatus(String(format: " ● %d%%", Int(fraction * 100)), startingUp: true)
-                        }
-                        return MenuBarStatus(" ●", startingUp: true)
+                        content = fraction.map { MenuBarContent.starting($0) } ?? .starting(nil)
+                    } else if let prefillFraction {
+                        content = .prefill(prefillFraction)
+                    } else if let tps {
+                        content = .decoding(tps)
+                    } else {
+                        // Serving and idle.
+                        content = .serving
                     }
-                    if let prefillTitle { return MenuBarStatus(prefillTitle) }
-                    if let tps { return MenuBarStatus(String(format: " %.1f t/s", tps)) }
-                    // Serving and idle.
-                    return MenuBarStatus(" ●")
                 case .stopped, .crashed:
                     // A server is answering /status even though it is not our
                     // child (started externally or left over): show its activity.
                     if endpointAlive {
-                        if let prefillTitle { return MenuBarStatus(prefillTitle) }
-                        if let tps { return MenuBarStatus(String(format: " %.1f t/s", tps)) }
-                        // The flyout calls any running server green, ready or not.
-                        return MenuBarStatus(" ●")
+                        if let prefillFraction {
+                            content = .prefill(prefillFraction)
+                        } else if let tps {
+                            content = .decoding(tps)
+                        } else {
+                            // The flyout calls any running server green, ready or not.
+                            content = .serving
+                        }
+                    } else if case .crashed = state {
+                        content = .crashed
+                    } else {
+                        content = .none
                     }
-                    if case .crashed = state { return MenuBarStatus(" ✕") }
-                    return MenuBarStatus("")
                 }
+                let model = modelFromStatus ?? readyModel
+                let lastTokens = requests.last { !$0.isStarted }?.output
+                return MenuBarRenderInput(content: content, mode: mode,
+                                          model: model, lastTokens: lastTokens)
             }
             .removeDuplicates()
-            .sink { [weak self] status in
+            .sink { [weak self] input in
+                let status = MenuBarStatus.render(input.content, mode: input.mode,
+                                                  model: input.model, lastTokens: input.lastTokens)
                 self?.setStatusTitle(status.title, startingUp: status.startingUp)
             }
             .store(in: &cancellables)
@@ -2078,6 +2194,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let serverChanged = new.serveArguments != config.serveArguments
             let themeChanged = new.theme != config.theme
             config = new
+            // The menu bar's display choice applies live: the title
+            // pipeline re-renders on the subject's value.
+            menuBarMode.send(new.menuBarDisplay)
             store.gaugeColors = new.gaugeColors
             // The flyout's collapsible sections take the form's choices live
             // (after the config assignment, so the persist sinks see them as

@@ -231,7 +231,7 @@
 "--strict-thinking (splash 1.7.8+): never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Off by default." = "--strict-thinking (splash 1.7.8+): モデルがまだ思考している間に回答を終わらせない — 思考の途中で止まるモデルもあり、そのままだとコーディングエージェントに推論だけの回答が残る。デフォルトではオフ。";
 "Loop adapter" = "ループアダプタ";
 "none (e.g. OWNER/REPO:FOLDER)" = "なし（例: OWNER/REPO:FOLDER）";
-"--loop-adapter (splash 1.7.7+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. Blank = none." = "--loop-adapter (splash 1.7.7+): Looped Qwen4 のアダプタフォルダ — Looped-Qwen4-35B-A3B が同梱する loop_adapter_mlx.json と .safetensors — をディスク上か、Hub リポジトリを OWNER/REPO:FOLDER 形式で指定（例: sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3）。Qwen4-35B-A3B の中間層をトークンあたり 2〜3 回実行する。空 = なし。";
+"--loop-adapter (splash 1.7.7+; Hub 1.7.8+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. With a Hub path, splash fetches the two files into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Blank = none." = "--loop-adapter (splash 1.7.7+; Hub 1.7.8+): Looped Qwen4 のアダプタフォルダ — Looped-Qwen4-35B-A3B が同梱する loop_adapter_mlx.json と .safetensors — をディスク上か、Hub リポジトリを OWNER/REPO:FOLDER 形式で指定（例: sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3）。Qwen4-35B-A3B の中間層をトークンあたり 2〜3 回実行する。Hub 形式の場合、splash はサーバー起動時に 2 つのファイルを Hub キャッシュに取得します。HF_HUB_OFFLINE が設定されている場合は取得しません。空 = なし。";
 "splash serve — parameters" = "splash serve — パラメータ";
 "Changing a splash option restarts the server." = "splash のオプションを変更すると、サーバーが再起動します。";
 "UI refresh" = "UI 更新";
@@ -576,6 +576,12 @@
 "Today" = "今日";
 "Adaptive refresh" = "アダプティブ更新";
 "Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server." = "リクエスト処理中、モデルの読み込み中、または flyout が開いている間は上記の UI 更新頻度で splash のステータスを取得し、アイドル時は 10 秒ごとにのみ取得してバッテリーを節約します。オフの場合、UI 更新頻度が常に適用されます。サーバーは再起動されません。";
+"Menu bar shows" = "メニューバーの表示";
+"Speed (default)" = "速度(デフォルト)";
+"Model name" = "モデル名";
+"Last request tokens" = "前回リクエストのトークン数";
+"Icon only" = "アイコンのみ";
+"What the menu bar shows next to the Splash icon. Speed (the default): the live token rate while generating. Model name: the active model's short name. Last request tokens: the output of the last finished request (App-launched servers only — a server started outside the app has no log for the app to read). Icon only: the icon alone. Changing it does not restart the server." = "メニューバーに Splash のアイコンの隣に表示される内容です。速度(デフォルト):生成中のリアルタイムのトークン速度。モデル名:提供中のモデルの短い名前。前回リクエストのトークン数:最後に完了したリクエストの出力(アプリが起動したサーバーのみ対象です — アプリ外で起動したサーバーには、アプリが読めるログがありません)。アイコンのみ:アイコンのみの表示。変更してもサーバーは再起動されません。";
 
 "Installing splash from the DMG…" = "DMG から splash をインストール中…";
 "Updating splash from the DMG…" = "DMG から splash を更新中…";

@@ -43,6 +43,7 @@ final class SettingsModel: ObservableObject {
     @Published var refreshInterval: Double
     @Published var graphMinutes: Int
     @Published var adaptivePolling: Bool
+    @Published var menuBarDisplay: MenuBarDisplayMode
     @Published var autoRestart: Bool
     @Published var startServerOnLaunch: Bool
     @Published var launchAtLogin: Bool
@@ -188,6 +189,7 @@ final class SettingsModel: ObservableObject {
         refreshInterval = config.refreshInterval
         graphMinutes = config.graphMinutes
         adaptivePolling = config.adaptivePolling
+        menuBarDisplay = config.menuBarDisplay
         autoRestart = config.autoRestart
         startServerOnLaunch = config.startServerOnLaunch
         launchAtLogin = config.launchAtLogin
@@ -258,6 +260,7 @@ final class SettingsModel: ObservableObject {
         c.refreshInterval = refreshInterval
         c.graphMinutes = graphMinutes
         c.adaptivePolling = adaptivePolling
+        c.menuBarDisplay = menuBarDisplay
         c.autoRestart = autoRestart
         c.startServerOnLaunch = startServerOnLaunch
         c.launchAtLogin = launchAtLogin
@@ -364,6 +367,7 @@ final class SettingsModel: ObservableObject {
         refreshInterval = config.refreshInterval
         graphMinutes = config.graphMinutes
         adaptivePolling = config.adaptivePolling
+        menuBarDisplay = config.menuBarDisplay
         autoRestart = config.autoRestart
         startServerOnLaunch = config.startServerOnLaunch
         launchAtLogin = config.launchAtLogin
@@ -623,7 +627,7 @@ struct SettingsView: View {
                 Toggle("Finish thinking", isOn: $settings.strictThinking)
                     .help("--strict-thinking (splash 1.7.8+): never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Off by default.")
                 TextField("Loop adapter", text: $settings.loopAdapter, prompt: Text("none (e.g. OWNER/REPO:FOLDER)"))
-                    .help("--loop-adapter (splash 1.7.7+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. Blank = none.")
+                    .help("--loop-adapter (splash 1.7.7+; Hub 1.7.8+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. With a Hub path, splash fetches the two files into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Blank = none.")
                 Picker("Concurrency limit", selection: $settings.maxConcurrentRequests) {
                     ForEach(1...8, id: \.self) { n in
                         if n == 4 {
@@ -717,6 +721,12 @@ struct SettingsView: View {
                 .help("How often the app polls splash's /status endpoint to update the flyout and the menu bar. With Adaptive refresh on, this is the rate while a request is in flight, a model is loading, or the flyout is open; while idle the app polls only every 10 s. Faster is more responsive and costs a little more CPU. Changing only this does not restart the server.")
                 Toggle("Adaptive refresh", isOn: $settings.adaptivePolling)
                     .help("Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server.")
+                Picker("Menu bar shows", selection: $settings.menuBarDisplay) {
+                    ForEach(MenuBarDisplayMode.allCases, id: \.self) { m in
+                        Text(m.label).tag(m)
+                    }
+                }
+                .help("What the menu bar shows next to the Splash icon. Speed (the default): the live token rate while generating. Model name: the active model's short name. Last request tokens: the output of the last finished request (App-launched servers only — a server started outside the app has no log for the app to read). Icon only: the icon alone. Changing it does not restart the server.")
                 Picker("Speed graph span", selection: $settings.graphMinutes) {
                     ForEach(SplashConfig.graphMinutesChoices, id: \.self) { m in
                         Text(m == 5 ? "\(m) min (default)" : "\(m) min").tag(m)

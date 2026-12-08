@@ -231,7 +231,7 @@
 "--strict-thinking (splash 1.7.8+): never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Off by default." = "--strict-thinking (splash 1.7.8+): никогда не заканчивать ответ, пока модель ещё размышляет — некоторые модели останавливаются посреди мысли, из-за чего у кодинг-агента остаётся ответ из одних рассуждений. По умолчанию выключено.";
 "Loop adapter" = "Loop-адаптер";
 "none (e.g. OWNER/REPO:FOLDER)" = "нет (напр., OWNER/REPO:FOLDER)";
-"--loop-adapter (splash 1.7.7+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. Blank = none." = "--loop-adapter (splash 1.7.7+): папка с адаптером Looped Qwen4 — loop_adapter_mlx.json и .safetensors в том виде, в котором их поставляет Looped-Qwen4-35B-A3B — на диске или репозиторий Hub вида OWNER/REPO:FOLDER, напр. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, который выполняет промежуточные слои Qwen4-35B-A3B два или три раза за токен. Пусто = нет.";
+"--loop-adapter (splash 1.7.7+; Hub 1.7.8+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. With a Hub path, splash fetches the two files into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Blank = none." = "--loop-adapter (splash 1.7.7+; Hub 1.7.8+): папка с адаптером Looped Qwen4 — loop_adapter_mlx.json и .safetensors в том виде, в котором их поставляет Looped-Qwen4-35B-A3B — на диске или репозиторий Hub вида OWNER/REPO:FOLDER, напр. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, который выполняет промежуточные слои Qwen4-35B-A3B два или три раза за токен. При использовании пути Hub splash загружает оба файла в кэш Hub при запуске сервера, если не задан HF_HUB_OFFLINE. Пусто = нет.";
 "splash serve — parameters" = "splash serve — параметры";
 "Changing a splash option restarts the server." = "Изменение параметра splash перезапускает сервер.";
 "UI refresh" = "Обновление интерфейса";
@@ -576,6 +576,12 @@
 "Today" = "Сегодня";
 "Adaptive refresh" = "Адаптивное обновление";
 "Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server." = "Опрашивает статус splash с частотой обновления интерфейса, указанной выше, пока выполняется запрос, загружается модель или открыта панель, а в простое — только каждые 10 секунд, чтобы экономить батарею. При отключении частота обновления применяется всегда. Это не перезапускает сервер.";
+"Menu bar shows" = "В строке меню показывать";
+"Speed (default)" = "Скорость (по умолчанию)";
+"Model name" = "Название модели";
+"Last request tokens" = "Токены последнего запроса";
+"Icon only" = "Только значок";
+"What the menu bar shows next to the Splash icon. Speed (the default): the live token rate while generating. Model name: the active model's short name. Last request tokens: the output of the last finished request (App-launched servers only — a server started outside the app has no log for the app to read). Icon only: the icon alone. Changing it does not restart the server." = "Что показывать в строке меню рядом со значком Splash. Скорость (по умолчанию): текущая скорость токенов во время генерации. Название модели: краткое название активной модели. Токены последнего запроса: вывод последнего завершённого запроса (Только серверы, запущенные приложением — у сервера, запущенного вне приложения, нет лога, который приложение могло бы читать). Только значок: только значок. Изменение не перезапускает сервер.";
 
 "Installing splash from the DMG…" = "Установка splash из DMG…";
 "Updating splash from the DMG…" = "Обновление splash из DMG…";

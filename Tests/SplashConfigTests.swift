@@ -29,6 +29,7 @@ final class SplashConfigTests: XCTestCase {
         c.todayShown = false
         c.serverShown = false
         c.adaptivePolling = false
+        c.menuBarDisplay = .lastTokens
         // Toggle away from the default so a field missing from the encoded
         // JSON would be caught (the decoder's default would restore it).
         c.notifications[NotificationKind.requestFinished.rawValue] = true
@@ -45,6 +46,21 @@ final class SplashConfigTests: XCTestCase {
         """
         let c = try JSONDecoder().decode(SplashConfig.self, from: Data(legacy.utf8))
         XCTAssertTrue(c.adaptivePolling)
+    }
+
+    /// A file from before the setting existed — or a hand-edited one with
+    /// a value the app doesn't know — shows the live speed (the default).
+    func testMenuBarDisplayDefaultsForOldFiles() throws {
+        let legacy = """
+        {"model": "owner/repo:V", "port": 9000}
+        """
+        let c = try JSONDecoder().decode(SplashConfig.self, from: Data(legacy.utf8))
+        XCTAssertEqual(c.menuBarDisplay, .speed)
+        let garbage = """
+        {"model": "owner/repo:V", "port": 9000, "menuBarDisplay": "warp-speed"}
+        """
+        let d = try JSONDecoder().decode(SplashConfig.self, from: Data(garbage.utf8))
+        XCTAssertEqual(d.menuBarDisplay, .speed)
     }
 
     /// A pre-1.0.15 file's single "request finished" toggle is ignored

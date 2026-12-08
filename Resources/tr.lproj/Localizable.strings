@@ -232,7 +232,7 @@
 "--strict-thinking (splash 1.7.8+): never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Off by default." = "--strict-thinking (splash 1.7.8+): model hâlâ düşünürken bir yanıtı asla sonlandırmayın — bazı modeller düşüncenin ortasında durur ve bu, kodlama ajanına yalnızca akıl yürütmekten ibaret bir yanıt bırakır. Varsayılan olarak kapalı.";
 "Loop adapter" = "Döngü adaptörü";
 "none (e.g. OWNER/REPO:FOLDER)" = "yok (örn. OWNER/REPO:FOLDER)";
-"--loop-adapter (splash 1.7.7+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. Blank = none." = "--loop-adapter (splash 1.7.7+): Looped Qwen4 adaptörünün klasörü — Looped-Qwen4-35B-A3B'nin birlikte sunduğu loop_adapter_mlx.json ve .safetensors — diskte ya da OWNER/REPO:FOLDER biçiminde bir Hub deposunda, ör. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3; Qwen4-35B-A3B'nin ara katmanlarını token başına iki veya üç kez çalıştırır. Boş = yok.";
+"--loop-adapter (splash 1.7.7+; Hub 1.7.8+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. With a Hub path, splash fetches the two files into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Blank = none." = "--loop-adapter (splash 1.7.7+; Hub 1.7.8+): Looped Qwen4 adaptörünün klasörü — Looped-Qwen4-35B-A3B'nin birlikte sunduğu loop_adapter_mlx.json ve .safetensors — diskte ya da OWNER/REPO:FOLDER biçiminde bir Hub deposunda, ör. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3; Qwen4-35B-A3B'nin ara katmanlarını token başına iki veya üç kez çalıştırır. Hub yolu kullanıldığında, HF_HUB_OFFLINE ayarlanmadığı sürece splash iki dosyayı sunucu başlangıcında Hub önbelleğine indirir. Boş = yok.";
 "splash serve — parameters" = "splash serve — parametreler";
 "Changing a splash option restarts the server." = "Bir splash seçeneğini değiştirmek sunucuyu yeniden başlatır.";
 "UI refresh" = "UI yenileme";
@@ -577,6 +577,12 @@
 "Today" = "Bugün";
 "Adaptive refresh" = "Uyarlanabilir yenileme";
 "Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server." = "Bir istek sürerken, bir model yüklenirken veya flyout açıkken yukarıdaki UI yenileme hızıyla splash durumunu sorgular ve boştaiken yalnızca 10 saniyede bir sorgulayarak pili tasarruf eder. Kapalıyken UI yenileme hızı her zaman uygulanır. Bu, sunucuyu yeniden başlatmaz.";
+"Menu bar shows" = "Menü çubuğu gösterimi";
+"Speed (default)" = "Hız (varsayılan)";
+"Model name" = "Model adı";
+"Last request tokens" = "Son isteğin token'ları";
+"Icon only" = "Yalnızca simge";
+"What the menu bar shows next to the Splash icon. Speed (the default): the live token rate while generating. Model name: the active model's short name. Last request tokens: the output of the last finished request (App-launched servers only — a server started outside the app has no log for the app to read). Icon only: the icon alone. Changing it does not restart the server." = "Menü çubuğunda Splash simgesinin yanında ne gösterileceği. Hız (varsayılan): üretim sırasında canlı token hızı. Model adı: aktif modelin kısa adı. Son isteğin token'ları: son tamamlanan isteğin çıktısı (Yalnızca uygulamanın başlattığı sunucular — uygulama dışında başlatılan bir sunucunun, uygulamanın okuyabileceği bir günlüğü yoktur). Yalnızca simge: yalnızca simge. Değiştirmek sunucuyu yeniden başlatmaz.";
 
 "Installing splash from the DMG…" = "splash DMG'den yükleniyor…";
 "Updating splash from the DMG…" = "splash DMG'den güncelleniyor…";
