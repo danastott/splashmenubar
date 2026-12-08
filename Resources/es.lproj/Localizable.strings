@@ -576,6 +576,12 @@
 "Today" = "Hoy";
 "Adaptive refresh" = "Actualización adaptativa";
 "Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server." = "Consulta splash con la frecuencia de actualización de la interfaz indicada arriba mientras una solicitud está en curso, se carga un modelo o el flyout está abierto, y solo cada 10 s en reposo, para ahorrar batería. Si está desactivada, la frecuencia de actualización se aplica siempre. No reinicia el servidor.";
+"Menu bar shows" = "La barra de menú muestra";
+"Speed (default)" = "Velocidad (predeterminado)";
+"Model name" = "Nombre del modelo";
+"Last request tokens" = "Tokens de la última solicitud";
+"Icon only" = "Solo icono";
+"What the menu bar shows next to the Splash icon. Speed (the default): the live token rate while generating. Model name: the active model's short name. Last request tokens: the output of the last finished request (App-launched servers only — a server started outside the app has no log for the app to read). Icon only: the icon alone. Changing it does not restart the server." = "Lo que muestra la barra de menú junto al icono de Splash. Velocidad (predeterminado): la tasa de tokens en vivo durante la generación. Nombre del modelo: el nombre corto del modelo activo. Tokens de la última solicitud: la salida de la última solicitud finalizada (Solo servidores iniciados por la app — un servidor iniciado fuera de la app no tiene un registro que la app pueda leer). Solo icono: solo el icono. Cambiarlo no reinicia el servidor.";
 
 "Installing splash from the DMG…" = "Instalando splash desde el DMG…";
 "Updating splash from the DMG…" = "Actualizando splash desde el DMG…";

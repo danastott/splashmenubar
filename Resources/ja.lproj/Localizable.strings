@@ -576,6 +576,12 @@
 "Today" = "今日";
 "Adaptive refresh" = "アダプティブ更新";
 "Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server." = "リクエスト処理中、モデルの読み込み中、または flyout が開いている間は上記の UI 更新頻度で splash のステータスを取得し、アイドル時は 10 秒ごとにのみ取得してバッテリーを節約します。オフの場合、UI 更新頻度が常に適用されます。サーバーは再起動されません。";
+"Menu bar shows" = "メニューバーの表示";
+"Speed (default)" = "速度(デフォルト)";
+"Model name" = "モデル名";
+"Last request tokens" = "前回リクエストのトークン数";
+"Icon only" = "アイコンのみ";
+"What the menu bar shows next to the Splash icon. Speed (the default): the live token rate while generating. Model name: the active model's short name. Last request tokens: the output of the last finished request (App-launched servers only — a server started outside the app has no log for the app to read). Icon only: the icon alone. Changing it does not restart the server." = "メニューバーに Splash のアイコンの隣に表示される内容です。速度(デフォルト):生成中のリアルタイムのトークン速度。モデル名:提供中のモデルの短い名前。前回リクエストのトークン数:最後に完了したリクエストの出力(アプリが起動したサーバーのみ対象です — アプリ外で起動したサーバーには、アプリが読めるログがありません)。アイコンのみ:アイコンのみの表示。変更してもサーバーは再起動されません。";
 
 "Installing splash from the DMG…" = "DMG から splash をインストール中…";
 "Updating splash from the DMG…" = "DMG から splash を更新中…";

@@ -577,6 +577,12 @@
 "Today" = "Bugün";
 "Adaptive refresh" = "Uyarlanabilir yenileme";
 "Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server." = "Bir istek sürerken, bir model yüklenirken veya flyout açıkken yukarıdaki UI yenileme hızıyla splash durumunu sorgular ve boştaiken yalnızca 10 saniyede bir sorgulayarak pili tasarruf eder. Kapalıyken UI yenileme hızı her zaman uygulanır. Bu, sunucuyu yeniden başlatmaz.";
+"Menu bar shows" = "Menü çubuğu gösterimi";
+"Speed (default)" = "Hız (varsayılan)";
+"Model name" = "Model adı";
+"Last request tokens" = "Son isteğin token'ları";
+"Icon only" = "Yalnızca simge";
+"What the menu bar shows next to the Splash icon. Speed (the default): the live token rate while generating. Model name: the active model's short name. Last request tokens: the output of the last finished request (App-launched servers only — a server started outside the app has no log for the app to read). Icon only: the icon alone. Changing it does not restart the server." = "Menü çubuğunda Splash simgesinin yanında ne gösterileceği. Hız (varsayılan): üretim sırasında canlı token hızı. Model adı: aktif modelin kısa adı. Son isteğin token'ları: son tamamlanan isteğin çıktısı (Yalnızca uygulamanın başlattığı sunucular — uygulama dışında başlatılan bir sunucunun, uygulamanın okuyabileceği bir günlüğü yoktur). Yalnızca simge: yalnızca simge. Değiştirmek sunucuyu yeniden başlatmaz.";
 
 "Installing splash from the DMG…" = "splash DMG'den yükleniyor…";
 "Updating splash from the DMG…" = "splash DMG'den güncelleniyor…";

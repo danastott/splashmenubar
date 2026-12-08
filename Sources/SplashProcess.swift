@@ -25,6 +25,29 @@ enum UITheme: String, Codable, CaseIterable {
     }
 }
 
+/// What the menu bar's status item shows besides the Splash mark
+/// (Settings › App › "Menu bar shows").
+enum MenuBarDisplayMode: String, Codable, CaseIterable {
+    /// The live token rate while generating; a dot while serving or
+    /// starting. The default, and what every earlier version shows.
+    case speed
+    /// The served model's short name, e.g. "Qwen3.8-27B".
+    case model
+    /// The last finished request's output tokens, e.g. "2,341 tok".
+    case lastTokens
+    /// The Splash mark alone — no text.
+    case iconOnly
+
+    var label: String {
+        switch self {
+        case .speed: return String(localized: "Speed (default)")
+        case .model: return String(localized: "Model name")
+        case .lastTokens: return String(localized: "Last request tokens")
+        case .iconOnly: return String(localized: "Icon only")
+        }
+    }
+}
+
 /// How a dead splash process died: an exit code or a signal (a signal's
 /// number, e.g. 9 for SIGKILL, is what `terminationStatus` holds then).
 struct CrashInfo: Equatable {
@@ -119,6 +142,11 @@ struct SplashConfig: Codable, Equatable {
     /// starting) and only every 10 s when idle, to save battery. Off = the
     /// fixed UI refresh interval applies at all times.
     var adaptivePolling: Bool = true
+    /// App setting, not a splash flag: what the menu bar shows next to
+    /// the Splash mark — the live speed (default), the served model's
+    /// short name, the last finished request's output tokens, or the
+    /// mark alone.
+    var menuBarDisplay: MenuBarDisplayMode = .speed
     /// App setting, not a splash flag: if splash exits on its own, start it
     /// again (up to `SplashProcess.maxAutoRestarts` attempts in a row before
     /// giving up; a manual Start resets the count).
@@ -266,6 +294,7 @@ struct SplashConfig: Codable, Equatable {
          refreshInterval: Double = 2,
          graphMinutes: Int = 5,
          adaptivePolling: Bool = true,
+         menuBarDisplay: MenuBarDisplayMode = .speed,
          autoRestart: Bool = false,
          startServerOnLaunch: Bool = false,
          launchAtLogin: Bool = false,
@@ -314,6 +343,7 @@ struct SplashConfig: Codable, Equatable {
         self.refreshInterval = refreshInterval
         self.graphMinutes = graphMinutes
         self.adaptivePolling = adaptivePolling
+        self.menuBarDisplay = menuBarDisplay
         self.autoRestart = autoRestart
         self.startServerOnLaunch = startServerOnLaunch
         self.launchAtLogin = launchAtLogin
@@ -372,6 +402,9 @@ struct SplashConfig: Codable, Equatable {
         let minutes = try c.decodeIfPresent(Int.self, forKey: .graphMinutes) ?? 5
         graphMinutes = min(max(minutes, 1), Self.graphMinutesChoices.max()!)
         adaptivePolling = try c.decodeIfPresent(Bool.self, forKey: .adaptivePolling) ?? true
+        // A hand-edited file can carry a value the app doesn't know;
+        // try? falls back to the default rather than quarantining the file.
+        menuBarDisplay = (try? c.decodeIfPresent(MenuBarDisplayMode.self, forKey: .menuBarDisplay)) ?? .speed
         autoRestart = try c.decodeIfPresent(Bool.self, forKey: .autoRestart) ?? false
         startServerOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .startServerOnLaunch) ?? false
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false

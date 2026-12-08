@@ -577,6 +577,12 @@
 "Today" = "Today";
 "Adaptive refresh" = "Adaptive refresh";
 "Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server." = "Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server.";
+"Menu bar shows" = "Menu bar shows";
+"Speed (default)" = "Speed (default)";
+"Model name" = "Model name";
+"Last request tokens" = "Last request tokens";
+"Icon only" = "Icon only";
+"What the menu bar shows next to the Splash icon. Speed (the default): the live token rate while generating. Model name: the active model's short name. Last request tokens: the output of the last finished request (App-launched servers only — a server started outside the app has no log for the app to read). Icon only: the icon alone. Changing it does not restart the server." = "What the menu bar shows next to the Splash icon. Speed (the default): the live token rate while generating. Model name: the active model's short name. Last request tokens: the output of the last finished request (App-launched servers only — a server started outside the app has no log for the app to read). Icon only: the icon alone. Changing it does not restart the server.";
 
 // DMG install and update: splash from its release DMG, and Splash Menu Bar
 // itself from its own DMG release.

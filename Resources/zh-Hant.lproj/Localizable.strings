@@ -577,6 +577,12 @@
 "Today" = "今天";
 "Adaptive refresh" = "自適應刷新";
 "Polls splash at the UI refresh rate above while a request is in flight, a model is loading, or the flyout is open, and only every 10 s while idle, to save battery. When off, the UI refresh rate applies at all times. Changing it does not restart the server." = "在有請求進行中、正在載入模型或彈出面板開啟時,按上面的「UI 刷新」頻率輪詢 splash 狀態,閒置時僅每 10 秒一次,以節省電力。關閉後,UI 刷新頻率始終生效。變更此項不會重新啟動伺服器。";
+"Menu bar shows" = "菜單欄顯示";
+"Speed (default)" = "速度（預設）";
+"Model name" = "模型名稱";
+"Last request tokens" = "上次請求的 token 數";
+"Icon only" = "僅圖示";
+"What the menu bar shows next to the Splash icon. Speed (the default): the live token rate while generating. Model name: the active model's short name. Last request tokens: the output of the last finished request (App-launched servers only — a server started outside the app has no log for the app to read). Icon only: the icon alone. Changing it does not restart the server." = "菜單欄在 Splash 圖示旁顯示的內容。速度（預設）：生成期間的即時 token 速率。模型名稱：作用中模型的短名稱。上次請求的 token 數：最近一次已完成請求的輸出（僅適用於應用啟動的伺服器——在應用外啟動的伺服器沒有可供應用讀取的日誌）。僅圖示：僅顯示圖示。變更此選項不會重新啟動伺服器。";
 
 "Installing splash from the DMG…" = "正在從 DMG 安裝 splash…";
 "Updating splash from the DMG…" = "正在從 DMG 更新 splash…";
