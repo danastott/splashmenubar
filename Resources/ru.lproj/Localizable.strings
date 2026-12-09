@@ -211,7 +211,11 @@
 "KV format" = "Формат KV";
 "int8 (default)" = "int8 (по умолчанию)";
 "bf16" = "bf16";
-"--kv-format: storage for the KV cache. int8 (default) uses less memory; bf16 uses more." = "--kv-format: формат хранения KV-кэша. int8 (по умолчанию) занимает меньше памяти; bf16 — больше.";
+"--kv-format: storage for the KV cache. int8 (default) uses less memory; bf16 uses more; nvfp4 (splash 1.8.0+) is the 4-bit KV Qwen4-35B-A3B was trained with, in about 0.58 times int8's memory — other models refuse it, so the flag is left off for them." = "--kv-format: формат хранения KV-кэша. int8 (по умолчанию) занимает меньше памяти; bf16 — больше; nvfp4 (splash 1.8.0+) — 4-битный KV, с которым обучали Qwen4-35B-A3B, примерно в 0,58 раза меньший по памяти, чем int8; другие модели его отвергают, поэтому для них флаг опускается.";
+"4-bit (nvfp4)" = "4-бит (nvfp4)";
+"4-bit KV is Qwen4-35B-A3B's — on another model the server starts on int8" = "4-битный KV — это KV Qwen4-35B-A3B; на другой модели сервер запустится с int8";
+"PLE file cache" = "Файловый кэш PLE";
+"--ple-file-cache (splash 1.8.0+): an MLX checkpoint's streamed PLE table (Qwen3.8-Flash-Next, Qwen4-35B-A3B) reads its rows' scales and biases through the macOS file cache while the Mac has room for their pages — 1.28 GB of Qwen4-35B-A3B's, outside Max memory — so a row the row cache lacks is one SSD read instead of three. Off by default; a GGUF's rows read uncached either way." = "--ple-file-cache (splash 1.8.0+): потоковая таблица PLE MLX-чекпоинта (Qwen3.8-Flash-Next, Qwen4-35B-A3B) читает масштабы и смещения своих строк через файловый кэш macOS, пока на Mac хватает места для их страниц — 1,28 GB для Qwen4-35B-A3B, вне лимита памяти — так что строка, которой нет в кэше строк, обходится одним чтением SSD вместо трёх. По умолчанию выключено; строки GGUF в обоих случаях читаются без кэша.";
 "State format" = "Формат состояния";
 "fp32 (default)" = "fp32 (по умолчанию)";
 "--state-format: storage for recurrent state. fp32 (default); bf16 halves each state, so memory and the SSD cache hold about twice as many." = "--state-format: формат хранения рекуррентного состояния. fp32 (по умолчанию); bf16 вдвое уменьшает каждое состояние, поэтому в памяти и в кэше SSD помещается примерно вдвое больше.";

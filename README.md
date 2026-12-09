@@ -356,13 +356,14 @@ edits the full `splash serve` command line, persisted to
 | Idle release | `--idle-release` | e.g. `off` (blank = default 10m) |
 | Stop grace | `--shutdown-timeout` | seconds in-flight requests get to finish after a stop (splash 1.7.4+); `0` (stop at once) to `15`, `5` (default) omits the flag |
 | Max context | `--max-context` | e.g. `100K` (blank = auto) |
-| KV format | `--kv-format` | `int8` (default) or `bf16` |
+| KV format | `--kv-format` | `int8` (default), `bf16`, or `nvfp4` — Qwen4-35B-A3B's 4-bit KV, in about 0.58 times int8's memory (splash 1.8.0+); other models refuse it, so the flag is left off for them |
 | State format | `--state-format` | `fp32` (default) or `bf16` |
 | Max cache disk | `--max-cache-disk` | e.g. `16G`; `0` turns it off (blank = auto) |
 | Language only | `--language-only` | skip vision |
 | Disable Neural Engine | `--disable-ane` | prefill on GPU alone |
 | Persistent cache | `--persistent-cache` | keep the SSD cache across restarts |
 | Cache history spacing | `--cache-history-spacing` | SSD-cache checkpoint spacing for a conversation's earlier turns (splash 1.7.5+); e.g. `4K` (blank = 8K) |
+| PLE file cache | `--ple-file-cache` | off by default; on reads an MLX checkpoint's streamed PLE table's scales and biases through the macOS file cache while the Mac has room for their pages (splash 1.8.0+) |
 | Finish thinking | `--strict-thinking` | never end a reply while the model is still thinking (splash 1.7.8+); off by default |
 | Loop adapter | `--loop-adapter` | a Looped Qwen4 adapter's folder, local or `OWNER/REPO:FOLDER` (splash 1.7.7+); blank = none |
 | Concurrency limit | `--max-concurrent-requests` | `1`–`8` (`4` (default) omits the flag) |

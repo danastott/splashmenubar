@@ -31,6 +31,7 @@ final class SettingsModel: ObservableObject {
     @Published var cacheHistorySpacing: String
     @Published var loopAdapter: String
     @Published var strictThinking: Bool
+    @Published var pleFileCache: Bool
     @Published var maxConcurrentRequests: Int?
     @Published var samplingDefaults: String
     @Published var activations: String
@@ -169,6 +170,7 @@ final class SettingsModel: ObservableObject {
         cacheHistorySpacing = config.cacheHistorySpacing ?? ""
         loopAdapter = config.loopAdapter ?? ""
         strictThinking = config.strictThinking
+        pleFileCache = config.pleFileCache
         maxConcurrentRequests = config.maxConcurrentRequests
         samplingDefaults = config.samplingDefaults ?? ""
         activations = config.activations ?? "auto"
@@ -248,6 +250,7 @@ final class SettingsModel: ObservableObject {
         c.cacheHistorySpacing = Self.blank(cacheHistorySpacing)
         c.loopAdapter = Self.blank(loopAdapter)
         c.strictThinking = strictThinking
+        c.pleFileCache = pleFileCache
         c.maxConcurrentRequests = maxConcurrentRequests
         c.samplingDefaults = Self.blank(samplingDefaults)
         c.activations = activations == "auto" ? nil : activations
@@ -350,6 +353,7 @@ final class SettingsModel: ObservableObject {
         cacheHistorySpacing = config.cacheHistorySpacing ?? ""
         loopAdapter = config.loopAdapter ?? ""
         strictThinking = config.strictThinking
+        pleFileCache = config.pleFileCache
         maxConcurrentRequests = config.maxConcurrentRequests
         samplingDefaults = config.samplingDefaults ?? ""
         activations = config.activations ?? "auto"
@@ -602,8 +606,14 @@ struct SettingsView: View {
                 Picker("KV format", selection: $settings.kvFormat) {
                     Text("int8 (default)").tag("int8")
                     Text("bf16").tag("bf16")
+                    Text("4-bit (nvfp4)").tag("nvfp4")
                 }
-                .help("--kv-format: storage for the KV cache. int8 (default) uses less memory; bf16 uses more.")
+                .help("--kv-format: storage for the KV cache. int8 (default) uses less memory; bf16 uses more; nvfp4 (splash 1.8.0+) is the 4-bit KV Qwen4-35B-A3B was trained with, in about 0.58 times int8's memory — other models refuse it, so the flag is left off for them.")
+                if settings.kvFormat == "nvfp4" && !SplashModels.takesNVFP4KV(settings.modelID) {
+                    Text("4-bit KV is Qwen4-35B-A3B's — on another model the server starts on int8")
+                        .font(.system(size: 10))
+                        .foregroundColor(.orange)
+                }
                 Picker("State format", selection: $settings.stateFormat) {
                     Text("fp32 (default)").tag("fp32")
                     Text("bf16").tag("bf16")
@@ -670,6 +680,8 @@ struct SettingsView: View {
                 Toggle("Recalibrate Neural Engine", isOn: $settings.recalibrateANE)
                     .disabled(settings.disableANE)
                     .help("--recalibrate-ane: calibrate the Neural Engine's share of long prompts again at every start instead of taking the one this Mac kept. Useful after another app used the Neural Engine heavily — a calibration taken beside a busy Mac keeps a smaller share. Unavailable while the Neural Engine is disabled.")
+                Toggle("PLE file cache", isOn: $settings.pleFileCache)
+                    .help("--ple-file-cache (splash 1.8.0+): an MLX checkpoint's streamed PLE table (Qwen3.8-Flash-Next, Qwen4-35B-A3B) reads its rows' scales and biases through the macOS file cache while the Mac has room for their pages — 1.28 GB of Qwen4-35B-A3B's, outside Max memory — so a row the row cache lacks is one SSD read instead of three. Off by default; a GGUF's rows read uncached either way.")
             } header: {
                 Text("splash serve — advanced")
             } footer: {
