@@ -515,6 +515,53 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertFalse(d.serveArguments.contains("--recalibrate-ane"))
     }
 
+    /// The splash 1.8.0 additions: nvfp4 rides along only on a
+    /// Qwen4-35B-A3B build — splash refuses a start with it on any other
+    /// model, so the app leaves the flag off there — and --ple-file-cache
+    /// on turns the MLX PLE table's file cache on.
+    func testServeArgumentsNVFP4AndPLEFileCache() {
+        // nvfp4 passes on a Qwen4-35B-A3B build, GGUF or MLX.
+        var q = SplashConfig.default
+        q.model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
+        q.kvFormat = "nvfp4"
+        XCTAssertTrue(q.serveArguments.contains("--kv-format"))
+        XCTAssertTrue(q.serveArguments.contains("nvfp4"))
+        q.model = "mlx-community/Qwen4-35B-A3B-4bit"
+        XCTAssertTrue(q.serveArguments.contains("nvfp4"))
+
+        // … and is left off for every other model, which starts on int8.
+        var o = SplashConfig.default
+        o.kvFormat = "nvfp4"
+        XCTAssertFalse(o.serveArguments.contains("--kv-format"))
+
+        // int8's and bf16's pass on any model.
+        var b = SplashConfig.default
+        b.kvFormat = "bf16"
+        XCTAssertTrue(b.serveArguments.contains("bf16"))
+
+        // --ple-file-cache on passes its value; off passes nothing.
+        var p = SplashConfig.default
+        p.pleFileCache = true
+        let a = p.serveArguments
+        XCTAssertTrue(a.contains("--ple-file-cache"))
+        XCTAssertEqual(a[a.firstIndex(of: "--ple-file-cache")! + 1], "on")
+        XCTAssertFalse(SplashConfig.default.serveArguments.contains("--ple-file-cache"))
+    }
+
+    /// splash 1.8.0+ keeps a shared n-gram table beside a split GGUF
+    /// (`ngram/` in ISTA-DASLab's repositories, `engram/` in unsloth's);
+    /// those files are not model quantizations and name no variant.
+    func testGGUFVariantIgnoresNgramTables() {
+        XCTAssertNil(SplashModels.ggufVariant(
+            "repo/snapshots/c/ngram/Qwen4-35B-A3B-ngram-BF16.gguf"))
+        XCTAssertNil(SplashModels.ggufVariant(
+            "repo/snapshots/c/engram/Qwen4-35B-A3B-engram-BF16.gguf"))
+        XCTAssertEqual(
+            SplashModels.ggufVariant(
+                "repo/snapshots/c/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"),
+            "UD-Q4_K_M")
+    }
+
     /// A hand-edited config file can carry an out-of-range concurrency:
     /// load clamps it into splash's 1–8 instead of failing the start.
     func testLoadClampsConcurrency() throws {

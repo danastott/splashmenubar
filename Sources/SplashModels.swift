@@ -159,6 +159,16 @@ enum SplashModels {
         return (String(t[..<colon]), variant.isEmpty ? nil : variant)
     }
 
+    /// Whether `id` is a Qwen4-35B-A3B build — the model whose KV splash
+    /// 1.8.0+ stores as NVFP4 (`--kv-format nvfp4`, the 4-bit KV the model
+    /// was trained with, in about 0.58 times int8's memory). GGUF, MLX and
+    /// looped builds of it count; Qwen3.8-Flash-Next, of the same
+    /// architecture, was not trained for it, and splash refuses the format
+    /// on it.
+    static func takesNVFP4KV(_ id: String) -> Bool {
+        id.lowercased().contains("qwen4-35b-a3b")
+    }
+
     /// Scans the cache once: on-disk size of each downloaded model id, plus
     /// any other GGUF variants of the catalog's repos found there.
     static func scan() -> (sizes: [String: Int64], extras: [KnownModel]) {
@@ -291,9 +301,12 @@ enum SplashModels {
 
     /// Prefixes of file names (or folder names) that are not model
     /// quantizations: vision projectors (`mmproj-*`), speculative-decoding
-    /// drafts (`dspark-*` files, `MTP/` folders with `mtp-*` files) and
-    /// imatrix files.
-    private static let nonModelGGUFPrefixes = ["mmproj", "dspark", "mtp", "imatrix"]
+    /// drafts (`dspark-*` files, `MTP/` folders with `mtp-*` files),
+    /// imatrix files, and the shared n-gram tables splash 1.8.0+ installs
+    /// beside a split GGUF (`ngram/` in ISTA-DASLab's repositories,
+    /// `engram/` in unsloth's).
+    private static let nonModelGGUFPrefixes = ["mmproj", "dspark", "mtp", "imatrix",
+                                               "ngram", "engram"]
 
     private static func isNonModelGGUF(_ name: String) -> Bool {
         let lower = name.lowercased()

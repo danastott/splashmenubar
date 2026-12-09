@@ -212,7 +212,11 @@
 "KV format" = "KV 格式";
 "int8 (default)" = "int8（預設）";
 "bf16" = "bf16";
-"--kv-format: storage for the KV cache. int8 (default) uses less memory; bf16 uses more." = "--kv-format：KV 快取的存儲格式。int8（預設）佔用記憶體更少；bf16 佔用更多。";
+"--kv-format: storage for the KV cache. int8 (default) uses less memory; bf16 uses more; nvfp4 (splash 1.8.0+) is the 4-bit KV Qwen4-35B-A3B was trained with, in about 0.58 times int8's memory — other models refuse it, so the flag is left off for them." = "--kv-format：KV 快取的存儲格式。int8（預設）佔用記憶體更少；bf16 佔用更多；nvfp4（splash 1.8.0+）是 Qwen4-35B-A3B 訓練時使用的 4 位元 KV，記憶體約為 int8 的 0.58 倍——其他模型會拒絕它，因此對它們省略該旗標。";
+"4-bit (nvfp4)" = "4 位元（nvfp4）";
+"4-bit KV is Qwen4-35B-A3B's — on another model the server starts on int8" = "4 位元 KV 是 Qwen4-35B-A3B 的——在其他模型上，伺服器將以 int8 啟動";
+"PLE file cache" = "PLE 檔案快取";
+"--ple-file-cache (splash 1.8.0+): an MLX checkpoint's streamed PLE table (Qwen3.8-Flash-Next, Qwen4-35B-A3B) reads its rows' scales and biases through the macOS file cache while the Mac has room for their pages — 1.28 GB of Qwen4-35B-A3B's, outside Max memory — so a row the row cache lacks is one SSD read instead of three. Off by default; a GGUF's rows read uncached either way." = "--ple-file-cache（splash 1.8.0+）：MLX 檢查點的串流 PLE 表（Qwen3.8-Flash-Next、Qwen4-35B-A3B）會在 Mac 有空間容納其頁面時，透過 macOS 檔案快取讀取列的縮放係數與偏置——Qwen4-35B-A3B 為 1.28 GB，在最大記憶體之外——這樣列快取缺少的列只需一次 SSD 讀取而非三次。預設關閉；GGUF 的列在兩種情況下都不經快取讀取。";
 "State format" = "狀態格式";
 "fp32 (default)" = "fp32（預設）";
 "--state-format: storage for recurrent state. fp32 (default); bf16 halves each state, so memory and the SSD cache hold about twice as many." = "--state-format：循環狀態的存儲格式。fp32（預設）；bf16 將每個狀態減半，因此記憶體和 SSD 快取大約可多容納一倍。";

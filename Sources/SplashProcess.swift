@@ -107,11 +107,12 @@ struct SplashConfig: Codable, Equatable {
     var idleRelease: String?    // --idle-release, e.g. "off" (default 10m)
     var maxContext: String?     // --max-context, e.g. "100K"
     var languageOnly: Bool = false      // --language-only
-    var kvFormat: String?       // --kv-format: "int8" (default) | "bf16"
+    var kvFormat: String?       // --kv-format: "int8" (default) | "bf16" | "nvfp4" (Qwen4-35B-A3B's 4-bit KV, splash 1.8.0+)
     var stateFormat: String?    // --state-format: "fp32" (default) | "bf16"
     var disableANE: Bool = false        // --disable-ane
     var maxCacheDisk: String?   // --max-cache-disk, e.g. "16G" ("0" turns it off)
     var persistentCache: Bool = false   // --persistent-cache
+    var pleFileCache: Bool = false   // --ple-file-cache on (splash 1.8.0+): read an MLX checkpoint's streamed PLE table through the macOS file cache
     var maxConcurrentRequests: Int?     // --max-concurrent-requests, 1–8 (nil = splash's default, 4)
     var samplingDefaults: String?       // --sampling-default pairs: "temperature=0.7 top_p=0.9"
     var activations: String?            // --activations: "bf16" (nil = auto)
@@ -290,6 +291,7 @@ struct SplashConfig: Codable, Equatable {
          cacheHistorySpacing: String? = nil,
          loopAdapter: String? = nil,
          strictThinking: Bool = false,
+         pleFileCache: Bool = false,
          pinModelVersion: Bool = false,
          refreshInterval: Double = 2,
          graphMinutes: Int = 5,
@@ -339,6 +341,7 @@ struct SplashConfig: Codable, Equatable {
         self.cacheHistorySpacing = cacheHistorySpacing
         self.loopAdapter = loopAdapter
         self.strictThinking = strictThinking
+        self.pleFileCache = pleFileCache
         self.pinModelVersion = pinModelVersion
         self.refreshInterval = refreshInterval
         self.graphMinutes = graphMinutes
@@ -396,6 +399,7 @@ struct SplashConfig: Codable, Equatable {
         cacheHistorySpacing = try c.decodeIfPresent(String.self, forKey: .cacheHistorySpacing)
         loopAdapter = try c.decodeIfPresent(String.self, forKey: .loopAdapter)
         strictThinking = try c.decodeIfPresent(Bool.self, forKey: .strictThinking) ?? false
+        pleFileCache = try c.decodeIfPresent(Bool.self, forKey: .pleFileCache) ?? false
         pinModelVersion = try c.decodeIfPresent(Bool.self, forKey: .pinModelVersion) ?? false
         let interval = try c.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 2
         refreshInterval = min(max(interval, 0.25), 60)
@@ -517,13 +521,21 @@ struct SplashConfig: Codable, Equatable {
         if let v = clean(idleRelease) { args += ["--idle-release", v] }
         if let v = clean(maxContext) { args += ["--max-context", v] }
         if languageOnly { args.append("--language-only") }
-        if let v = clean(kvFormat) { args += ["--kv-format", v] }
+        // NVFP4 is the 4-bit KV Qwen4-35B-A3B was trained with; splash
+        // refuses a start with it on any other model, so a 4-bit choice
+        // made there leaves the command line of every other model, which
+        // starts on int8 (splash 1.8.0+).
+        if let v = clean(kvFormat),
+           v.lowercased() != "nvfp4" || SplashModels.takesNVFP4KV(model) {
+            args += ["--kv-format", v]
+        }
         if let v = clean(stateFormat) { args += ["--state-format", v] }
         if disableANE { args.append("--disable-ane") }
         if let v = clean(maxCacheDisk) { args += ["--max-cache-disk", v] }
         if let v = clean(cacheHistorySpacing) { args += ["--cache-history-spacing", v] }
         if let v = clean(loopAdapter) { args += ["--loop-adapter", v] }
         if strictThinking { args.append("--strict-thinking") }
+        if pleFileCache { args += ["--ple-file-cache", "on"] }
         if persistentCache { args.append("--persistent-cache") }
         if let n = maxConcurrentRequests { args += ["--max-concurrent-requests", String(n)] }
         // One --sampling-default per NAME=VALUE pair; splash checks the

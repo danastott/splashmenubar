@@ -212,7 +212,11 @@
 "KV format" = "KV-formaat";
 "int8 (default)" = "int8 (standaard)";
 "bf16" = "bf16";
-"--kv-format: storage for the KV cache. int8 (default) uses less memory; bf16 uses more." = "--kv-format: opslag voor de KV-cache. int8 (standaard) gebruikt minder geheugen; bf16 meer.";
+"--kv-format: storage for the KV cache. int8 (default) uses less memory; bf16 uses more; nvfp4 (splash 1.8.0+) is the 4-bit KV Qwen4-35B-A3B was trained with, in about 0.58 times int8's memory — other models refuse it, so the flag is left off for them." = "--kv-format: opslag voor de KV-cache. int8 (standaard) gebruikt minder geheugen; bf16 meer; nvfp4 (splash 1.8.0+) is de 4-bit KV waarmee Qwen4-35B-A3B is getraind, bij ongeveer 0,58 keer het geheugen van int8 — andere modellen weigeren het, dus de vlag blijft voor hen weg.";
+"4-bit (nvfp4)" = "4-bit (nvfp4)";
+"4-bit KV is Qwen4-35B-A3B's — on another model the server starts on int8" = "4-bit KV is die van Qwen4-35B-A3B — bij een ander model start de server met int8";
+"PLE file cache" = "PLE-bestandscache";
+"--ple-file-cache (splash 1.8.0+): an MLX checkpoint's streamed PLE table (Qwen3.8-Flash-Next, Qwen4-35B-A3B) reads its rows' scales and biases through the macOS file cache while the Mac has room for their pages — 1.28 GB of Qwen4-35B-A3B's, outside Max memory — so a row the row cache lacks is one SSD read instead of three. Off by default; a GGUF's rows read uncached either way." = "--ple-file-cache (splash 1.8.0+): de gestreamde PLE-tabel van een MLX-checkpoint (Qwen3.8-Flash-Next, Qwen4-35B-A3B) leest de schalen en biased van zijn rijen via de macOS-bestandscache zolang de Mac ruimte heeft voor hun pagina's — 1,28 GB bij Qwen4-35B-A3B, buiten het max-geheugen — zodat een rij die de rijcache mist één SSD-lezing is in plaats van drie. Standaard uit; de rijen van een GGUF worden in beide gevallen ongecacheerd gelezen.";
 "State format" = "Staatformaat";
 "fp32 (default)" = "fp32 (standaard)";
 "--state-format: storage for recurrent state. fp32 (default); bf16 halves each state, so memory and the SSD cache hold about twice as many." = "--state-format: opslag voor recurrente staat. fp32 (standaard); bf16 halveert elke staat, dus geheugen en SSD-cache houden ongeveer het dubbel.";

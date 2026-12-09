@@ -212,7 +212,11 @@
 "KV format" = "KV biçimi";
 "int8 (default)" = "int8 (varsayılan)";
 "bf16" = "bf16";
-"--kv-format: storage for the KV cache. int8 (default) uses less memory; bf16 uses more." = "--kv-format: KV önbelleği için depolama. int8 (varsayılan) daha az bellek kullanır; bf16 daha fazla.";
+"--kv-format: storage for the KV cache. int8 (default) uses less memory; bf16 uses more; nvfp4 (splash 1.8.0+) is the 4-bit KV Qwen4-35B-A3B was trained with, in about 0.58 times int8's memory — other models refuse it, so the flag is left off for them." = "--kv-format: KV önbelleği için depolama. int8 (varsayılan) daha az bellek kullanır; bf16 daha fazla; nvfp4 (splash 1.8.0+), Qwen4-35B-A3B'in eğitildiği 4-bit KV'dir ve int8'in belleğinin yaklaşık 0,58 katıdır — diğer modeller bunu reddettiği için bayrak onlarda atlanır.";
+"4-bit (nvfp4)" = "4-bit (nvfp4)";
+"4-bit KV is Qwen4-35B-A3B's — on another model the server starts on int8" = "4-bit KV, Qwen4-35B-A3B'in Kendisidir — başka bir modelde sunucu int8 ile başlar";
+"PLE file cache" = "PLE dosya önbelleği";
+"--ple-file-cache (splash 1.8.0+): an MLX checkpoint's streamed PLE table (Qwen3.8-Flash-Next, Qwen4-35B-A3B) reads its rows' scales and biases through the macOS file cache while the Mac has room for their pages — 1.28 GB of Qwen4-35B-A3B's, outside Max memory — so a row the row cache lacks is one SSD read instead of three. Off by default; a GGUF's rows read uncached either way." = "--ple-file-cache (splash 1.8.0+): bir MLX checkpoint'inin akışlı PLE tablosu (Qwen3.8-Flash-Next, Qwen4-35B-A3B), Mac'in sayfaları için yeterli yer olduğu sürece satırların ölçeklerini ve sapmalarını macOS dosya önbelleği üzerinden okur — Qwen4-35B-A3B için 1,28 GB, en fazla belleğin dışında — böylece satır önbelleğinde olmayan bir satır üç yerine bir SSD okuması olur. Varsayılan olarak kapalı; GGUF'un satırları her iki durumda da önbelleksiz okunur.";
 "State format" = "Durum biçimi";
 "fp32 (default)" = "fp32 (varsayılan)";
 "--state-format: storage for recurrent state. fp32 (default); bf16 halves each state, so memory and the SSD cache hold about twice as many." = "--state-format: yinelemeli durum için depolama. fp32 (varsayılan); bf16 her durumu yarıya indirir, böylece bellek ve SSD önbelleği yaklaşık iki katı tutar.";
