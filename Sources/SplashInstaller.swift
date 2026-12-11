@@ -211,9 +211,10 @@ enum SplashInstaller {
         }
     }
 
-    /// Parses a GitHub `releases/latest` payload: the v-stripped tag and
-    /// the .dmg assets with their digests (the "sha256:" prefix stripped,
-    /// lowercased); nil on a parse failure.
+    /// Parses a GitHub `releases/latest` payload: the v-stripped tag, the
+    /// .dmg assets with their digests (the "sha256:" prefix stripped,
+    /// lowercased), and the SHA256SUMS manifest's URL when the release
+    /// publishes one; nil on a parse failure.
     static func parseGitHubRelease(_ data: Data) -> GitHubRelease? {
         struct Asset: Decodable {
             let name: String?
@@ -229,8 +230,21 @@ enum SplashInstaller {
               var tag = release.tag_name, !tag.isEmpty else { return nil }
         if tag.hasPrefix("v") { tag.removeFirst() }   // tolerate v-prefixed tags
         var assets: [DmgAsset] = []
-        for asset in release.assets ?? [] where asset.name?.hasSuffix(".dmg") == true {
-            guard let name = asset.name,
+        var checksumsURL: URL?
+        for asset in release.assets ?? [] {
+            // The manifest vouches for images whose assets carry no
+            // per-asset digest. It is not a .dmg, so it never joins
+            // `assets`; the DMG flows read it from here instead. (Searching
+            // the .dmg-filtered list for it is what made the fallback
+            // unreachable — verifiable releases were refused.)
+            if asset.name == "SHA256SUMS",
+               let raw = asset.browser_download_url,
+               let url = URL(string: raw) {
+                checksumsURL = url
+                continue
+            }
+            guard asset.name?.hasSuffix(".dmg") == true,
+                  let name = asset.name,
                   let raw = asset.browser_download_url,
                   let url = URL(string: raw) else { continue }
             var sha: String?
@@ -240,7 +254,7 @@ enum SplashInstaller {
             }
             assets.append(DmgAsset(name: name, url: url, size: asset.size, sha256: sha))
         }
-        return GitHubRelease(version: tag, assets: assets)
+        return GitHubRelease(version: tag, assets: assets, checksumsURL: checksumsURL)
     }
 
     /// The sha256 a release's SHA256SUMS asset lists for `fileName`
@@ -254,6 +268,22 @@ enum SplashInstaller {
             }
         }
         return nil
+    }
+
+    /// The sha256 to verify a DMG asset against: its per-asset digest when
+    /// the release lists one, else the digest the release's SHA256SUMS
+    /// manifest lists for it (fetched through `fetch`). Throws `.unverified`
+    /// when neither vouches for the image — installing unverified is
+    /// refused.
+    static func verifiedChecksum(for asset: DmgAsset, in release: GitHubRelease,
+                                 fetch: (URL) async throws -> Data) async throws -> String {
+        if let sha = asset.sha256 { return sha }
+        guard let sumsURL = release.checksumsURL,
+              let data = try? await fetch(sumsURL),
+              let sha = sha256FromSums(data, fileName: asset.name) else {
+            throw DmgInstall.Failure.unverified
+        }
+        return sha
     }
 
     /// Newest splash release (version + DMG assets), nil on any failure.
@@ -525,16 +555,12 @@ final class InstallModel: ObservableObject {
                 // Older releases may not list a per-asset digest; the
                 // release's SHA256SUMS asset vouches for the image. Without
                 // either, installing unverified is refused.
-                var asset = selected
-                if asset.sha256 == nil {
-                    guard let sums = release.assets.first(where: { $0.name == "SHA256SUMS" }),
-                          let (data, _) = try? await URLSession.shared.data(from: sums.url),
-                          let sha = SplashInstaller.sha256FromSums(data, fileName: asset.name) else {
-                        throw DmgInstall.Failure.unverified
-                    }
-                    asset = DmgAsset(name: asset.name, url: asset.url,
-                                     size: asset.size, sha256: sha)
+                let sha = try await SplashInstaller.verifiedChecksum(
+                    for: selected, in: release) { url in
+                    try await URLSession.shared.data(from: url).0
                 }
+                let asset = DmgAsset(name: selected.name, url: selected.url,
+                                     size: selected.size, sha256: sha)
                 try await run.run(asset: asset,
                                   payloadApp: work.payloadApp,
                                   destination: work.destination,

@@ -97,6 +97,50 @@ final class MetricsViewTests: XCTestCase {
         XCTAssertEqual(view(store).tpsAverage, 40)
     }
 
+    /// Runs `body` off the main thread and fails if it doesn't finish
+    /// within `timeout` — the shape a hang regression needs: a test that
+    /// wedges instead of failing would time out CI without pointing
+    /// anywhere. (A hung helper thread is harmless here; the process exits
+    /// after the run.)
+    private func assertTerminates(within timeout: TimeInterval,
+                                  _ body: @escaping () -> Void) {
+        let done = DispatchSemaphore(value: 0)
+        let work = DispatchWorkItem { body(); done.signal() }
+        DispatchQueue.global().async(execute: work)
+        if done.wait(timeout: .now() + timeout) == .timedOut {
+            XCTFail("did not finish within \(timeout)s — infinite loop")
+        }
+    }
+
+    func testSparklineAxisTerminatesOnDegenerateInput() {
+        // Each of these used to hang the main thread inside axis's stride:
+        // ±∞/NaN slipped past (or bypassed) the `> 0` guard, values near
+        // the Double max overflowed `top` to +∞, and a denormal's step
+        // collapsed to 0. All degrade to the default axis now. (JSON can
+        // carry the huge-finite cases; JSONDecoder rejects ±∞/NaN outright,
+        // so the store's isFinite gate is defense against future sources.)
+        let degenerate: [(String, Double)] = [
+            ("+infinity", .infinity),
+            ("-infinity", -.infinity),
+            ("NaN", .nan),
+            ("Double max overflows the axis top", .greatestFiniteMagnitude),
+            ("denormal", .leastNonzeroMagnitude),
+        ]
+        for (label, value) in degenerate {
+            assertTerminates(within: 2) {
+                let axis = Sparkline.axis(for: value)
+                XCTAssertEqual(axis.max, 1, "\(label): expected the default axis")
+                XCTAssertEqual(axis.ticks, [0, 0.5, 1], label)
+            }
+        }
+    }
+
+    func testSparklineAxisNormalPathUnchanged() {
+        let axis = Sparkline.axis(for: 180)
+        XCTAssertEqual(axis.max, 200)
+        XCTAssertEqual(axis.ticks, [0, 50, 100, 150, 200])
+    }
+
     func testAppUpdateAvailableOnlyForNewerReleases() {
         let store = makeStore()
         store.appInstalledVersion = "1.0.3"

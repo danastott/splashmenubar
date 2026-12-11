@@ -686,11 +686,16 @@ final class SplashProcess {
                 // the signal number (15 = SIGTERM, 9 = SIGKILL), not a code.
                 let info = CrashInfo(code: finished.terminationStatus,
                                      bySignal: finished.terminationReason == .uncaughtSignal)
-                self.setState(.crashed(info))
+                // Schedule the restart before announcing the crash: the
+                // crash banner's guard checks autoRestartScheduled as
+                // .crashed is delivered, and announcing first would banner
+                // "the server is stopped" for a server auto-restart is
+                // about to bring back.
                 if self.lastConfig.autoRestart,
                    self.autoRestartStreak < Self.maxAutoRestarts {
                     self.maybeScheduleAutoRestart()
                 }
+                self.setState(.crashed(info))
             }
         }
         self.proc = p

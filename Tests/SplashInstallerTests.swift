@@ -265,6 +265,10 @@ final class SplashInstallerTests: XCTestCase {
         XCTAssertEqual(release.version, "1.7.6")            // v stripped
         // Only the .dmg assets survive.
         XCTAssertEqual(release.assets.map(\.name), ["Splash-1.7.6.dmg", "Splash.dmg"])
+        // The manifest is kept separately: it vouches for images with no
+        // per-asset digest, and is not itself a .dmg.
+        XCTAssertEqual(release.checksumsURL,
+                       URL(string: "https://example.com/SHA256SUMS"))
         XCTAssertEqual(release.assets[0].sha256, "bb22")    // prefix stripped, lowercased
         XCTAssertNil(release.assets[1].sha256)              // older releases may carry none
         XCTAssertEqual(release.assets[0].size, 200)
@@ -275,6 +279,71 @@ final class SplashInstallerTests: XCTestCase {
         XCTAssertNil(release.asset(named: ["Nope-@V.dmg"]))
         // Garbage: nil.
         XCTAssertNil(SplashInstaller.parseGitHubRelease(Data("not json".utf8)))
+    }
+
+    func testVerifiedChecksumPrefersPerAssetDigest() async throws {
+        let json = """
+        {"tag_name": "v1.7.6", "assets": [
+          {"name": "Splash-1.7.6.dmg",
+           "browser_download_url": "https://example.com/Splash-1.7.6.dmg",
+           "digest": "sha256:BB22"}
+        ]}
+        """
+        let release = try XCTUnwrap(SplashInstaller.parseGitHubRelease(Data(json.utf8)))
+        let asset = try XCTUnwrap(release.asset(named: ["Splash-@V.dmg"]))
+        let sha = try await SplashInstaller.verifiedChecksum(for: asset, in: release) { _ in
+            XCTFail("the manifest must not be fetched when the asset carries a digest")
+            return Data()
+        }
+        XCTAssertEqual(sha, "bb22")
+    }
+
+    /// Regression: the fallback searched for SHA256SUMS inside the
+    /// .dmg-filtered asset list, where it never appeared — every release
+    /// without a per-asset digest was refused as unverified even though it
+    /// published a usable manifest.
+    func testVerifiedChecksumFallsBackToSumsManifest() async throws {
+        let json = """
+        {"tag_name": "v1.7.6", "assets": [
+          {"name": "Splash-1.7.6.dmg",
+           "browser_download_url": "https://example.com/Splash-1.7.6.dmg"},
+          {"name": "SHA256SUMS",
+           "browser_download_url": "https://example.com/SHA256SUMS"}
+        ]}
+        """
+        let release = try XCTUnwrap(SplashInstaller.parseGitHubRelease(Data(json.utf8)))
+        let asset = try XCTUnwrap(release.asset(named: ["Splash-@V.dmg"]))
+        XCTAssertNil(asset.sha256, "the fixture must exercise the fallback path")
+        let sums = Data(("E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+            + "  Splash-1.7.6.dmg\n").utf8)
+        let sha = try await SplashInstaller.verifiedChecksum(for: asset, in: release) { _ in sums }
+        XCTAssertEqual(sha, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                       "resolved from the manifest, lowercased")
+    }
+
+    func testVerifiedChecksumRefusesWithoutVouching() async throws {
+        // No digest and no manifest at all.
+        let bare = try XCTUnwrap(SplashInstaller.parseGitHubRelease(Data(
+            #"{"tag_name":"v1.7.6","assets":[{"name":"Splash-1.7.6.dmg","browser_download_url":"https://example.com/Splash-1.7.6.dmg"}]}"#.utf8)))
+        let asset = try XCTUnwrap(bare.asset(named: ["Splash-@V.dmg"]))
+        do {
+            _ = try await SplashInstaller.verifiedChecksum(for: asset, in: bare) { _ in Data() }
+            XCTFail("must refuse: nothing vouches for the image")
+        } catch DmgInstall.Failure.unverified {
+            // expected
+        }
+        // A manifest that doesn't list the file is no vouch either.
+        let listed = try XCTUnwrap(SplashInstaller.parseGitHubRelease(Data(
+            #"{"tag_name":"v1.7.6","assets":[{"name":"Splash-1.7.6.dmg","browser_download_url":"https://example.com/Splash-1.7.6.dmg"},{"name":"SHA256SUMS","browser_download_url":"https://example.com/SHA256SUMS"}]}"#.utf8)))
+        let other = try XCTUnwrap(listed.asset(named: ["Splash-@V.dmg"]))
+        do {
+            _ = try await SplashInstaller.verifiedChecksum(for: other, in: listed) { _ in
+                Data("aa11  Other.dmg\n".utf8)
+            }
+            XCTFail("must refuse: the manifest doesn't list the image")
+        } catch DmgInstall.Failure.unverified {
+            // expected
+        }
     }
 
     func testAppBundleVersionOfPath() throws {

@@ -1707,14 +1707,22 @@ struct Sparkline: View {
     }
 
     /// A 0-based axis whose top is a round number at or above `maxValue`,
-    /// with 3–5 ticks at a 1/2/2.5/5 × 10ⁿ step.
+    /// with 3–5 ticks at a 1/2/2.5/5 × 10ⁿ step. Degenerate inputs (±∞,
+    /// NaN, values whose `top` would overflow, denormals whose step
+    /// collapses to 0) degrade to the default axis: they used to make
+    /// `stride(from:through:by:)` never terminate, freezing the main
+    /// thread — one bad poll value could hang the whole flyout.
     static func axis(for maxValue: Double) -> (max: Double, ticks: [Double]) {
-        guard maxValue > 0 else { return (1, [0, 0.5, 1]) }
+        guard maxValue.isFinite, maxValue > 0 else { return (1, [0, 0.5, 1]) }
         let rough = maxValue / 4
         let mag = pow(10, floor(log10(rough)))
         let step = [1, 2, 2.5, 5, 10].map { $0 * mag }.first { $0 >= rough } ?? 10 * mag
         let top = (maxValue / step).rounded(.up) * step
-        let ticks = stride(from: 0, through: top + step / 2, by: step).map { $0 }
+        let through = top + step / 2
+        // `top` overflows to +∞ for values near the Double max, and a
+        // collapsed step makes it NaN; either way the bound is not finite.
+        guard through.isFinite else { return (1, [0, 0.5, 1]) }
+        let ticks = stride(from: 0, through: through, by: step).map { $0 }
         return (top, ticks)
     }
 

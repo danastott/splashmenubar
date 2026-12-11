@@ -109,6 +109,108 @@ final class SplashProcessTests: XCTestCase {
         pid_t(serverProc!.processIdentifier)
     }
 
+    /// A fake DMG-install Splash.app whose bundled python exits 7:
+    /// `serveLaunch` runs it as the child, and its unexpected exit is the
+    /// crash under test. Everything `appBundle()` validates is present, and
+    /// the CLI path stays off (an empty search path), so the machine's real
+    /// splash can never be launched.
+    private func useCrashingFakeInstall() throws {
+        let empty = (prefix as NSString).appendingPathComponent("empty")
+        try FileManager.default.createDirectory(atPath: empty,
+                                                withIntermediateDirectories: true)
+        SplashInstaller.searchPathOverride = [empty]
+
+        let contents = (prefix as NSString).appendingPathComponent("Splash.app/Contents")
+        try FileManager.default.createDirectory(atPath: contents,
+                                                withIntermediateDirectories: true)
+        let plist = try PropertyListSerialization.data(
+            fromPropertyList: ["CFBundleIdentifier": "ai.inco.splash",
+                               "CFBundleShortVersionString": "1.7.6"],
+            format: .xml, options: 0)
+        try plist.write(to: URL(fileURLWithPath: contents)
+            .appendingPathComponent("Info.plist"))
+        let stack = contents + "/Resources/splash"
+        try FileManager.default.createDirectory(
+            atPath: stack + "/install", withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            atPath: stack + "/python/bin", withIntermediateDirectories: true)
+        try "{}".write(toFile: stack + "/release.json",
+                       atomically: true, encoding: .utf8)
+        try "#!/bin/sh\n".write(toFile: stack + "/install/launcher.py",
+                                atomically: true, encoding: .utf8)
+        let python = stack + "/python/bin/python3"
+        try "#!/bin/sh\nexit 7\n".write(toFile: python,
+                                        atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755],
+                                              ofItemAtPath: python)
+        SplashInstaller.appBundleRoots = [URL(fileURLWithPath: prefix)]
+    }
+
+    /// The crash banner (AppDelegate.onState) checks `autoRestartScheduled`
+    /// as `.crashed` is delivered — setState fires onState synchronously.
+    /// The restart token must be set BEFORE `setState(.crashed)`, or every
+    /// crash falsely notifies "the server is stopped" seconds before
+    /// auto-restart brings it back. (The guard was dead code: the token was
+    /// set after the notification had already fired.)
+    func testAutoRestartTokenSetBeforeCrashState() throws {
+        try useCrashingFakeInstall()
+        defer {
+            SplashInstaller.searchPathOverride = nil
+            SplashInstaller.appBundleRoots = nil
+        }
+        var config = SplashConfig.default
+        config.autoRestart = true
+        config.port = 45_987        // unused: the restart's port probe finds nothing
+
+        let proc = SplashProcess()
+        var scheduledAtCrash: Bool?
+        let crashed = expectation(description: ".crashed delivered")
+        proc.onState = { state in
+            if case .crashed = state {
+                scheduledAtCrash = proc.autoRestartScheduled
+                crashed.fulfill()
+            }
+        }
+        proc.start(config)
+        wait(for: [crashed], timeout: 10)
+        // Cancel the pending 2 s restart before it fires.
+        proc.stop()
+        XCTAssertEqual(scheduledAtCrash, true,
+                       ("auto-restart must be scheduled before .crashed is "
+                        + "delivered, or the crash banner fires for a server "
+                        + "that is about to restart"))
+    }
+
+    /// …and the flip side: with auto-restart off nothing is scheduled, so
+    /// the crash banner is right to fire.
+    func testNoAutoRestartScheduledWhenDisabled() throws {
+        try useCrashingFakeInstall()
+        defer {
+            SplashInstaller.searchPathOverride = nil
+            SplashInstaller.appBundleRoots = nil
+        }
+        var config = SplashConfig.default
+        config.autoRestart = false
+        config.port = 45_986
+
+        let proc = SplashProcess()
+        var scheduledAtCrash: Bool?
+        let crashed = expectation(description: ".crashed delivered")
+        proc.onState = { state in
+            if case .crashed = state {
+                scheduledAtCrash = proc.autoRestartScheduled
+                crashed.fulfill()
+            }
+        }
+        proc.start(config)
+        wait(for: [crashed], timeout: 10)
+        XCTAssertEqual(scheduledAtCrash, false,
+                       ("nothing may be scheduled when auto-restart is off — "
+                        + "the crash banner is the user's only signal then"))
+        // No token, no pending restart, and the child is already gone:
+        // nothing to clean up.
+    }
+
     func testServerVersionFromPrefix() {
         XCTAssertEqual(SplashProcess.serverVersion(pid: serverPID), "9.9.9")
     }

@@ -527,7 +527,10 @@ final class MetricsStore: ObservableObject {
         // scheduler reports a decoding request.
         let batch = m?.current_decode_batch
         let decodingNow = doc.scheduler?.decoding.map { $0 > 0 } ?? true
-        if decodingNow, let batch, batch.valid == true, let tps = batch.tokens_per_second, tps > 0 {
+        // Finite as well as positive: a ±∞/NaN tps would poison the graph
+        // history and the axis math downstream.
+        if decodingNow, let batch, batch.valid == true, let tps = batch.tokens_per_second,
+           tps.isFinite, tps > 0 {
             liveTokensPerSecond = tps
         } else {
             liveTokensPerSecond = nil
@@ -536,7 +539,7 @@ final class MetricsStore: ObservableObject {
         // prefill ends: live only while the scheduler reports prefilling.
         let prefillingNow = doc.scheduler?.prefilling.map { $0 > 0 } ?? false
         if prefillingNow, let b = m?.current_prefill_batch, b.valid == true,
-           let tps = b.tokens_per_second, tps > 0 {
+           let tps = b.tokens_per_second, tps.isFinite, tps > 0 {
             livePrefillTokensPerSecond = tps
         } else {
             livePrefillTokensPerSecond = nil

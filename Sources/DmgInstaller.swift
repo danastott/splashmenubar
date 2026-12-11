@@ -16,6 +16,10 @@ struct DmgAsset: Equatable {
 struct GitHubRelease: Equatable {
     let version: String
     let assets: [DmgAsset]
+    /// The release's SHA256SUMS manifest, when it publishes one: the
+    /// fallback that vouches for images whose .dmg assets carry no
+    /// per-asset digest. Kept out of `assets`, which holds only .dmg files.
+    var checksumsURL: URL?
 
     /// The first asset whose name matches `names` in the order given, with
     /// `@V` standing for the release's version (e.g. "Splash-@V.dmg",
