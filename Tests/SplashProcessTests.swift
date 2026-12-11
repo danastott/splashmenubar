@@ -109,12 +109,12 @@ final class SplashProcessTests: XCTestCase {
         pid_t(serverProc!.processIdentifier)
     }
 
-    /// A fake DMG-install Splash.app whose bundled python exits 7:
-    /// `serveLaunch` runs it as the child, and its unexpected exit is the
-    /// crash under test. Everything `appBundle()` validates is present, and
-    /// the CLI path stays off (an empty search path), so the machine's real
-    /// splash can never be launched.
-    private func useCrashingFakeInstall() throws {
+    /// Builds the fake DMG-install Splash.app the crash tests launch from:
+    /// everything `appBundle()` validates is present, and the CLI path stays
+    /// off (an empty search path), so the machine's real splash can never be
+    /// launched. The bundled "python" — the wrapper `serveLaunch` runs as the
+    /// child — runs `pythonScript`.
+    private func makeFakeSplashBundle(pythonScript: String) throws {
         let empty = (prefix as NSString).appendingPathComponent("empty")
         try FileManager.default.createDirectory(atPath: empty,
                                                 withIntermediateDirectories: true)
@@ -139,11 +139,98 @@ final class SplashProcessTests: XCTestCase {
         try "#!/bin/sh\n".write(toFile: stack + "/install/launcher.py",
                                 atomically: true, encoding: .utf8)
         let python = stack + "/python/bin/python3"
-        try "#!/bin/sh\nexit 7\n".write(toFile: python,
-                                        atomically: true, encoding: .utf8)
+        try pythonScript.write(toFile: python,
+                               atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755],
                                               ofItemAtPath: python)
         SplashInstaller.appBundleRoots = [URL(fileURLWithPath: prefix)]
+    }
+
+    /// A fake DMG-install Splash.app whose bundled python exits 7:
+    /// `serveLaunch` runs it as the child, and its unexpected exit is the
+    /// crash under test.
+    private func useCrashingFakeInstall() throws {
+        try makeFakeSplashBundle(pythonScript: "#!/bin/sh\nexit 7\n")
+    }
+
+    /// A fake DMG-install Splash.app whose wrapper records its own pid and
+    /// its engine child's pid, spawns the engine (the engineExecutable
+    /// fixture, a splash command line), then waits — alive until the test
+    /// kills it. The unexpected-exit orphan scenario: the engine outlives
+    /// the wrapper and is reparented to launchd.
+    private func useOrphaningFakeInstall() throws {
+        // `prefix` and `engineExecutable` are implicitly-unwrapped optionals:
+        // interpolating one directly embeds `Optional("…")` in the script
+        // instead of the path, so unwrap them into plain Strings first.
+        let wrapperPIDFile = (prefix as NSString).appendingPathComponent("wrapper.pid")
+        let enginePIDFile = (prefix as NSString).appendingPathComponent("engine.pid")
+        let engine = engineExecutable!
+        let script = "#!/bin/sh\n"
+            + "echo $$ > \"\(wrapperPIDFile)\"\n"
+            + "\"\(engine)\" --port 8123 300 &\n"
+            + "echo $! > \"\(enginePIDFile)\"\n"
+            + "wait\n"
+        try makeFakeSplashBundle(pythonScript: script)
+    }
+
+    /// A fake DMG-install Splash.app whose wrapper spawns a wide tree of
+    /// leaf children and then waits: gives the stop test a child with a
+    /// known, non-trivial descendant tree to sweep.
+    private func useWideTreeFakeInstall() throws {
+        // Unwrap the implicitly-unwrapped `prefix` (see useOrphaningFakeInstall).
+        let wrapperPIDFile = (prefix as NSString).appendingPathComponent("wrapper.pid")
+        let script = "#!/bin/sh\n"
+            + "echo $$ > \"\(wrapperPIDFile)\"\n"
+            + "i=0\n"
+            + "while [ $i -lt 20 ]; do\n"
+            + "    sleep 300 &\n"
+            + "    i=$((i+1))\n"
+            + "done\n"
+            + "wait\n"
+        try makeFakeSplashBundle(pythonScript: script)
+    }
+
+    /// Waits for the fake install's wrapper to write a pid file, and returns
+    /// the pid it names. Polls, so the test never races the wrapper's
+    /// startup.
+    private func waitForPIDFile(_ name: String,
+                                timeout: TimeInterval = 10) throws -> pid_t {
+        let path = (prefix as NSString).appendingPathComponent(name)
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if let s = try? String(contentsOfFile: path, encoding: .utf8),
+               let pid = pid_t(s.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                return pid
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        throw NSError(domain: "SplashProcessTests", code: 1,
+                      userInfo: [NSLocalizedDescriptionKey:
+                          "the fake install's wrapper never wrote \(name)"])
+    }
+
+    /// The direct children of `pid` (best effort; used for test cleanup).
+    private func childPIDs(of pid: pid_t) -> [pid_t] {
+        guard let out = SplashProcess.runCapture("/usr/bin/pgrep", ["-P", "\(pid)"])
+        else { return [] }
+        return out.split(separator: "\n").compactMap {
+            pid_t($0.trimmingCharacters(in: .whitespaces))
+        }
+    }
+
+    /// Waits until `pid` has at least `count` direct children, so a test can
+    /// rely on the tree it is about to measure being fully built. Returns
+    /// the children found (fewer than `count` if the timeout hit first).
+    private func waitForChildCount(of pid: pid_t, count: Int,
+                                   timeout: TimeInterval = 10) -> [pid_t] {
+        let deadline = Date().addingTimeInterval(timeout)
+        var kids: [pid_t] = []
+        while Date() < deadline {
+            kids = childPIDs(of: pid)
+            if kids.count >= count { return kids }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        return kids
     }
 
     /// The crash banner (AppDelegate.onState) checks `autoRestartScheduled`
@@ -209,6 +296,127 @@ final class SplashProcessTests: XCTestCase {
                         + "the crash banner is the user's only signal then"))
         // No token, no pending restart, and the child is already gone:
         // nothing to clean up.
+    }
+
+    /// M1: an unexpected wrapper exit must not orphan the engine. The
+    /// periodic sweep records the engine while the wrapper still owns it;
+    /// when the wrapper then dies unexpectedly, the engine — reparented to
+    /// launchd, invisible to `pgrep -P`, the port probe, and the serve
+    /// record alike — is killed from that snapshot, before anything spawns
+    /// a replacement behind it (which would double GPU/RAM).
+    func testUnexpectedExitKillsRecordedEngineTree() throws {
+        try useOrphaningFakeInstall()
+        defer {
+            SplashInstaller.searchPathOverride = nil
+            SplashInstaller.appBundleRoots = nil
+        }
+        var config = SplashConfig.default
+        config.autoRestart = false   // isolate the orphan kill from the restart path
+        config.port = 45_985         // nothing listens here
+
+        let proc = SplashProcess()
+        let crashed = expectation(description: ".crashed delivered")
+        proc.onState = { state in
+            if case .crashed = state { crashed.fulfill() }
+        }
+        proc.start(config)
+
+        let wrapperPID = try waitForPIDFile("wrapper.pid")
+        var capturedEnginePID: pid_t?
+        var engineKids: [pid_t] = []
+        defer {
+            // Best effort: the wrapper (if the test failed before the
+            // crash), the engine (if the kill never landed), and the
+            // engine's `sleep` grandchildren — orphaned once it dies and
+            // not splash processes, so nothing else reaps them.
+            kill(wrapperPID, SIGKILL)
+            if let e = capturedEnginePID {
+                kill(e, SIGTERM)
+                for kid in engineKids { kill(kid, SIGTERM) }
+            }
+        }
+        capturedEnginePID = try waitForPIDFile("engine.pid")
+        let enginePID = capturedEnginePID!
+
+        // What the 25 s timer does in production: record the engine while
+        // the wrapper still owns it.
+        proc.sweepEngineTree()
+        XCTAssertTrue(proc.recordedEngineTree.contains(enginePID),
+                      "the sweep must record the engine while the wrapper is alive")
+        // Capture the engine's children now that it is definitely up.
+        engineKids = childPIDs(of: enginePID)
+
+        // The wrapper dies unexpectedly (SIGKILL — the crash the finding
+        // describes). Its engine is reparented to launchd: pgrep -P can no
+        // longer find it, and neither the port probe nor the serve record
+        // sees it either.
+        XCTAssertEqual(kill(wrapperPID, SIGKILL), 0)
+        wait(for: [crashed], timeout: 10)
+
+        // The unexpected-exit path kills the recorded tree: the engine is
+        // gone even though nothing could find it after the reparent.
+        var engineGone = false
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            if kill(enginePID, 0) != 0 { engineGone = true; break }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertTrue(engineGone,
+                      "the recorded engine must be killed on the unexpected exit")
+    }
+
+    /// M2: stop() must not block the calling thread on the tree sweep. The
+    /// sweep (a pgrep fork per level) runs on a utility queue and the
+    /// SIGTERM only follows it there, so stop() returns while the child is
+    /// still running — the menu's Stop/Restart stay responsive.
+    func testStopSweepsTreeOffTheCallingThread() throws {
+        try useWideTreeFakeInstall()
+        defer {
+            SplashInstaller.searchPathOverride = nil
+            SplashInstaller.appBundleRoots = nil
+        }
+        var config = SplashConfig.default
+        config.autoRestart = false
+        config.port = 45_984         // nothing listens here
+
+        let proc = SplashProcess()
+        let stopped = expectation(description: ".stopped delivered")
+        proc.onState = { state in
+            if state == .stopped { stopped.fulfill() }
+        }
+        proc.start(config)
+
+        let wrapperPID = try waitForPIDFile("wrapper.pid")
+        // Wait for the wide tree to be fully built, so the sweep has a
+        // known, non-trivial amount of work to do.
+        let kids = waitForChildCount(of: wrapperPID, count: 20)
+        defer {
+            kill(wrapperPID, SIGKILL)
+            for kid in kids { kill(kid, SIGTERM) }
+        }
+
+        // stop() returns without the tree sweep on the calling thread.
+        let t0 = Date()
+        proc.stop()
+        let elapsed = Date().timeIntervalSince(t0)
+        XCTAssertLessThan(elapsed, 0.5,
+                          "stop() must not block on the tree sweep")
+        // Immediately after stop() returns the sweep has not signalled the
+        // child yet: the SIGTERM is queued behind the sweep on the utility
+        // queue. (Margin: a microsecond-scale check against a sweep of 21
+        // pgrep forks.)
+        XCTAssertEqual(kill(wrapperPID, 0), 0,
+                       "the child must not be signalled before the sweep runs")
+
+        // The stop still completes: the child is terminated and reaped.
+        wait(for: [stopped], timeout: 20)
+        var gone = false
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            if kill(wrapperPID, 0) != 0 { gone = true; break }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertTrue(gone, "the stopped child must be reaped")
     }
 
     func testServerVersionFromPrefix() {
