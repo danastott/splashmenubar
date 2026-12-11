@@ -31,11 +31,20 @@ struct LogsDialogView: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
+        // Classify the channel's lines once per body evaluation: the
+        // category label, the empty message and the row list all read the
+        // same pass. The store republishes on every poll and every
+        // captured line, and the old shape re-ran the full classification
+        // (a regex match, lowercased() and ~6 contains scans per server
+        // line, a DateFormatter pass per app line) once per subview that
+        // touched it — up to three times per evaluation.
+        let channelLines = self.channelLines
+        let visibleLines = self.visibleLines(channelLines)
+        return VStack(spacing: 8) {
             channelRow
             filterField
-            categoryRow
-            logArea
+            categoryRow(visibleLineCount: visibleLines.count)
+            logArea(channelLines: channelLines, visibleLines: visibleLines)
             actionsRow
         }
         .padding(12)
@@ -75,7 +84,7 @@ struct LogsDialogView: View {
     }
 
     /// One visible log line, from either channel.
-    fileprivate struct LogLine: Identifiable {
+    struct LogLine: Identifiable {
         let id: Int
         /// "HH:MM:SS", or nil when the line carries no timestamp.
         let time: String?
@@ -139,7 +148,7 @@ struct LogsDialogView: View {
         .help("Hide lines that don't contain this text (case-insensitive).")
     }
 
-    private var categoryRow: some View {
+    private func categoryRow(visibleLineCount: Int) -> some View {
         HStack(spacing: 12) {
             Segments(
                 titles: [
@@ -165,8 +174,8 @@ struct LogsDialogView: View {
                     Image(systemName: state.follow ? "arrow.down.to.line" : "pause.circle")
                         .font(.system(size: 10))
                     Text(state.follow
-                        ? String(format: String(localized: "Following tail · %lld lines"), visibleLines.count)
-                        : String(format: String(localized: "Showing %lld lines"), visibleLines.count))
+                        ? String(format: String(localized: "Following tail · %lld lines"), visibleLineCount)
+                        : String(format: String(localized: "Showing %lld lines"), visibleLineCount))
                 }
                 .font(.system(size: 11))
                 .foregroundColor(.secondary)
@@ -182,27 +191,10 @@ struct LogsDialogView: View {
     private var channelLines: [LogLine] {
         switch state.channel {
         case .server:
-            return store.logLines.enumerated().map { index, raw in
-                let (time, text) = LogLine.splitTimestamp(raw)
-                let lower = raw.lowercased()
-                return LogLine(
-                    id: index,
-                    time: time,
-                    text: text,
-                    raw: raw,
-                    isWarning: lower.contains("warn")
-                        || lower.contains("error")
-                        || lower.contains("fatal")
-                        || lower.contains("crash"),
-                    isError: lower.contains("error")
-                        || lower.contains("fatal")
-                        || lower.contains("crash"),
-                    isRequest: LogLine.isRequestLine(text),
-                    isMemory: lower.contains("memory")
-                        || lower.contains("evict")
-                        || lower.contains("pressure")
-                )
-            }
+            // The buffer assigns each line a stable id at ingest (like
+            // `AppLog.Line`), so the rows keep their ForEach identity
+            // while the cap drops the oldest lines off the front.
+            return store.logLines.map { LogLine.serverLine(id: $0.id, raw: $0.text) }
         case .app:
             return appLog.lines.map { line in
                 LogLine(
@@ -220,8 +212,8 @@ struct LogsDialogView: View {
     }
 
     /// The channel's lines after the category and filter, oldest → newest.
-    private var visibleLines: [LogLine] {
-        channelLines.filter { line in
+    private func visibleLines(_ channel: [LogLine]) -> [LogLine] {
+        channel.filter { line in
             switch state.category {
             case .all:
                 break
@@ -246,15 +238,15 @@ struct LogsDialogView: View {
     }
 
     /// The empty-state message for the log area, or nil when lines show.
-    private var emptyMessage: String? {
+    private func emptyMessage(channel: [LogLine], visible: [LogLine]) -> String? {
         if state.channel == .server && store.isExternalServer {
             // The same limitation the flyout's request notifications
             // explain: an adopted server's output went to its own
             // terminal, not through the app.
             return "A server started outside the app has no log for the app to read."
-        } else if channelLines.isEmpty {
+        } else if channel.isEmpty {
             return "No output yet."
-        } else if visibleLines.isEmpty {
+        } else if visible.isEmpty {
             return "No matching lines."
         }
         return nil
@@ -265,11 +257,11 @@ struct LogsDialogView: View {
     /// and a scroll view (as a category crossing the empty boundary did)
     /// re-lays out the parent VStack, which transiently corrupted the
     /// segmented pickers above it.
-    private var logArea: some View {
+    private func logArea(channelLines: [LogLine], visibleLines: [LogLine]) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 Group {
-                    if let message = emptyMessage {
+                    if let message = emptyMessage(channel: channelLines, visible: visibleLines) {
                         Text(message)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(.secondary)
@@ -357,24 +349,25 @@ struct LogsDialogView: View {
     }
 
     /// The filtered buffer in display form: each line with its timestamp.
-    private func exportText() -> String {
-        let lines = visibleLines.map { $0.formatted }
-        guard !lines.isEmpty else { return "" }
-        return lines.joined(separator: "\n") + "\n"
+    private func exportText(_ lines: [LogLine]) -> String {
+        let texts = lines.map { $0.formatted }
+        guard !texts.isEmpty else { return "" }
+        return texts.joined(separator: "\n") + "\n"
     }
 
     private func copyFiltered() {
+        let visible = visibleLines(channelLines)
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(exportText(), forType: .string)
+        pasteboard.setString(exportText(visible), forType: .string)
         AppLog.shared.log(String(
             format: String(localized: "Copied %lld filtered lines"),
-            visibleLines.count))
+            visible.count))
     }
 
     private func export() {
-        let lines = visibleLines
-        let text = lines.isEmpty ? "" : lines.map(\.formatted).joined(separator: "\n") + "\n"
+        let lines = visibleLines(channelLines)
+        let text = exportText(lines)
         let count = lines.count
         let panel = NSSavePanel()
         panel.canCreateDirectories = true
@@ -435,19 +428,31 @@ fileprivate struct Segments<T: Hashable>: View {
     }
 }
 
-fileprivate extension LogsDialogView.LogLine {
-    /// Split a leading "HH:MM:SS " timestamp — splash prefixes its
-    /// output lines with one (the same prefix `SplashParser.parse`
-    /// strips before its prefix matches). Lines without a timestamp
-    /// come back whole.
-    static func splitTimestamp(_ raw: String) -> (time: String?, text: String) {
-        guard let range = raw.range(of: #"^\d{2}:\d{2}:\d{2} "#, options: .regularExpression) else {
-            return (nil, raw)
-        }
-        return (
-            String(raw[raw.startIndex..<range.upperBound])
-                .trimmingCharacters(in: .whitespaces),
-            String(raw[range.upperBound...])
+extension LogsDialogView.LogLine {
+    /// Classify one raw server buffer line — timestamp prefix intact —
+    /// into the display line the dialog renders: `LogTimestamp.split`
+    /// feeds the Time column and the export form, the keyword scans feed
+    /// the category filters. Internal so the server channel's data path
+    /// is testable without a running UI.
+    static func serverLine(id: Int, raw: String) -> LogsDialogView.LogLine {
+        let (time, text) = LogTimestamp.split(raw)
+        let lower = raw.lowercased()
+        return LogsDialogView.LogLine(
+            id: id,
+            time: time,
+            text: text,
+            raw: raw,
+            isWarning: lower.contains("warn")
+                || lower.contains("error")
+                || lower.contains("fatal")
+                || lower.contains("crash"),
+            isError: lower.contains("error")
+                || lower.contains("fatal")
+                || lower.contains("crash"),
+            isRequest: isRequestLine(text),
+            isMemory: lower.contains("memory")
+                || lower.contains("evict")
+                || lower.contains("pressure")
         )
     }
 

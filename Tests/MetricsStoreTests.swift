@@ -313,4 +313,45 @@ final class MetricsStoreTests: XCTestCase {
             XCTAssertEqual(done7?.retried, true)
         }
     }
+
+    // MARK: - Server log buffer
+
+    func testServerLogBufferKeepsStableIDsAcrossOverflow() {
+        withIsolatedStats {
+            let store = makeStore()
+            // Raw splash output (timestamp prefix intact) past the
+            // 400-line cap: the first 100 lines drop off the front.
+            for i in 0..<500 {
+                store.handle(line: "12:00:00 plain output line \(i)")
+            }
+            XCTAssertEqual(store.logLines.count, 400)
+            let ids = store.logLines.map(\.id)
+            // The survivors keep the id they were assigned at ingest —
+            // the Logs dialog's ForEach identity stays stable while the
+            // buffer overflows (the AppLog.Line treatment).
+            XCTAssertEqual(ids.first, 101)
+            XCTAssertEqual(ids, Array(101...500))
+            XCTAssertEqual(Set(ids).count, 400, "ids must never repeat")
+            // One more line: the oldest survivor drops, the rest keep their ids.
+            store.handle(line: "12:00:01 plain output line 500")
+            XCTAssertEqual(store.logLines.count, 400)
+            XCTAssertEqual(store.logLines.map(\.id), Array(102...501))
+            XCTAssertFalse(store.logLines.contains { $0.id == 101 })
+        }
+    }
+
+    func testServerLogBufferSkipsLinesWithoutContent() {
+        withIsolatedStats {
+            let store = makeStore()
+            // A line carrying nothing but a timestamp never enters the
+            // buffer (the same skip the strip-based ingest had); an
+            // empty line likewise.
+            store.handle(line: "12:00:00 ")
+            store.handle(line: "")
+            XCTAssertTrue(store.logLines.isEmpty)
+            store.handle(line: "12:00:00 real line")
+            XCTAssertEqual(store.logLines.count, 1)
+            XCTAssertEqual(store.logLines[0].text, "12:00:00 real line")
+        }
+    }
 }

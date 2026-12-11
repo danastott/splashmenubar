@@ -87,9 +87,10 @@ enum SplashParser {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .raw(trimmed) }
 
-        // Strip a leading "HH:MM:SS " timestamp for prefix-based matches.
-        let tsRange = trimmed.range(of: #"^\d{2}:\d{2}:\d{2} "#, options: .regularExpression)
-        let body = tsRange.map { String(trimmed[$0.upperBound...]) } ?? trimmed
+        // Strip a leading "HH:MM:SS " timestamp for prefix-based matches
+        // (the regex is owned by LogTimestamp).
+        let stamped = LogTimestamp.split(trimmed)
+        let body = stamped.text
 
         // Thermal state: nominal → fair
         if body.hasPrefix("Thermal state:"),
@@ -177,8 +178,7 @@ enum SplashParser {
         }
 
         var ts = Date()
-        if let tsRange {
-            let tsStr = String(trimmed[tsRange]).trimmingCharacters(in: .whitespaces)
+        if let tsStr = stamped.time {
             if let date = parseTimestamp(tsStr) { ts = date }
         } else if headTokens.count >= 3, let date = parseTimestamp(headTokens[headTokens.count - 2]) {
             ts = date

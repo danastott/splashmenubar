@@ -1,3 +1,4 @@
+import Darwin
 import XCTest
 @testable import SplashMenuBar
 
@@ -871,6 +872,265 @@ final class AIHarnessTests: XCTestCase {
             XCTAssertEqual(
                 HarnessConnector.status(hermes, connection: connection(), home: home),
                 .notConfigured)
+        }
+    }
+
+    // MARK: - configs that fail to read
+
+    /// A config that cannot be read (`String(contentsOf:encoding:.utf8)`
+    /// throws on non-UTF-8 bytes — NSCocoaError 259) must never be
+    /// mistaken for an empty file: every connector reports .unreadable,
+    /// connect throws, and the file — which commonly holds other
+    /// providers' API keys — is left byte-for-byte intact.
+    func testUnreadableConfigsReportUnreadableAndRefuseToOverwrite() throws {
+        let badBytes = Data([0x68, 0x69, 0xFF, 0x0A])
+        let cases: [(id: String, rel: String)] = [
+            ("claude", ".claude/settings.json"),
+            ("codex", ".codex/config.toml"),
+            ("pi", ".pi/agent/models.json"),
+            ("omp", ".omp/agent/models.yml"),
+            ("hermes", ".hermes/profiles/splash/config.yaml"),
+            ("opencode", ".config/opencode/opencode.json"),
+            ("copilot", ".copilot/providers.json"),
+            ("droid", ".factory/settings.json"),
+            ("grok", ".grok/config.toml"),
+            ("kilo", ".config/kilo/kilo.json"),
+            ("kimi", ".kimi/config.toml"),
+            ("mastracode", "Library/Application Support/mastracode/settings.json"),
+            ("qwen", ".qwen/settings.json"),
+        ]
+        for (id, rel) in cases {
+            try withHome { home in
+                let harness = AIHarnesses.all.first { $0.id == id }!
+                let url = home.appendingPathComponent(rel)
+                try seed(badBytes, url)
+                let status = HarnessConnector.status(harness,
+                                                     connection: connection(), home: home)
+                guard case .unreadable = status else {
+                    return XCTFail("\(id): expected .unreadable for a config that "
+                        + "fails to read, got \(status)")
+                }
+                XCTAssertThrowsError(
+                    try HarnessConnector.connect(harness, connection: connection(), home: home),
+                    "\(id): connect must throw on an unreadable config")
+                XCTAssertEqual(try Data(contentsOf: url), badBytes,
+                               "\(id): the unreadable config must not be overwritten")
+            }
+        }
+    }
+
+    // MARK: - wrong-shaped config containers
+
+    /// A container that is present but of the wrong shape (schema change,
+    /// hand-edit) must not degrade to "absent": status reports .unreadable
+    /// and connect throws instead of writing its entry over the user's
+    /// data. An ABSENT key still starts fresh — the happy-path tests above
+    /// pin that.
+    func testWrongShapedConfigContainersRefuseToOverwrite() throws {
+        let cases: [(id: String, rel: String, json: String)] = [
+            ("claude", ".claude/settings.json", #"{"env": "not-an-object"}"#),
+            ("pi", ".pi/agent/models.json", #"{"providers": []}"#),
+            ("opencode", ".config/opencode/opencode.json", #"{"provider": []}"#),
+            ("copilot", ".copilot/providers.json",
+             #"{"providers": {}, "models": []}"#),
+            ("copilot", ".copilot/providers.json",
+             #"{"providers": [], "models": "not-an-array"}"#),
+            ("droid", ".factory/settings.json", #"{"customModels": {}}"#),
+            ("mastracode", "Library/Application Support/mastracode/settings.json",
+             #"{"customProviders": {}}"#),
+            ("qwen", ".qwen/settings.json", #"{"modelProviders": []}"#),
+            ("qwen", ".qwen/settings.json",
+             #"{"modelProviders": {"openai": "not-an-array"}}"#),
+            // A file that is not JSON at all still reports .unreadable.
+            ("claude", ".claude/settings.json", "this is not json"),
+        ]
+        for (id, rel, json) in cases {
+            try withHome { home in
+                let harness = AIHarnesses.all.first { $0.id == id }!
+                let url = home.appendingPathComponent(rel)
+                let bytes = Data(json.utf8)
+                try seed(bytes, url)
+                let status = HarnessConnector.status(harness,
+                                                     connection: connection(), home: home)
+                guard case .unreadable = status else {
+                    return XCTFail("\(id) \(json): expected .unreadable, got \(status)")
+                }
+                XCTAssertThrowsError(
+                    try HarnessConnector.connect(harness, connection: connection(), home: home),
+                    "\(id) \(json): connect must throw")
+                XCTAssertEqual(try Data(contentsOf: url), bytes,
+                               "\(id) \(json): the config must not be overwritten")
+            }
+        }
+    }
+
+    // MARK: - symlinked configs
+
+    /// A dotfile manager (stow, yadm, git-bare) symlinks harness configs
+    /// into place; an atomic write to the link path replaces the link with
+    /// a regular file and leaves the managed target stale. The write must
+    /// go THROUGH the link: link intact, target updated and merged, and
+    /// the target's mode preserved.
+    func testWriteThroughSymlinkedConfigs() throws {
+        try withHome { home in
+            let claude = AIHarnesses.all.first { $0.id == "claude" }!
+            let codex = AIHarnesses.all.first { $0.id == "codex" }!
+            let fm = FileManager.default
+
+            // Absolute link: the "stow" layout — the real file in a
+            // dotfiles directory, linked into the harness's location.
+            let realDir = home.appendingPathComponent("dotfiles")
+            let real = realDir.appendingPathComponent("settings.json")
+            try seed(Data(#"{"modelOverrides": {"keep": 1}}"#.utf8), real)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: real.path)
+            let claudeDir = home.appendingPathComponent(".claude")
+            try fm.createDirectory(at: claudeDir, withIntermediateDirectories: true)
+            let link = claudeDir.appendingPathComponent("settings.json")
+            try fm.createSymbolicLink(at: link, withDestinationURL: real)
+
+            try HarnessConnector.connect(claude, connection: connection(), home: home)
+
+            // The link survived…
+            XCTAssertNotNil(try? fm.destinationOfSymbolicLink(atPath: link.path),
+                            "the symlink must survive the atomic write")
+            // …and the write landed in the target, merged with its content.
+            let obj = try readJSON(real)
+            let env = try XCTUnwrap(obj["env"] as? [String: Any])
+            XCTAssertEqual(env["ANTHROPIC_BASE_URL"] as? String,
+                           "http://127.0.0.1:8000")
+            XCTAssertNotNil(obj["modelOverrides"])
+            XCTAssertEqual(try Data(contentsOf: link), try Data(contentsOf: real))
+            // The target's 0600 mode was preserved.
+            let perms = try fm.attributesOfItem(atPath: real.path)[.posixPermissions]
+                as? NSNumber
+            XCTAssertEqual(perms?.int16Value, 0o600)
+            XCTAssertEqual(
+                HarnessConnector.status(claude, connection: connection(), home: home),
+                .connected)
+
+            // Relative link: the destination is resolved against the
+            // link's own directory.
+            let codexDir = home.appendingPathComponent(".codex")
+            try fm.createDirectory(at: codexDir, withIntermediateDirectories: true)
+            let relTarget = realDir.appendingPathComponent("codex-config.toml")
+            try seed(Data("[models]\n".utf8), relTarget)
+            let relLink = codexDir.appendingPathComponent("config.toml")
+            XCTAssertEqual(symlink("../dotfiles/codex-config.toml", relLink.path), 0)
+
+            try HarnessConnector.connect(codex, connection: connection(), home: home)
+
+            XCTAssertNotNil(try? fm.destinationOfSymbolicLink(atPath: relLink.path),
+                            "the relative symlink must survive the atomic write")
+            let toml = try String(contentsOf: relTarget, encoding: .utf8)
+            XCTAssertTrue(toml.contains("base_url = \"http://127.0.0.1:8000/v1\""))
+            XCTAssertTrue(toml.contains("[models]"))
+            XCTAssertEqual(
+                HarnessConnector.status(codex, connection: connection(), home: home),
+                .connected)
+        }
+    }
+
+    // MARK: - hermes profile create (the subprocess path)
+
+    /// Writes an executable fake `hermes` into a fresh bin directory,
+    /// points the installer's PATH search at it (SplashInstallerTests'
+    /// seam), and restores the override afterwards.
+    private func withFakeHermes(_ script: String,
+                                _ block: () throws -> Void) throws {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("splashmenubar-fakehermes-\(UUID().uuidString)")
+        let bin = root.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let fake = bin.appendingPathComponent("hermes")
+        try script.write(to: fake, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755],
+                                              ofItemAtPath: fake.path)
+        SplashInstaller.searchPathOverride = [bin.path]
+        defer {
+            SplashInstaller.searchPathOverride = nil
+            try? FileManager.default.removeItem(at: root)
+        }
+        try block()
+    }
+
+    func testHermesCreateProfileSuccess() throws {
+        try withHome { home in
+            // The fake seeds the profile the way the real hermes does.
+            let script = """
+            #!/bin/sh
+            mkdir -p "\(home.path)/.hermes/profiles/splash"
+            exit 0
+            """
+            try withFakeHermes(script) {
+                let hermes = AIHarnesses.all.first { $0.id == "hermes" }!
+                let note = try HarnessConnector.connect(hermes,
+                                                        connection: connection(), home: home)
+                XCTAssertTrue(note.contains("(profile created)"))
+                let text = hermesProfileYaml(home, "splash")
+                XCTAssertTrue(text.contains("  provider: custom"))
+                XCTAssertTrue(text.contains("  base_url: http://127.0.0.1:8000/v1"))
+                XCTAssertTrue(text.contains("  context_length: 98304"))
+                XCTAssertEqual(
+                    HarnessConnector.status(hermes, connection: connection(), home: home),
+                    .connected)
+            }
+        }
+    }
+
+    func testHermesCreateProfileTimeoutReapsTheChild() throws {
+        try withHome { home in
+            let pidFile = home.appendingPathComponent("hermes.pid")
+            // The fake ignores SIGTERM (an ignored disposition survives
+            // exec), so the connector must escalate to SIGKILL — and
+            // reap the child instead of leaving it running (or a zombie)
+            // behind a reported failure.
+            let script = """
+            #!/bin/sh
+            echo $$ > "\(pidFile.path)"
+            trap '' TERM
+            exec /bin/sleep 60
+            """
+            HarnessConnector.hermesProfileCreateTimeout = 1
+            defer { HarnessConnector.hermesProfileCreateTimeout = 120 }
+            try withFakeHermes(script) {
+                let hermes = AIHarnesses.all.first { $0.id == "hermes" }!
+                XCTAssertThrowsError(
+                    try HarnessConnector.connect(hermes,
+                                                 connection: connection(), home: home)
+                ) { error in
+                    XCTAssertTrue(error.localizedDescription.contains("timed out"),
+                                  "got: \(error.localizedDescription)")
+                }
+            }
+            // The child was reaped: its pid no longer exists (a zombie
+            // or a still-running sleeper would fail this).
+            let pidText = try String(contentsOf: pidFile, encoding: .utf8)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let pid = try XCTUnwrap(Int32(pidText))
+            XCTAssertEqual(kill(pid, 0), -1, "the timed-out child must be gone")
+            XCTAssertEqual(errno, ESRCH)
+        }
+    }
+
+    func testHermesCreateProfileFailureReportsTheStderrTail() throws {
+        try withHome { home in
+            let script = """
+            #!/bin/sh
+            echo "fake hermes exploded: profile create blew up" >&2
+            exit 3
+            """
+            try withFakeHermes(script) {
+                let hermes = AIHarnesses.all.first { $0.id == "hermes" }!
+                XCTAssertThrowsError(
+                    try HarnessConnector.connect(hermes,
+                                                 connection: connection(), home: home)
+                ) { error in
+                    let message = error.localizedDescription
+                    XCTAssertTrue(message.contains("failed"), "got: \(message)")
+                    XCTAssertTrue(message.contains("fake hermes exploded"),
+                                  "the stderr tail must reach the error, got: \(message)")
+                }
+            }
         }
     }
 }

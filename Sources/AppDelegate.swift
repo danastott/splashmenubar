@@ -116,6 +116,48 @@ extension MenuBarStatus {
     }
 }
 
+/// Coalesces a burst of events into a single delayed write — one write
+/// after the last event of a burst — mirroring GaugeColorPanel's
+/// color-pick coalescing. Used for the pinned flyout's drag: a drag posts
+/// NSWindow.didMoveNotification continuously, and the config write must
+/// not follow every pixel. A `flush` writes a pending burst now and
+/// cancels the timer; between bursts it does nothing.
+final class CoalescedWriter {
+    /// How long after the last event to wait before writing.
+    let delay: TimeInterval
+    /// The write; runs once per burst, `delay` after its last event (or
+    /// immediately on `flush`).
+    private let write: () -> Void
+    private var timer: Timer?
+    /// A write is pending (events since the last write).
+    private(set) var pending = false
+
+    init(delay: TimeInterval, write: @escaping () -> Void) {
+        self.delay = delay
+        self.write = write
+    }
+
+    /// Records one event: the write lands `delay` after this one — each
+    /// event reschedules the timer, so a burst writes once.
+    func event() {
+        pending = true
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            self?.flush()
+        }
+    }
+
+    /// Writes now if anything is pending, cancelling the timer; a no-op
+    /// between bursts.
+    func flush() {
+        timer?.invalidate()
+        timer = nil
+        guard pending else { return }
+        pending = false
+        write()
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// SwiftUI's @NSApplicationDelegateAdaptor keeps this object out of
     /// NSApp.delegate (a private proxy stands in for it), so the scene's
@@ -160,6 +202,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panelVisible = false
     /// Set before closing the panel so windowWillClose doesn't reopen it.
     private var deferPanelReopen = false
+    /// Set when the window a flyout action opens replaced the flyout (the
+    /// action dismissed it first): that window's close brings the flyout
+    /// back. Windows opened without a flyout behind them — the app-menu
+    /// Settings… item (⌘,), wired by SwiftUI itself, and the launch
+    /// install prompt — never set it, so their close leaves the flyout
+    /// closed.
+    private var panelReplacedByWindow = false
+    /// Coalesces the pinned flyout's drag — didMove fires on every move
+    /// event — into one config write after the last move. closePanel
+    /// flushes it (a close right after a drag still persists the
+    /// position); applicationWillTerminate's persistPanelState covers a
+    /// quit right after one. Lazy: the write closure captures self
+    /// weakly, which a stored property can't do before super.init().
+    private lazy var panelMoveWriter = CoalescedWriter(delay: 0.5) { [weak self] in
+        self?.persistPanelState()
+    }
     private var panelHosting: NSHostingView<MetricsView>?
     private var panelScrolls = false
     private var localMonitor: Any?
@@ -458,13 +516,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // (it drifts if the user toggles it in System Settings).
         _ = syncLaunchAtLogin(config.launchAtLogin)
 
-        // While pinned and dragged, remember where the flyout sits.
+        // While pinned and dragged, remember where the flyout sits — the
+        // write is coalesced (one save after the last move), not one per
+        // move event.
         NotificationCenter.default.addObserver(
             forName: NSWindow.didMoveNotification, object: nil, queue: .main
         ) { [weak self] note in
             guard let self, self.store.panelPinned,
                   let w = note.object as? NSWindow, w === self.panel else { return }
-            self.persistPanelState()
+            self.panelMoveWriter.event()
         }
 
         // Route every window close through windowWillClose — the Settings
@@ -751,6 +811,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func closePanel() {
+        // A drag's coalesced write may still be pending; write the current
+        // position now, while the panel is still around to report it.
+        panelMoveWriter.flush()
         removeMonitors()
         panel?.orderOut(nil)
         panel = nil
@@ -1131,7 +1194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store.showSetupTip = false
             dismissPanel()
             informAfterStartRequested = true
-            startServer()
+            startServer(replacingPanel: true)
         case .stop:
             dismissPanel()
             stopServer()
@@ -1281,12 +1344,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - splash installation
 
     /// Starts `splash serve`, or asks the user to install `splash` first.
+    /// `replacingPanel`: the flyout asked for this start and dismissed
+    /// itself first — the install prompt's window then brings the flyout
+    /// back on close (a start from a notification or from launch doesn't).
     /// When a splash already serving the configured port (started outside
     /// the app) answers the probe, it is adopted: spawning a child would
     /// just die with "address in use".
-    private func startServer() {
+    private func startServer(replacingPanel: Bool = false) {
         guard SplashInstaller.isSplashInstalled else {
-            promptInstall()
+            promptInstall(replacingPanel: replacingPanel)
             return
         }
         Task { @MainActor [weak self] in
@@ -1463,11 +1529,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// `thenStart`: start the server once installed (the user pressed Start
     /// or start-on-launch is on); otherwise show the setup tip instead.
+    /// `replacingPanel`: the flow came from the flyout, which dismissed
+    /// itself first — the install window's close then brings it back.
     /// The DMG path is offered alongside (or instead of) the Homebrew one
     /// when it qualifies for this machine; the choices are laid out
     /// explicitly rather than by button-index arithmetic.
-    private func promptInstall(thenStart: Bool = true) {
+    private func promptInstall(thenStart: Bool = true, replacingPanel: Bool = false) {
         if let w = installWindow {
+            // Focusing the open window: its close brings the flyout back
+            // only if this flow came from it.
+            panelReplacedByWindow = replacingPanel
             NSApp.activate(ignoringOtherApps: true)
             w.makeKeyAndOrderFront(nil)
             return
@@ -1520,19 +1591,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let response = alert.runModal()
         if let brew, dmg {
             switch response {
-            case .alertFirstButtonReturn: runInstall(brew: brew, thenStart: thenStart)
-            case .alertSecondButtonReturn: runSplashDmgInstall(thenStart: thenStart)
+            case .alertFirstButtonReturn: runInstall(brew: brew, thenStart: thenStart,
+                                                     replacingPanel: replacingPanel)
+            case .alertSecondButtonReturn: runSplashDmgInstall(thenStart: thenStart,
+                                                               replacingPanel: replacingPanel)
             default: break   // "Not Now" / closed: stay stopped; Start re-checks.
             }
         } else if let brew {
             switch response {
-            case .alertFirstButtonReturn: runInstall(brew: brew, thenStart: thenStart)
+            case .alertFirstButtonReturn: runInstall(brew: brew, thenStart: thenStart,
+                                                     replacingPanel: replacingPanel)
             case .alertSecondButtonReturn: copyCommand(SplashInstaller.installCommand)
             default: break
             }
         } else if dmg {
             switch response {
-            case .alertFirstButtonReturn: runSplashDmgInstall(thenStart: thenStart)
+            case .alertFirstButtonReturn: runSplashDmgInstall(thenStart: thenStart,
+                                                              replacingPanel: replacingPanel)
             case .alertSecondButtonReturn: copyCommand(SplashInstaller.installCommand)
             default: break
             }
@@ -1542,49 +1617,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // "Not Now" / after copying: stay stopped; Start in the flyout re-checks.
     }
 
-    private func runInstall(brew: String, thenStart: Bool) {
-        let model = InstallModel()
-        let view = InstallView(model: model) { [weak self] installed in
-            guard let self else { return }
-            self.closeInstallWindow()
-            if installed {
-                self.checkSplashUpdate()
-                self.connectOrSetUp(openFlyout: !thenStart, startIfNone: thenStart)
-            }
-        }
-        let w = NSWindow(contentViewController: NSHostingController(rootView: view))
-        w.title = String(localized: "Splash Menu Bar — Install splash")
-        w.styleMask = [.titled, .closable]
-        w.isReleasedWhenClosed = false
-        w.center()
-        installModel = model
-        installWindow = w
-        NSApp.activate(ignoringOtherApps: true)
-        w.makeKeyAndOrderFront(nil)
-        model.start(brew: brew)
-    }
+    // MARK: - Install/update window runner
 
-    /// The DMG install path: download the Splash app from its release and
-    /// install it into /Applications (or ~/Applications), then start or
-    /// set up as the brew path does.
-    private func runSplashDmgInstall(thenStart: Bool) {
+    /// The shared skeleton of the install/update window flows: focus the
+    /// window if one is already open, else build it — `title` for the
+    /// title bar, `job` for what the model runs, `start` for launching
+    /// the work, `completion` for when the user dismisses the result
+    /// (the work's outcome). `replacingPanel`: the flow came from the
+    /// flyout, which it dismissed first — the window's close then brings
+    /// the flyout back (windowWillClose).
+    private func runInstallWindow(title: String,
+                                  job: InstallModel.Job,
+                                  replacingPanel: Bool,
+                                  start: @escaping (InstallModel) -> Void,
+                                  completion: @escaping (Bool) -> Void) {
+        panelReplacedByWindow = replacingPanel
         if let w = installWindow {
             NSApp.activate(ignoringOtherApps: true)
             w.makeKeyAndOrderFront(nil)
             return
         }
         let model = InstallModel()
-        model.job = .installSplashDmg
-        let view = InstallView(model: model) { [weak self] installed in
-            guard let self else { return }
-            self.closeInstallWindow()
-            if installed {
-                self.checkSplashUpdate()
-                self.connectOrSetUp(openFlyout: !thenStart, startIfNone: thenStart)
-            }
-        }
+        model.job = job
+        let view = InstallView(model: model, onFinish: completion)
         let w = NSWindow(contentViewController: NSHostingController(rootView: view))
-        w.title = String(localized: "Splash Menu Bar — Install splash")
+        w.title = title
         w.styleMask = [.titled, .closable]
         w.isReleasedWhenClosed = false
         w.center()
@@ -1592,13 +1649,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installWindow = w
         NSApp.activate(ignoringOtherApps: true)
         w.makeKeyAndOrderFront(nil)
-        model.startDmg(InstallModel.DmgWork(
-            fetch: { await SplashInstaller.fetchLatestRelease() },
-            assetNames: ["Splash-@V.dmg", "Splash.dmg"],
-            payloadApp: "Splash.app",
-            destination: SplashInstaller.appInstallDestination(),
-            bundleID: "ai.inco.splash",
-            releasePage: SplashInstaller.releasePage))
+        start(model)
+    }
+
+    private func runInstall(brew: String, thenStart: Bool, replacingPanel: Bool) {
+        runInstallWindow(
+            title: String(localized: "Splash Menu Bar — Install splash"),
+            job: .installSplash,
+            replacingPanel: replacingPanel,
+            start: { model in model.start(brew: brew) },
+            completion: { [weak self] installed in
+                guard let self else { return }
+                self.closeInstallWindow()
+                if installed {
+                    self.checkSplashUpdate()
+                    self.connectOrSetUp(openFlyout: !thenStart, startIfNone: thenStart)
+                }
+            })
+    }
+
+    /// The DMG install path: download the Splash app from its release and
+    /// install it into /Applications (or ~/Applications), then start or
+    /// set up as the brew path does.
+    private func runSplashDmgInstall(thenStart: Bool, replacingPanel: Bool) {
+        runInstallWindow(
+            title: String(localized: "Splash Menu Bar — Install splash"),
+            job: .installSplashDmg,
+            replacingPanel: replacingPanel,
+            start: { model in
+                model.startDmg(InstallModel.DmgWork(
+                    fetch: { await SplashInstaller.fetchLatestRelease() },
+                    assetNames: ["Splash-@V.dmg", "Splash.dmg"],
+                    payloadApp: "Splash.app",
+                    destination: SplashInstaller.appInstallDestination(),
+                    bundleID: "ai.inco.splash",
+                    releasePage: SplashInstaller.releasePage))
+            },
+            completion: { [weak self] installed in
+                guard let self else { return }
+                self.closeInstallWindow()
+                if installed {
+                    self.checkSplashUpdate()
+                    self.connectOrSetUp(openFlyout: !thenStart, startIfNone: thenStart)
+                }
+            })
     }
 
     private func closeInstallWindow() {
@@ -1699,66 +1793,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func runSplashDmgUpdate(dmg: DmgAsset) {
-        if let w = installWindow {
-            NSApp.activate(ignoringOtherApps: true)
-            w.makeKeyAndOrderFront(nil)
-            return
-        }
-        let model = InstallModel()
-        model.job = .updateSplashDmg
         // Set when the swap stops a server the app started from the bundle,
         // so the restart offer below shows even though it is now down.
         var stoppedChild = false
-        let view = InstallView(model: model) { [weak self] updated in
-            guard let self else { return }
-            self.closeInstallWindow()
-            if updated {
-                AppLog.shared.log(String(
-                    format: String(localized: "splash updated to %@"),
-                    self.store.latestVersion ?? "?"))
-            }
-            self.checkSplashUpdate()
-            guard updated else { return }
-            // The running server (if any) still uses the old install until
-            // it restarts; a stopped server picks the new version up on
-            // Start. A server the swap stopped gets the offer too.
-            guard stoppedChild || self.store.effectiveRunning,
-                  self.confirm(String(localized: "Restart the splash server?"),
-                               info: String(localized: "splash was updated, but the running server still uses the old version until it restarts. Requests in progress are cancelled."),
-                               button: String(localized: "Restart")) else { return }
-            AppLog.shared.log(String(localized: "Restart requested"))
-            self.store.resetForRestart()
-            self.store.serverPort = nil   // ours restarts on the configured port
-            self.proc.restart(with: self.config)
-        }
-        let w = NSWindow(contentViewController: NSHostingController(rootView: view))
-        w.title = String(localized: "Splash Menu Bar — Update splash")
-        w.styleMask = [.titled, .closable]
-        w.isReleasedWhenClosed = false
-        w.center()
-        installModel = model
-        installWindow = w
-        NSApp.activate(ignoringOtherApps: true)
-        w.makeKeyAndOrderFront(nil)
-        model.startDmg(InstallModel.DmgWork(
-            fetch: { await SplashInstaller.fetchLatestRelease() },
-            assetNames: ["Splash-@V.dmg", "Splash.dmg"],
-            payloadApp: "Splash.app",
-            destination: SplashInstaller.appBundle()?.deletingLastPathComponent()
-                ?? SplashInstaller.appInstallDestination(),
-            bundleID: "ai.inco.splash",
-            releasePage: SplashInstaller.releasePage,
-            beforeSwap: { [weak self] in
-                guard let self, self.proc.ownsRunningChild else { return }
-                // Stop the server before the bundle it reads from is
-                // replaced, and wait out the drain so the swap can't race
-                // a lazy resource read.
-                self.proc.stop()
-                for _ in 0..<100 where self.proc.ownsRunningChild {
-                    try? await Task.sleep(nanoseconds: 100_000_000)
+        runInstallWindow(
+            title: String(localized: "Splash Menu Bar — Update splash"),
+            job: .updateSplashDmg,
+            // The flyout's Update action dismissed the flyout first.
+            replacingPanel: true,
+            start: { model in
+                model.startDmg(InstallModel.DmgWork(
+                    fetch: { await SplashInstaller.fetchLatestRelease() },
+                    assetNames: ["Splash-@V.dmg", "Splash.dmg"],
+                    payloadApp: "Splash.app",
+                    destination: SplashInstaller.appBundle()?.deletingLastPathComponent()
+                        ?? SplashInstaller.appInstallDestination(),
+                    bundleID: "ai.inco.splash",
+                    releasePage: SplashInstaller.releasePage,
+                    beforeSwap: { [weak self] in
+                        guard let self, self.proc.ownsRunningChild else { return }
+                        // Stop the server before the bundle it reads from is
+                        // replaced, and wait out the drain so the swap can't race
+                        // a lazy resource read.
+                        self.proc.stop()
+                        for _ in 0..<100 where self.proc.ownsRunningChild {
+                            try? await Task.sleep(nanoseconds: 100_000_000)
+                        }
+                        stoppedChild = true
+                    }))
+            },
+            completion: { [weak self] updated in
+                guard let self else { return }
+                self.closeInstallWindow()
+                if updated {
+                    AppLog.shared.log(String(
+                        format: String(localized: "splash updated to %@"),
+                        self.store.latestVersion ?? "?"))
                 }
-                stoppedChild = true
-            }))
+                self.checkSplashUpdate()
+                guard updated else { return }
+                // The running server (if any) still uses the old install until
+                // it restarts; a stopped server picks the new version up on
+                // Start. A server the swap stopped gets the offer too.
+                guard stoppedChild || self.store.effectiveRunning,
+                      self.confirm(String(localized: "Restart the splash server?"),
+                                   info: String(localized: "splash was updated, but the running server still uses the old version until it restarts. Requests in progress are cancelled."),
+                                   button: String(localized: "Restart")) else { return }
+                AppLog.shared.log(String(localized: "Restart requested"))
+                self.store.resetForRestart()
+                self.store.serverPort = nil   // ours restarts on the configured port
+                self.proc.restart(with: self.config)
+            })
     }
 
     /// The fallback when the newest release carries no DMG the app can
@@ -1778,44 +1863,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func runUpgrade(brew: String) {
-        if let w = installWindow {
-            NSApp.activate(ignoringOtherApps: true)
-            w.makeKeyAndOrderFront(nil)
-            return
-        }
-        let model = InstallModel()
-        let view = InstallView(model: model) { [weak self] updated in
-            guard let self else { return }
-            self.closeInstallWindow()
-            if updated {
-                AppLog.shared.log(String(
-                    format: String(localized: "splash updated to %@"),
-                    self.store.latestVersion ?? "?"))
-            }
-            self.checkSplashUpdate()
-            guard updated else { return }
-            // The running server (if any) still uses the old binary until it
-            // restarts; a stopped server picks the new version up on Start.
-            guard self.store.effectiveRunning,
-                  self.confirm(String(localized: "Restart the splash server?"),
-                               info: String(localized: "splash was updated, but the running server still uses the old version until it restarts. Requests in progress are cancelled."),
-                               button: String(localized: "Restart")) else { return }
-            AppLog.shared.log(String(localized: "Restart requested"))
-            self.store.resetForRestart()
-            self.store.serverPort = nil   // ours restarts on the configured port
-            self.proc.restart(with: self.config)
-        }
-        let w = NSWindow(contentViewController: NSHostingController(rootView: view))
-        w.title = String(localized: "Splash Menu Bar — Update splash")
-        w.styleMask = [.titled, .closable]
-        w.isReleasedWhenClosed = false
-        w.center()
-        installModel = model
-        installWindow = w
-        NSApp.activate(ignoringOtherApps: true)
-        w.makeKeyAndOrderFront(nil)
-        model.job = .upgradeSplash
-        model.start(brew: brew)
+        runInstallWindow(
+            title: String(localized: "Splash Menu Bar — Update splash"),
+            job: .upgradeSplash,
+            // The flyout's Update action dismissed the flyout first.
+            replacingPanel: true,
+            start: { model in model.start(brew: brew) },
+            completion: { [weak self] updated in
+                guard let self else { return }
+                self.closeInstallWindow()
+                if updated {
+                    AppLog.shared.log(String(
+                        format: String(localized: "splash updated to %@"),
+                        self.store.latestVersion ?? "?"))
+                }
+                self.checkSplashUpdate()
+                guard updated else { return }
+                // The running server (if any) still uses the old binary until it
+                // restarts; a stopped server picks the new version up on Start.
+                guard self.store.effectiveRunning,
+                      self.confirm(String(localized: "Restart the splash server?"),
+                                   info: String(localized: "splash was updated, but the running server still uses the old version until it restarts. Requests in progress are cancelled."),
+                                   button: String(localized: "Restart")) else { return }
+                AppLog.shared.log(String(localized: "Restart requested"))
+                self.store.resetForRestart()
+                self.store.serverPort = nil   // ours restarts on the configured port
+                self.proc.restart(with: self.config)
+            })
     }
 
     // MARK: - App updates
@@ -1994,72 +2068,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func runAppUpdateDmg(dmg: DmgAsset) {
-        if let w = installWindow {
-            NSApp.activate(ignoringOtherApps: true)
-            w.makeKeyAndOrderFront(nil)
-            return
-        }
-        let model = InstallModel()
-        model.job = .updateAppDmg
-        let view = InstallView(model: model) { [weak self] updated in
-            guard let self else { return }
-            self.closeInstallWindow()
-            self.store.appLatestVersion = nil
-            guard updated else { return }
-            guard self.confirm(String(localized: "Restart Splash Menu Bar?"),
-                               info: String(localized: "The new version starts now; anything in progress in this one is lost."),
-                               button: String(localized: "Restart")) else { return }
-            AppLog.shared.log(String(localized: "Relaunching Splash Menu Bar"))
-            self.relaunchApp()
-        }
-        let w = NSWindow(contentViewController: NSHostingController(rootView: view))
-        w.title = String(localized: "Splash Menu Bar — Update app")
-        w.styleMask = [.titled, .closable]
-        w.isReleasedWhenClosed = false
-        w.center()
-        installModel = model
-        installWindow = w
-        NSApp.activate(ignoringOtherApps: true)
-        w.makeKeyAndOrderFront(nil)
-        model.startDmg(InstallModel.DmgWork(
-            fetch: { await AppUpdater.fetchLatestRelease() },
-            assetNames: AppUpdater.dmgAssetNames,
-            payloadApp: "SplashMenuBar.app",
-            destination: Bundle.main.bundleURL.deletingLastPathComponent(),
-            bundleID: (Bundle.main.infoDictionary?["CFBundleIdentifier"] as? String)
-                ?? "com.danastott.splashmenubar",
-            releasePage: AppUpdater.releasePage))
+        runInstallWindow(
+            title: String(localized: "Splash Menu Bar — Update app"),
+            job: .updateAppDmg,
+            // The flyout's Update App action dismissed the flyout first.
+            replacingPanel: true,
+            start: { model in
+                model.startDmg(InstallModel.DmgWork(
+                    fetch: { await AppUpdater.fetchLatestRelease() },
+                    assetNames: AppUpdater.dmgAssetNames,
+                    payloadApp: "SplashMenuBar.app",
+                    destination: Bundle.main.bundleURL.deletingLastPathComponent(),
+                    bundleID: (Bundle.main.infoDictionary?["CFBundleIdentifier"] as? String)
+                        ?? "com.danastott.splashmenubar",
+                    releasePage: AppUpdater.releasePage))
+            },
+            completion: { [weak self] updated in
+                guard let self else { return }
+                self.closeInstallWindow()
+                self.store.appLatestVersion = nil
+                guard updated else { return }
+                guard self.confirm(String(localized: "Restart Splash Menu Bar?"),
+                                   info: String(localized: "The new version starts now; anything in progress in this one is lost."),
+                                   button: String(localized: "Restart")) else { return }
+                AppLog.shared.log(String(localized: "Relaunching Splash Menu Bar"))
+                self.relaunchApp()
+            })
     }
 
     private func runAppUpdate(brew: String) {
-        if let w = installWindow {
-            NSApp.activate(ignoringOtherApps: true)
-            w.makeKeyAndOrderFront(nil)
-            return
-        }
-        let model = InstallModel()
-        model.job = .updateApp
-        let view = InstallView(model: model) { [weak self] updated in
-            guard let self else { return }
-            self.closeInstallWindow()
-            self.store.appLatestVersion = nil
-            guard updated else { return }
-            guard self.confirm(String(localized: "Restart Splash Menu Bar?"),
-                               info: String(localized: "The new version starts now; anything in progress in this one is lost."),
-                               button: String(localized: "Restart")) else { return }
-            AppLog.shared.log(String(localized: "Relaunching Splash Menu Bar"))
-            self.relaunchApp()
-        }
-        let w = NSWindow(contentViewController: NSHostingController(rootView: view))
-        w.title = String(localized: "Splash Menu Bar — Update app")
-        w.styleMask = [.titled, .closable]
-        w.isReleasedWhenClosed = false
-        w.center()
-        installModel = model
-        installWindow = w
-        NSApp.activate(ignoringOtherApps: true)
-        w.makeKeyAndOrderFront(nil)
-        model.start(brew: brew)
+        runInstallWindow(
+            title: String(localized: "Splash Menu Bar — Update app"),
+            job: .updateApp,
+            // The flyout's Update App action dismissed the flyout first.
+            replacingPanel: true,
+            start: { model in model.start(brew: brew) },
+            completion: { [weak self] updated in
+                guard let self else { return }
+                self.closeInstallWindow()
+                self.store.appLatestVersion = nil
+                guard updated else { return }
+                guard self.confirm(String(localized: "Restart Splash Menu Bar?"),
+                                   info: String(localized: "The new version starts now; anything in progress in this one is lost."),
+                                   button: String(localized: "Restart")) else { return }
+                AppLog.shared.log(String(localized: "Relaunching Splash Menu Bar"))
+                self.relaunchApp()
+            })
     }
 
     /// Relaunches the app (the updater and the language picker). A running
@@ -2100,6 +2154,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// accessory, so it must re-activate or the window comes back behind
     /// the frontmost app's windows.
     private func openSettings() {
+        // Only the flyout's Settings action (and the debug hook) reaches
+        // here — the app-menu Settings… item (⌘,) is wired by SwiftUI
+        // itself — so this window replaced the flyout: its close brings
+        // it back.
+        panelReplacedByWindow = true
         NSApp.activate(ignoringOtherApps: true)
         // The flyout — even pinned — yields to the window it opened; the
         // window's close brings it back (windowWillClose → reopenPanel).
@@ -2147,6 +2206,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         (settingsWindowRef ?? NSApp.keyWindow)?.performClose(nil)
     }
 
+    // MARK: - Serve-option comparison
+
+    /// `serveArguments` with the cache-derived `--revision` value dropped
+    /// but the flag itself kept. "Pin model version" appends
+    /// `--revision <commit>` — the commit read live from the Hugging Face
+    /// cache — so two lists built moments apart can differ in the value
+    /// alone when the cache gained or lost a commit in between, a change
+    /// no user made. Keeping the flag (dropping only its value) leaves
+    /// the pin toggle — the flag's presence or absence — reading as the
+    /// real user change it is.
+    static func serveArgumentsIgnoringRevisionValue(_ args: [String]) -> [String] {
+        var stripped = args
+        if let i = stripped.firstIndex(of: "--revision"), i + 1 < stripped.count {
+            stripped.remove(at: i + 1)
+        }
+        return stripped
+    }
+
+    /// Whether two `serveArguments` lists differ in anything the user can
+    /// edit: the cache-derived `--revision` value is excluded (see
+    /// serveArgumentsIgnoringRevisionValue), so saving a theme or
+    /// menu-bar-only change doesn't restart the server just because the
+    /// Hugging Face cache moved; toggling "Pin model version" still does.
+    static func serveArgumentsChangedBeyondRevision(_ new: [String],
+                                                    _ current: [String]) -> Bool {
+        serveArgumentsIgnoringRevisionValue(new)
+            != serveArgumentsIgnoringRevisionValue(current)
+    }
+
     /// What Save does: validate the system-side change, then persist the
     /// new config and restart splash if any serve option changed.
     func applySettings(_ saved: SplashConfig) {
@@ -2190,8 +2278,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.showSetupTip = false
         if new != config {
             // Only splash options restart the server; the refresh
-            // interval is the app's own and applies on the next poll.
-            let serverChanged = new.serveArguments != config.serveArguments
+            // interval is the app's own and applies on the next poll. The
+            // comparison ignores the cache-derived --revision value
+            // ("Pin model version" reads it live from the Hugging Face
+            // cache): a cache that gained or lost a commit in the meantime
+            // is not a user change and must not restart the server.
+            let serverChanged = Self.serveArgumentsChangedBeyondRevision(
+                new.serveArguments, config.serveArguments)
             let themeChanged = new.theme != config.theme
             config = new
             // The menu bar's display choice applies live: the title
@@ -2404,9 +2497,12 @@ extension AppDelegate {
     /// `NSWindow.willCloseNotification` observer installed in
     /// applicationDidFinishLaunching (the Settings scene's window has no
     /// delegate to assign). Each app window is matched by identity, and
-    /// the flyout is only reopened for the window that replaced it — so
-    /// unrelated windows, and third-party windows that reach this app
-    /// (TUINSWindow from Arc in practice), never trigger a reopen.
+    /// the flyout is only reopened for a window whose flow replaced it
+    /// (`panelReplacedByWindow` — the flyout's own actions dismiss it
+    /// first): windows opened without a flyout behind them (the app-menu
+    /// Settings… item, the launch install prompt), unrelated windows, and
+    /// third-party windows that reach this app (TUINSWindow from Arc in
+    /// practice) never trigger a reopen.
     func windowWillClose(_ notification: Notification) {
         guard let w = notification.object as? NSWindow, NSApp.windows.contains(w) else { return }
         if w === installWindow {
@@ -2414,9 +2510,12 @@ extension AppDelegate {
             installModel?.cancel()
             installWindow = nil
             installModel = nil
-            // The user came here from the flyout (install prompt, Update
-            // Splash, Update App); back to it.
-            reopenPanel()
+            // Back to the flyout only when the flow that opened this
+            // window came from it (the flyout dismissed itself first);
+            // the launch install prompt — no flyout ever shown — leaves
+            // it closed.
+            if panelReplacedByWindow { reopenPanel() }
+            panelReplacedByWindow = false
             return
         }
         if w === modelManageWindow {
@@ -2457,7 +2556,11 @@ extension AppDelegate {
         if w === settingsWindowRef {
             settingsWindowRef = nil
             settingsModel.reload(from: config)
-            if !deferPanelReopen { reopenPanel() }
+            // The flyout comes back only for the window the flyout's
+            // Settings action opened (openSettings set the flag); ⌘,
+            // opens this window without ever touching the flyout.
+            if !deferPanelReopen, panelReplacedByWindow { reopenPanel() }
+            panelReplacedByWindow = false
             return
         }
     }

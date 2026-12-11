@@ -624,6 +624,35 @@ final class SplashProcess {
     /// Consecutive unexpected exits auto-restart tolerates before giving up.
     static let maxAutoRestarts = 3
 
+    /// Descendants recorded for the current child while it is alive, keyed
+    /// by `engineTreeGen`: the wrapper can die and its engine be reparented
+    /// to launchd before the termination handler runs, after which
+    /// `pgrep -P` can no longer find the engine — the periodic sweep
+    /// records it while the wrapper still owns it, and the unexpected-exit
+    /// path kills from this snapshot. Guarded by `engineTreeLock` (the
+    /// sweep runs off the main thread).
+    private var engineTreePids: Set<pid_t> = []
+    private var engineTreeGen = 0
+    /// The child the sweep records for (nil once it is gone), guarded by
+    /// `engineTreeLock`.
+    private var treeWatchPID: pid_t?
+    private let engineTreeLock = NSLock()
+    /// Where the periodic sweep runs: a handful of pgrep forks per sweep,
+    /// cheap enough to be unnoticeable at this rate, frequent enough that
+    /// the engine is recorded well before a crash is likely.
+    private let treeSweepQueue = DispatchQueue(label: "ai.inco.splashmenubar.enginetree",
+                                               qos: .utility)
+    private var treeTimer: DispatchSourceTimer?
+    /// Seconds between descendant sweeps of the running child.
+    static let treeSweepInterval: TimeInterval = 25
+
+    /// The descendants recorded for the current child so far — what the
+    /// unexpected-exit path kills from. For tests.
+    var recordedEngineTree: [pid_t] {
+        engineTreeLock.lock(); defer { engineTreeLock.unlock() }
+        return Array(engineTreePids)
+    }
+
     /// Called on the main thread, once per output line (stdout or stderr).
     var onLine: ((String) -> Void)?
     /// Called on the main thread.
@@ -686,6 +715,13 @@ final class SplashProcess {
                 // the signal number (15 = SIGTERM, 9 = SIGKILL), not a code.
                 let info = CrashInfo(code: finished.terminationStatus,
                                      bySignal: finished.terminationReason == .uncaughtSignal)
+                // The wrapper died unexpectedly: an engine it spawned may
+                // already be reparented to launchd, where nothing can find
+                // it. Kill the tree the sweep recorded while the wrapper
+                // was alive before anything spawns a replacement — whether
+                // that is an auto-restart (which would otherwise double
+                // GPU/RAM behind it) or a later manual Start.
+                self.killRecordedEngineTree()
                 // Schedule the restart before announcing the crash: the
                 // crash banner's guard checks autoRestartScheduled as
                 // .crashed is delivered, and announcing first would banner
@@ -723,7 +759,73 @@ final class SplashProcess {
                 }
             }
         }
+        beginEngineTreeWatch(pid: p.processIdentifier, gen: gen)
         setState(.running)
+    }
+
+    /// Starts recording the child's descendants: one sweep right away (the
+    /// engine may already be up) and then a low-frequency timer until
+    /// teardown. Every recorded pid is killed from on an unexpected exit —
+    /// see `killRecordedEngineTree`.
+    private func beginEngineTreeWatch(pid: pid_t, gen: Int) {
+        engineTreeLock.lock()
+        engineTreePids.removeAll()
+        engineTreeGen = gen
+        treeWatchPID = pid
+        engineTreeLock.unlock()
+        treeSweepQueue.async { [weak self] in self?.sweepEngineTree() }
+        let timer = DispatchSource.makeTimerSource(queue: treeSweepQueue)
+        timer.schedule(deadline: .now() + Self.treeSweepInterval,
+                       repeating: Self.treeSweepInterval, leeway: .seconds(5))
+        timer.setEventHandler { [weak self] in self?.sweepEngineTree() }
+        treeTimer = timer
+        timer.resume()
+    }
+
+    /// One sweep of the current child's tree: every process below it joins
+    /// the per-generation snapshot. Runs on the utility sweep queue (or
+    /// from tests); the pgrep forks block, so never on the main thread in
+    /// production. The generation check keeps a sweep that outlived its
+    /// child from merging into a replacement's snapshot.
+    func sweepEngineTree() {
+        engineTreeLock.lock()
+        let (gen, pid) = (engineTreeGen, treeWatchPID)
+        engineTreeLock.unlock()
+        guard let pid, kill(pid, 0) == 0 else { return }   // child gone
+        let tree = Self.descendants(of: pid)
+        guard !tree.isEmpty else { return }
+        engineTreeLock.lock()
+        if engineTreeGen == gen {
+            engineTreePids.formUnion(tree)
+        }
+        engineTreeLock.unlock()
+    }
+
+    /// Kills the descendants the sweep recorded for the current child that
+    /// are still alive — the unexpected-exit counterpart to the
+    /// intentional-stop paths' before-kill snapshot. By the time the
+    /// termination handler runs, a surviving engine has been reparented to
+    /// launchd and `pgrep -P` can no longer find it, and neither the port
+    /// probe nor the serve record sees it either — so without this, the
+    /// auto-restart replacement would spawn a SECOND engine, doubling
+    /// GPU/RAM. Every pid is re-identified as splash before it is
+    /// signalled (a recycled pid is left alone), and the escalation reuses
+    /// killAfterGrace. The SIGTERM goes out well before the replacement
+    /// spawns (auto-restart waits at least 2 s plus its probe). Off the
+    /// main thread: the kill blocks.
+    private func killRecordedEngineTree() {
+        engineTreeLock.lock()
+        let pids = Array(engineTreePids)
+        engineTreePids.removeAll()
+        engineTreeLock.unlock()
+        guard !pids.isEmpty else { return }
+        let grace = lastConfig.stopGraceSeconds
+        DispatchQueue.global(qos: .utility).async {
+            let alive = pids.filter { kill($0, 0) == 0 && Self.isSplashProcess($0) }
+            guard !alive.isEmpty else { return }
+            for pid in alive { kill(pid, SIGTERM) }
+            Self.killAfterGrace(alive, grace: grace)
+        }
     }
 
     /// Store the config for the next start — an auto-restart included —
@@ -813,17 +915,31 @@ final class SplashProcess {
     /// engine is only touched here by the escalation: SIGKILL, if it
     /// outlives the wrapper plus the stop grace (5 s plus the configured
     /// drain, splash 1.7.4+). The termination handler updates the state.
+    ///
+    /// The whole sequence — tree snapshot, SIGTERM, escalation — runs on a
+    /// utility queue. `descendants` forks and waits on pgrep per level, and
+    /// Stop/Restart are main-thread entry points (the menu), so the
+    /// blocking sweep must not run there — the same rule stopExternalServer
+    /// follows. Snapshotting *before* the SIGTERM also keeps the guarantee
+    /// that the engine is collected while it is still the wrapper's child:
+    /// no reliance on the wrapper's drain window keeping it parented. The
+    /// only cost is that SIGTERM waits out the sweep — milliseconds of pgrep
+    /// forks against a drain that lasts seconds.
     private func stopOwnChild(grace: TimeInterval) {
         guard let p = proc else { return }
         intentionalStop = true
         // Already exited: its termination handler is queued and finishes up.
         guard p.isRunning else { return }
         let pid = p.processIdentifier
-        // Collect the engine before the wrapper exits and it is reparented,
-        // so the escalation can reach it.
-        let tree = Self.descendants(of: pid)
-        p.terminate()
         DispatchQueue.global(qos: .utility).async {
+            // Collect the engine before the wrapper exits and it is
+            // reparented, so the escalation can reach it.
+            let tree = Self.descendants(of: pid)
+            // The wrapper may have exited on its own while the sweep ran:
+            // its termination handler (intentionalStop is set) finishes up,
+            // and there is nothing left of ours to escalate.
+            guard p.isRunning else { return }
+            p.terminate()
             Self.killAfterGrace([pid] + tree, grace: grace)
         }
     }
@@ -1236,6 +1352,14 @@ final class SplashProcess {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             old.forEach { $0.cancel() }
         }
+        // Stop the descendant sweep: the child is gone (or about to be
+        // replaced). The snapshot it built stays for the unexpected-exit
+        // path to kill from; the next start() resets it.
+        treeTimer?.cancel()
+        treeTimer = nil
+        engineTreeLock.lock()
+        treeWatchPID = nil
+        engineTreeLock.unlock()
         if let pid = proc?.processIdentifier {
             Self.recordLaunchedVersion(pid: pid, version: nil)
         }

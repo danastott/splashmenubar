@@ -178,20 +178,65 @@ enum HarnessConnector {
         return d
     }
 
+    /// Reads a config file's text. nil when the file is absent; throws
+    /// when it exists but cannot be read (non-UTF-8 bytes, permissions,
+    /// …) — a config that can't be read must never be mistaken for an
+    /// empty one and overwritten, as these files commonly hold other
+    /// providers' API keys.
+    private static func readConfigText(_ url: URL) throws -> String? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        do {
+            return try String(contentsOf: url, encoding: .utf8)
+        } catch {
+            throw NSError(domain: "HarnessConnector", code: 7,
+                userInfo: [NSLocalizedDescriptionKey:
+                    "Couldn't read \(url.path): \(error.localizedDescription)"])
+        }
+    }
+
+    /// A typed sub-field of a parsed config object: nil when the key is
+    /// absent (the caller starts fresh, as it does for an empty file);
+    /// throws when the key is present but not of the expected shape — a
+    /// schema change or hand-edit must not degrade to "absent", or the
+    /// connect would write its own entry over the user's data.
+    private static func typedField<T>(_ obj: [String: Any], _ key: String, _ type: T.Type,
+                                      invalid: String) throws -> T? {
+        guard let value = obj[key] else { return nil }
+        guard let typed = value as? T else {
+            throw NSError(domain: "HarnessConnector", code: 8,
+                userInfo: [NSLocalizedDescriptionKey:
+                    "\(invalid): \"\(key)\" has the wrong shape"])
+        }
+        return typed
+    }
+
     /// Writes `text` to `path` atomically (temp file + rename), creating
     /// the parent directory when missing and preserving the existing
     /// file's permissions — a 0600 harness config that still holds secrets
     /// must not come back world-readable after a rewrite.
+    ///
+    /// A dotfile manager (stow, yadm, git-bare) often symlinks a harness
+    /// config into place; an atomic write to a symlink path REPLACES the
+    /// link with a regular file, leaving the managed target stale. Resolve
+    /// the link and write through to its target instead, keeping the link
+    /// (and the manager's ownership of the file) intact.
     private static func writeAtomic(_ path: URL, _ text: String) throws {
         let fm = FileManager.default
         try fm.createDirectory(
             at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let oldPerms = (try? fm.attributesOfItem(atPath: path.path))?[.posixPermissions]
+        var writePath = path
+        if let dest = try? fm.destinationOfSymbolicLink(atPath: path.path) {
+            // The link's destination may be relative to the link's directory.
+            writePath = dest.hasPrefix("/")
+                ? URL(fileURLWithPath: dest)
+                : path.deletingLastPathComponent().appendingPathComponent(dest)
+        }
+        let oldPerms = (try? fm.attributesOfItem(atPath: writePath.path))?[.posixPermissions]
             as? NSNumber
         let data = Data(text.utf8)
-        try data.write(to: path, options: [.atomic])
+        try data.write(to: writePath, options: [.atomic])
         if let oldPerms {
-            try fm.setAttributes([.posixPermissions: oldPerms], ofItemAtPath: path.path)
+            try fm.setAttributes([.posixPermissions: oldPerms], ofItemAtPath: writePath.path)
         }
     }
 
@@ -301,15 +346,16 @@ enum HarnessConnector {
 
     private static func claudeEnv(_ home: URL?) -> Result<ParsedConfig, Error> {
         let url = claudeSettingsURL(home)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return .success(ParsedConfig(object: nil, map: [:]))
-        }
         do {
-            let obj = try jsonObject(
-                String(contentsOf: url, encoding: .utf8), jsonc: false,
+            guard let text = try readConfigText(url) else {
+                return .success(ParsedConfig(object: nil, map: [:]))
+            }
+            let obj = try jsonObject(text, jsonc: false,
                 invalid: "Invalid Claude settings.json: \(url.path)")
-            return .success(ParsedConfig(object: obj,
-                                         map: obj["env"] as? [String: Any] ?? [:]))
+            return .success(ParsedConfig(
+                object: obj,
+                map: try typedField(obj, "env", [String: Any].self,
+                    invalid: "Invalid Claude settings.json: \(url.path)") ?? [:]))
         } catch { return .failure(error) }
     }
 
@@ -389,9 +435,10 @@ enum HarnessConnector {
     private static func codexStatus(_ c: HarnessConnection,
                                     home: URL?) -> HarnessStatus {
         let url = codexConfigURL(home)
-        guard FileManager.default.fileExists(atPath: url.path),
-              let text = try? String(contentsOf: url, encoding: .utf8)
-        else { return .notConfigured }
+        let text: String?
+        do { text = try readConfigText(url) }
+        catch { return .unreadable("config.toml could not be read") }
+        guard let text else { return .notConfigured }
         let lines = text.components(separatedBy: "\n")
         let topEnd = codexTopLevelEnd(lines)
         func topLevelValue(_ key: String) -> String? {
@@ -415,10 +462,9 @@ enum HarnessConnector {
     private static func codexConnect(_ c: HarnessConnection,
                                      home: URL?) throws -> String {
         let url = codexConfigURL(home)
-        var text = ""
-        if FileManager.default.fileExists(atPath: url.path) {
-            text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-        }
+        // A config that can't be read must not be treated as empty: the
+        // rewrite below would overwrite whatever it holds.
+        let text = try readConfigText(url) ?? ""
         var lines = text.components(separatedBy: "\n")
         if lines.isEmpty { lines = [""] }
         // Drop the single trailing empty line of a newline-terminated file
@@ -487,15 +533,16 @@ enum HarnessConnector {
     private static func piProviders(_ home: URL?)
         -> Result<ParsedConfig, Error> {
         let url = piModelsURL(home)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return .success(ParsedConfig(object: [:], map: [:]))
-        }
         do {
-            let obj = try jsonObject(
-                String(contentsOf: url, encoding: .utf8), jsonc: true,
+            guard let text = try readConfigText(url) else {
+                return .success(ParsedConfig(object: [:], map: [:]))
+            }
+            let obj = try jsonObject(text, jsonc: true,
                 invalid: "Invalid Pi models.json: \(url.path)")
-            return .success(ParsedConfig(object: obj,
-                                         map: obj["providers"] as? [String: Any] ?? [:]))
+            return .success(ParsedConfig(
+                object: obj,
+                map: try typedField(obj, "providers", [String: Any].self,
+                    invalid: "Invalid Pi models.json: \(url.path)") ?? [:]))
         } catch { return .failure(error) }
     }
 
@@ -602,10 +649,9 @@ enum HarnessConnector {
     private static func ompConnect(_ c: HarnessConnection,
                                    home: URL?) throws -> String {
         let url = ompModelsURL(home)
-        var text = ""
-        if FileManager.default.fileExists(atPath: url.path) {
-            text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-        }
+        // A config that can't be read must not be treated as empty: the
+        // rewrite below would overwrite whatever it holds.
+        let text = try readConfigText(url) ?? ""
         var lines = text.components(separatedBy: "\n")
         if lines.isEmpty { lines = [""] }
         if lines.last == "" { lines.removeLast() }
@@ -663,9 +709,10 @@ enum HarnessConnector {
     private static func ompStatus(_ c: HarnessConnection,
                                   home: URL?) -> HarnessStatus {
         let url = ompModelsURL(home)
-        guard FileManager.default.fileExists(atPath: url.path),
-              let text = try? String(contentsOf: url, encoding: .utf8)
-        else { return .notConfigured }
+        let text: String?
+        do { text = try readConfigText(url) }
+        catch { return .unreadable("models.yml could not be read") }
+        guard let text else { return .notConfigured }
         let lines = text.components(separatedBy: "\n")
         guard let prov = lines.firstIndex(where: {
             $0 == "providers:" || $0.hasPrefix("providers:#")
@@ -733,11 +780,16 @@ enum HarnessConnector {
         guard let names = try? FileManager.default.contentsOfDirectory(
             atPath: profiles.path) else { return nil }
         var fallback: String?
+        var unreadable = false
         for name in names.sorted() {
             let cfg = profiles.appendingPathComponent(name)
                 .appendingPathComponent("config.yaml")
-            guard let text = try? String(contentsOf: cfg, encoding: .utf8)
-            else { continue }
+            // A profile whose config can't be read hides its state; note
+            // it rather than skipping it silently.
+            let text: String?
+            do { text = try readConfigText(cfg) }
+            catch { unreadable = true; continue }
+            guard let text else { continue }
             let lines = text.components(separatedBy: "\n")
             guard let (_, range) = hermesModelBlock(in: lines),
                   let provider = yamlValue("provider", indent: 2,
@@ -749,6 +801,9 @@ enum HarnessConnector {
             if base == connection.endpoint { return .connected }
             if fallback == nil { fallback = base }
         }
+        // An unreadable profile hides its state; surface it rather than
+        // reporting a status derived only from the readable profiles.
+        if unreadable { return .unreadable("profile config.yaml could not be read") }
         return fallback.map { .elsewhere($0) } ?? .notConfigured
     }
 
@@ -763,6 +818,10 @@ enum HarnessConnector {
             .appendingPathComponent(name)
             .appendingPathComponent("config.yaml")
     }
+
+    /// How long `hermes profile create` may run before the connector gives
+    /// up on it and reaps the child. Overridable in tests.
+    static var hermesProfileCreateTimeout: TimeInterval = 120
 
     /// Runs `<hermes> profile create <name> --no-alias`, as a user would —
     /// Hermes seeds the profile's files and lifts the mark `profile delete`
@@ -799,29 +858,67 @@ enum HarnessConnector {
                     "Couldn't run \(binary): \(error.localizedDescription)"])
         }
         defer { err.fileHandleForReading.readabilityHandler = nil }
-        let deadline = Date().addingTimeInterval(120)
+        let deadline = Date().addingTimeInterval(hermesProfileCreateTimeout)
         while p.isRunning, Date() < deadline {
             Thread.sleep(forTimeInterval: 0.2)
         }
         if p.isRunning {
+            // SIGTERM, then — after a short grace, for a child that
+            // ignores it — SIGKILL, then reap. Throwing right after
+            // terminate() would leave a zombie until app exit, and a
+            // child ignoring SIGTERM would keep running while the app
+            // reports failure.
             p.terminate()
+            let grace = Date().addingTimeInterval(2)
+            while p.isRunning, Date() < grace {
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            if p.isRunning {
+                kill(p.processIdentifier, SIGKILL)
+            }
+            p.waitUntilExit()
+            let tail = stderrTail(err, buffer: &errBuffer, lock: errLock)
             throw NSError(domain: "HarnessConnector", code: 4,
                 userInfo: [NSLocalizedDescriptionKey:
-                    "hermes profile create \(name) timed out"])
+                    "hermes profile create \(name) timed out"
+                    + (tail.isEmpty ? "" : ": \(tail)")])
         }
         let homeDir = hermesRoot(home).appendingPathComponent("profiles")
             .appendingPathComponent(name)
         if p.terminationStatus != 0, !FileManager.default.fileExists(atPath: homeDir.path) {
-            err.fileHandleForReading.readabilityHandler = nil
-            errLock.lock()
-            let data = errBuffer
-            errLock.unlock()
-            let tail = String(decoding: data, as: UTF8.self)
-                .trimmingCharacters(in: .whitespacesAndNewlines).suffix(500)
+            let tail = stderrTail(err, buffer: &errBuffer, lock: errLock)
             throw NSError(domain: "HarnessConnector", code: 5,
                 userInfo: [NSLocalizedDescriptionKey:
                     "hermes profile create \(name) failed: \(tail)"])
         }
+    }
+
+    /// The tail of a finished child's stderr, for an error message. Stops
+    /// the readability handler, then drains the pipe with a deadline-bounded
+    /// catch-up read, so the tail can't race the handler and miss the last
+    /// bytes; the deadline matters because a grandchild the child left
+    /// behind holding the pipe's write end open would delay EOF — and a
+    /// blocking read — indefinitely.
+    private static func stderrTail(_ err: Pipe, buffer: inout Data,
+                                   lock: NSLock) -> String {
+        let handle = err.fileHandleForReading
+        handle.readabilityHandler = nil
+        let deadline = Date().addingTimeInterval(0.5)
+        while Date() < deadline {
+            var pfd = pollfd(fd: handle.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&pfd, 1, 50)
+            if ready < 0 { break }
+            if ready == 0 { continue }
+            guard pfd.revents & Int16(POLLIN) != 0 else { break } // EOF or error
+            let data = handle.availableData
+            guard !data.isEmpty else { break }
+            lock.lock(); buffer.append(data); lock.unlock()
+        }
+        lock.lock()
+        let data = buffer
+        lock.unlock()
+        return String(String(decoding: data, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines).suffix(500))
     }
 
     private static func hermesConnect(_ h: AIHarness,
@@ -842,7 +939,9 @@ enum HarnessConnector {
         }
         let url = hermesProfileURL(home, name: c.providerName)
         var lines: [String] = []
-        if let text = try? String(contentsOf: url, encoding: .utf8) {
+        // A config that can't be read must not be treated as empty: the
+        // rewrite below would overwrite whatever it holds.
+        if let text = try readConfigText(url) {
             lines = text.components(separatedBy: "\n")
             if lines.last == "" { lines.removeLast() }
         }
@@ -920,15 +1019,16 @@ enum HarnessConnector {
                                                 base: String)
         -> Result<ParsedConfig, Error> {
         let url = opencodeFamilyURL(home, dir: dir, base: base)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return .success(ParsedConfig(object: [:], map: [:]))
-        }
         do {
-            let obj = try jsonObject(
-                String(contentsOf: url, encoding: .utf8), jsonc: true,
+            guard let text = try readConfigText(url) else {
+                return .success(ParsedConfig(object: [:], map: [:]))
+            }
+            let obj = try jsonObject(text, jsonc: true,
                 invalid: "Invalid \(base).json config: \(url.path)")
-            return .success(ParsedConfig(object: obj,
-                                         map: obj["provider"] as? [String: Any] ?? [:]))
+            return .success(ParsedConfig(
+                object: obj,
+                map: try typedField(obj, "provider", [String: Any].self,
+                    invalid: "Invalid \(base).json config: \(url.path)") ?? [:]))
         } catch { return .failure(error) }
     }
 
@@ -959,11 +1059,15 @@ enum HarnessConnector {
             if case .failure(let error) = result { throw error }
             fatalError("opencodeFamilyProviders: unexpected empty result")
         }
+        let url = opencodeFamilyURL(home, dir: dir, base: base)
+        let invalid = "Invalid \(base).json config: \(url.path)"
         var cfg = parsed.object!
         let served = "\(c.providerName)/\(c.model)"
         cfg["model"] = served
         cfg["small_model"] = served
-        var agents = cfg["agent"] as? [String: Any] ?? [:]
+        // A wrong-shaped `agent` must not degrade to "absent": the merge
+        // below would write over the user's agents.
+        var agents = try typedField(cfg, "agent", [String: Any].self, invalid: invalid) ?? [:]
         for agent in ["build", "plan", "general", "explore", "title", "compaction"] {
             var a = agents[agent] as? [String: Any] ?? [:]
             a["model"] = served
@@ -1003,8 +1107,7 @@ enum HarnessConnector {
             ],
         ]
         cfg["provider"] = p
-        try writeAtomic(opencodeFamilyURL(home, dir: dir, base: base),
-                        prettyJSON(cfg))
+        try writeAtomic(url, prettyJSON(cfg))
         return "\(base).json provider \(c.providerName) → \(c.endpoint)"
     }
 
@@ -1042,15 +1145,17 @@ enum HarnessConnector {
     private static func copilotParse(_ home: URL?)
         -> Result<([String: Any]?, [[String: Any]], [[String: Any]]), Error> {
         let url = copilotProvidersURL(home)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return .success((nil, [], []))
-        }
         do {
-            let obj = try jsonObject(
-                String(contentsOf: url, encoding: .utf8), jsonc: false,
-                invalid: "Invalid Copilot providers.json: \(url.path)")
-            return .success((obj, obj["providers"] as? [[String: Any]] ?? [],
-                             obj["models"] as? [[String: Any]] ?? []))
+            guard let text = try readConfigText(url) else {
+                return .success((nil, [], []))
+            }
+            let invalid = "Invalid Copilot providers.json: \(url.path)"
+            let obj = try jsonObject(text, jsonc: false, invalid: invalid)
+            return .success((obj,
+                             try typedField(obj, "providers", [[String: Any]].self,
+                                 invalid: invalid) ?? [],
+                             try typedField(obj, "models", [[String: Any]].self,
+                                 invalid: invalid) ?? []))
         } catch { return .failure(error) }
     }
 
@@ -1125,15 +1230,15 @@ enum HarnessConnector {
     private static func droidParse(_ home: URL?)
         -> Result<([String: Any]?, [[String: Any]]), Error> {
         let url = droidSettingsURL(home)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return .success((nil, []))
-        }
         do {
-            let obj = try jsonObject(
-                String(contentsOf: url, encoding: .utf8), jsonc: false,
+            guard let text = try readConfigText(url) else {
+                return .success((nil, []))
+            }
+            let obj = try jsonObject(text, jsonc: false,
                 invalid: "Invalid Droid settings.json: \(url.path)")
             return .success((obj,
-                             obj["customModels"] as? [[String: Any]] ?? []))
+                             try typedField(obj, "customModels", [[String: Any]].self,
+                                 invalid: "Invalid Droid settings.json: \(url.path)") ?? []))
         } catch { return .failure(error) }
     }
 
@@ -1195,9 +1300,10 @@ enum HarnessConnector {
     private static func grokStatus(_ c: HarnessConnection,
                                    home: URL?) -> HarnessStatus {
         let url = grokConfigURL(home)
-        guard FileManager.default.fileExists(atPath: url.path),
-              let text = try? String(contentsOf: url, encoding: .utf8)
-        else { return .notConfigured }
+        let text: String?
+        do { text = try readConfigText(url) }
+        catch { return .unreadable("config.toml could not be read") }
+        guard let text else { return .notConfigured }
         let lines = text.components(separatedBy: "\n")
         var fallback: String?
         for line in lines where line.hasPrefix("[model.")
@@ -1216,10 +1322,9 @@ enum HarnessConnector {
     private static func grokConnect(_ c: HarnessConnection,
                                     home: URL?) throws -> String {
         let url = grokConfigURL(home)
-        var text = ""
-        if FileManager.default.fileExists(atPath: url.path) {
-            text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-        }
+        // A config that can't be read must not be treated as empty: the
+        // rewrite below would overwrite whatever it holds.
+        let text = try readConfigText(url) ?? ""
         var lines = text.components(separatedBy: "\n")
         if lines.isEmpty { lines = [""] }
         if lines.last == "" { lines.removeLast() }
@@ -1287,9 +1392,10 @@ enum HarnessConnector {
     private static func kimiStatus(_ c: HarnessConnection,
                                    home: URL?) -> HarnessStatus {
         let url = kimiConfigURL(home)
-        guard FileManager.default.fileExists(atPath: url.path),
-              let text = try? String(contentsOf: url, encoding: .utf8)
-        else { return .notConfigured }
+        let text: String?
+        do { text = try readConfigText(url) }
+        catch { return .unreadable("config.toml could not be read") }
+        guard let text else { return .notConfigured }
         let lines = text.components(separatedBy: "\n")
         var fallback: String?
         for line in lines where line.hasPrefix("[providers.")
@@ -1308,10 +1414,9 @@ enum HarnessConnector {
     private static func kimiConnect(_ c: HarnessConnection,
                                     home: URL?) throws -> String {
         let url = kimiConfigURL(home)
-        var text = ""
-        if FileManager.default.fileExists(atPath: url.path) {
-            text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-        }
+        // A config that can't be read must not be treated as empty: the
+        // rewrite below would overwrite whatever it holds.
+        let text = try readConfigText(url) ?? ""
         var lines = text.components(separatedBy: "\n")
         if lines.isEmpty { lines = [""] }
         if lines.last == "" { lines.removeLast() }
@@ -1401,15 +1506,15 @@ enum HarnessConnector {
     private static func mastracodeParse(_ home: URL?)
         -> Result<([String: Any]?, [[String: Any]]), Error> {
         let url = mastracodeSettingsURL(home)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return .success((nil, []))
-        }
         do {
-            let obj = try jsonObject(
-                String(contentsOf: url, encoding: .utf8), jsonc: false,
+            guard let text = try readConfigText(url) else {
+                return .success((nil, []))
+            }
+            let obj = try jsonObject(text, jsonc: false,
                 invalid: "Invalid Mastra Code settings.json: \(url.path)")
             return .success((obj,
-                             obj["customProviders"] as? [[String: Any]] ?? []))
+                             try typedField(obj, "customProviders", [[String: Any]].self,
+                                 invalid: "Invalid Mastra Code settings.json: \(url.path)") ?? []))
         } catch { return .failure(error) }
     }
 
@@ -1471,15 +1576,17 @@ enum HarnessConnector {
     private static func qwenParse(_ home: URL?)
         -> Result<([String: Any], [[String: Any]]), Error> {
         let url = qwenSettingsURL(home)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return .success(([:], []))
-        }
         do {
-            let obj = try jsonObject(
-                String(contentsOf: url, encoding: .utf8), jsonc: false,
-                invalid: "Invalid Qwen settings.json: \(url.path)")
-            let openai = ((obj["modelProviders"] as? [String: Any])?["openai"])
-                .flatMap { $0 as? [[String: Any]] } ?? []
+            guard let text = try readConfigText(url) else {
+                return .success(([:], []))
+            }
+            let invalid = "Invalid Qwen settings.json: \(url.path)"
+            let obj = try jsonObject(text, jsonc: false, invalid: invalid)
+            let modelProviders = try typedField(obj, "modelProviders",
+                                                [String: Any].self, invalid: invalid)
+            let openai = try modelProviders.flatMap {
+                try typedField($0, "openai", [[String: Any]].self, invalid: invalid)
+            } ?? []
             return .success((obj, openai))
         } catch { return .failure(error) }
     }
@@ -1508,8 +1615,13 @@ enum HarnessConnector {
         case .failure(let error):
             throw error
         case .success(let (settings, entries)):
+            let url = qwenSettingsURL(home)
+            let invalid = "Invalid Qwen settings.json: \(url.path)"
             var cfg = settings
-            var env = settings["env"] as? [String: Any] ?? [:]
+            // A wrong-shaped `env` or `model` must not degrade to
+            // "absent": the merge below would write over the user's data.
+            var env = try typedField(settings, "env", [String: Any].self,
+                                     invalid: invalid) ?? [:]
             env[qwenEnvKey] = "local"
             cfg["env"] = env
             var modelProviders = settings["modelProviders"] as? [String: Any]
@@ -1525,10 +1637,11 @@ enum HarnessConnector {
             ])
             modelProviders["openai"] = openai
             cfg["modelProviders"] = modelProviders
-            var model = settings["model"] as? [String: Any] ?? [:]
+            var model = try typedField(settings, "model", [String: Any].self,
+                                       invalid: invalid) ?? [:]
             model["name"] = c.model
             cfg["model"] = model
-            try writeAtomic(qwenSettingsURL(home), prettyJSON(cfg))
+            try writeAtomic(url, prettyJSON(cfg))
             return "settings.json → \(c.model) at \(c.endpoint)"
         }
     }
