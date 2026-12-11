@@ -313,7 +313,8 @@ final class DmgInstall {
 
     /// Validates the payload before anything is touched: a real (non-symlink)
     /// directory, the expected bundle id, the release's version, the OS
-    /// floor, and a passing code signature.
+    /// floor, and a passing code signature — for splash payloads the
+    /// vendor's signing team specifically (see `splashSigningTeamID`).
     nonisolated static func validate(payload: URL,
                                  expectedVersion: String,
                                  bundleID: String) throws {
@@ -341,6 +342,39 @@ final class DmgInstall {
         let (code, _) = run("/usr/bin/codesign",
                             ["--verify", "--deep", "--strict", payload.path])
         guard code == 0 else { throw Failure.signatureFailed }
+        // Verify passes for ANY intact signature — ad-hoc and self-signed
+        // included — so splash payloads are additionally held to the
+        // vendor's signing team: a tampered image signed by anyone else is
+        // refused even if its checksum matched a compromised release. The
+        // app's own self-update is ad-hoc signed by design (see the
+        // Makefile) and is exempt.
+        if bundleID == "ai.inco.splash" {
+            let (_, teamOut) = run("/usr/bin/codesign", ["-dvvv", payload.path])
+            guard teamIdentifier(of: teamOut) == splashSigningTeamID else {
+                throw Failure.signatureFailed
+            }
+        }
+    }
+
+    /// The signing team of splash's Developer ID releases ("Developer ID
+    /// Application: Jian Chen", incoai). Verified against the 1.7.8
+    /// install, which the DMG flow installs byte-for-byte — its signature
+    /// is the release artifact's. If the vendor ever rotates certificates,
+    /// splash installs fail closed with `.signatureFailed` until this is
+    /// updated.
+    nonisolated static let splashSigningTeamID = "469L22547Q"
+
+    /// The Team Identifier `codesign -dvvv` reports, nil for ad-hoc or
+    /// unsigned payloads ("TeamIdentifier=not set", or no such line).
+    nonisolated static func teamIdentifier(of codesignOutput: String) -> String? {
+        let prefix = "TeamIdentifier="
+        for line in codesignOutput.split(separator: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard trimmed.hasPrefix(prefix) else { continue }
+            let value = String(trimmed.dropFirst(prefix.count))
+            return value.isEmpty || value == "not set" ? nil : value
+        }
+        return nil
     }
 
     /// Stages a verified copy inside the destination (quarantine stripped

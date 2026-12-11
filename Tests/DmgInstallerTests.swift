@@ -190,6 +190,73 @@ final class DmgInstallerTests: XCTestCase {
         }
     }
 
+    func testTeamIdentifierParsing() {
+        // Real `codesign -dvvv` output shapes: the team line sits among
+        // the authority chain; ad-hoc signatures report "not set".
+        let signed = """
+        Identifier=ai.inco.splash
+        Format=app bundle with Mach-O thin (arm64)
+        CodeDirectory v=20500 size=17306 flags=0x10000(runtime) hashes=534+3 location=embedded
+        Signature size=9038
+        Authority=Developer ID Application: Jian Chen (469L22547Q)
+        Authority=Developer ID Certification Authority
+        Authority=Apple Root CA
+        TeamIdentifier=469L22547Q
+        Sealed Resources version=2 rules=13 files=42
+        """
+        XCTAssertEqual(DmgInstall.teamIdentifier(of: signed), "469L22547Q")
+        XCTAssertNil(DmgInstall.teamIdentifier(of: "TeamIdentifier=not set"))
+        XCTAssertNil(DmgInstall.teamIdentifier(of: "Authority=Developer ID Application: x"))
+        XCTAssertNil(DmgInstall.teamIdentifier(of: ""))
+    }
+
+    /// An ad-hoc-signed fixture: `codesign --verify` passes for any intact
+    /// signature, which is exactly the gap the team pin closes. The copied
+    /// Mach-O keeps `--deep --strict` verification meaningful (a
+    /// metadata-only bundle has nothing to verify deeply).
+    private func makeAdHocSignedPayload(bundleID: String, version: String,
+                                        macosName: String) throws -> URL {
+        let payload = try makePayload(bundleID: bundleID, version: version)
+        let macos = payload.appendingPathComponent("Contents/MacOS")
+        try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(atPath: "/bin/sleep",
+                                         toPath: macos.appendingPathComponent(macosName).path)
+        let sign = Process()
+        sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        sign.arguments = ["--force", "--sign", "-", payload.path]
+        sign.standardOutput = FileHandle.nullDevice
+        sign.standardError = FileHandle.nullDevice
+        try sign.run()
+        sign.waitUntilExit()
+        XCTAssertEqual(sign.terminationStatus, 0, "ad-hoc signing the fixture failed")
+        return payload
+    }
+
+    /// M11 regression: an intact-but-ad-hoc (or self-signed) splash image
+    /// must be refused — verify alone cannot tell it from the vendor's.
+    func testValidateRejectsAdHocSignedSplashPayload() throws {
+        let payload = try makeAdHocSignedPayload(bundleID: "ai.inco.splash",
+                                                 version: "1.7.6", macosName: "Splash")
+        XCTAssertThrowsError(try DmgInstall.validate(payload: payload,
+                                                     expectedVersion: "1.7.6",
+                                                     bundleID: "ai.inco.splash")) { error in
+            guard case DmgInstall.Failure.signatureFailed = error else {
+                return XCTFail("expected .signatureFailed, got \(error)")
+            }
+        }
+    }
+
+    /// …while the app's own self-update is ad-hoc signed by design and
+    /// must keep installing.
+    func testValidateAcceptsAdHocSignedSelfUpdatePayload() throws {
+        let payload = try makeAdHocSignedPayload(bundleID: "com.danastott.splashmenubar",
+                                                 version: "1.1.9",
+                                                 macosName: "SplashMenuBar")
+        XCTAssertNoThrow(try DmgInstall.validate(payload: payload,
+                                                 expectedVersion: "1.1.9",
+                                                 bundleID: "com.danastott.splashmenubar"))
+    }
+
     func testStageAndSwapFailureKeepsTarget() throws {
         // An existing install and a payload that fails the staged
         // signature check: the swap must not run, and the install stays.
