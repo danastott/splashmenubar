@@ -2,6 +2,40 @@ import Foundation
 import Combine
 import SwiftUI
 
+/// The single owner of splash's output-line timestamp: the "HH:MM:SS "
+/// prefix splash prints on every line (the same prefix
+/// `SplashParser.parse` strips before its prefix matches). The server log
+/// buffer stores lines raw — the Logs dialog splits the prefix at render
+/// (Time column, export) — and the places that show lines without the
+/// prefix (`crashLines`, `lastOutputLine`) strip through here, so the
+/// regex lives in exactly one place.
+enum LogTimestamp {
+    /// The leading "HH:MM:SS " splash prefixes output lines with.
+    static let pattern = #"^\d{2}:\d{2}:\d{2} "#
+
+    /// Split a leading timestamp off a raw line: the "HH:MM:SS" (or nil
+    /// when the line carries none) and the line without its prefix.
+    static func split(_ raw: String) -> (time: String?, text: String) {
+        guard let range = raw.range(of: pattern, options: .regularExpression) else {
+            return (nil, raw)
+        }
+        return (
+            String(raw[raw.startIndex..<range.upperBound])
+                .trimmingCharacters(in: .whitespaces),
+            String(raw[range.upperBound...])
+        )
+    }
+}
+
+/// One captured server output line. `id` increases globally, so the Logs
+/// dialog's `ForEach` identity stays stable while the buffer drops its
+/// oldest lines at the cap (the same treatment `AppLog.Line` gets);
+/// `text` is the raw line as splash printed it, timestamp prefix intact.
+struct ServerLogLine: Identifiable {
+    let id: Int
+    let text: String
+}
+
 /// Aggregates parsed splash log lines and polled `/status` endpoint data
 /// into publishable metrics state. All mutation happens on the main thread.
 final class MetricsStore: ObservableObject {
@@ -53,7 +87,9 @@ final class MetricsStore: ObservableObject {
 
     // Log-derived (per request).
     @Published var requests: [RequestMetrics] = []
-    @Published var logLines: [String] = []
+    /// The last 400 server output lines, raw (timestamp prefix intact),
+    /// each carrying the stable id the Logs dialog's rows use.
+    @Published var logLines: [ServerLogLine] = []
     /// Emits each request as it finishes, from the server's Done log line.
     /// App-launched servers only — an adopted external server has no log
     /// for the app to parse.
@@ -287,6 +323,10 @@ final class MetricsStore: ObservableObject {
     @Published var readyURL: String?
 
     private var nextID = 0
+    /// Server-log line ids: globally increasing, assigned at ingest so
+    /// the Logs dialog's row identity survives the buffer's cap dropping
+    /// the oldest lines off the front (like `AppLog.Line.id`).
+    private var nextLogLineID = 0
 
     // MARK: - Gauges
 
@@ -341,8 +381,10 @@ final class MetricsStore: ObservableObject {
 
     /// The last few plain output lines, for the crash card: a Python
     /// traceback is multi-line and the final line alone rarely says why.
+    /// The timestamp prefix is stripped here — the card itself carries
+    /// the timing — while the Logs dialog splits it at render instead.
     var crashLines: [String] {
-        Array(logLines.suffix(5))
+        logLines.suffix(5).map { LogTimestamp.split($0.text).text }
     }
     /// Today's aggregated request stats.
     var todayStats: DailyStats {
@@ -366,12 +408,14 @@ final class MetricsStore: ObservableObject {
         switch event {
         case .progress, .ignored: break
         default:
-            // Drop splash's "HH:MM:SS " prefix; the crash card shows these
-            // lines as-is and the card itself carries the timing.
-            let stripped = line.replacingOccurrences(
-                of: #"^\d{2}:\d{2}:\d{2} "#, with: "", options: .regularExpression)
-            if !stripped.isEmpty {
-                logLines.append(stripped)
+            // Store the line raw — timestamp prefix intact: the Logs
+            // dialog splits it at render (Time column, export), and the
+            // ingest-time id keeps its ForEach identity stable while the
+            // cap drops the oldest lines. A line carrying nothing but a
+            // timestamp never enters the buffer, as before.
+            if !LogTimestamp.split(line).text.isEmpty {
+                nextLogLineID += 1
+                logLines.append(ServerLogLine(id: nextLogLineID, text: line))
                 if logLines.count > 400 {
                     logLines.removeFirst(logLines.count - 400)
                 }
@@ -460,8 +504,7 @@ final class MetricsStore: ObservableObject {
             startupFraction = nil
         case .raw(let text):
             // Drop splash's "HH:MM:SS " prefix; the card shows elapsed time.
-            let shown = text.replacingOccurrences(
-                of: #"^\d{2}:\d{2}:\d{2} "#, with: "", options: .regularExpression)
+            let shown = LogTimestamp.split(text).text
             if !shown.isEmpty { lastOutputLine = shown }
         }
     }
