@@ -13,6 +13,8 @@ with one click. Available in 15 languages.
 
 A standalone companion to splash, not part of that project.
 
+Want the same counters in a terminal? [splash-btop](https://github.com/danastott/splash-btop) is a read-only htop-style monitor for the same server, inspired by this app.
+
 [![CI](https://github.com/danastott/splashmenubar/actions/workflows/ci.yml/badge.svg)](https://github.com/danastott/splashmenubar/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Apple%20silicon-black.svg)](https://github.com/incoai/splash)
