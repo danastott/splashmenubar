@@ -32,6 +32,35 @@ struct StatusDoc: Decodable {
     /// The server's working set in RAM and its eviction counters, from
     /// newer splash builds.
     let state: State?
+    /// Energy (GPU share) management, splash 1.8.1+: the share the engine
+    /// keeps the GPU at work and how long it has paused to pay what its
+    /// commands owed. Absent on older servers — and on 1.8.1 servers whose
+    /// engine hasn't reported it yet.
+    let gpu_share: GpuShare?
+    /// Strict-thinking enforcement, splash 1.8.1+: the mode in effect and
+    /// what it has held to since the server started.
+    let strict_thinking: StrictThinking?
+
+    /// The `--gpu-share` / `POST /v1/gpu-share` share (splash 1.8.1+).
+    struct GpuShare: Decodable {
+        /// The share of the time the engine keeps the GPU at work, 50–100.
+        let percent: Int?
+        /// Milliseconds paused since engine start to pay what its commands
+        /// owed. A whole or fractional number, as splash reports it.
+        let paused_ms: Double?
+    }
+
+    /// The `--strict-thinking` mode and its counters (splash 1.8.1+).
+    struct StrictThinking: Decodable {
+        /// The mode in effect: off, auto or on.
+        let mode: String?
+        /// Requests the mode ran under since the server started, however
+        /// each ended.
+        let requests: Int?
+        /// Of every request, those the output limit ended inside their
+        /// thinking.
+        let thinking_open_at_length: Int?
+    }
 
     /// `memory_actual` since schema 6; older builds report a top-level
     /// `memory_current_bytes` instead.

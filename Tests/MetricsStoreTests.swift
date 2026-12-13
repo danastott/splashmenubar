@@ -354,4 +354,43 @@ final class MetricsStoreTests: XCTestCase {
             XCTAssertEqual(store.logLines[0].text, "12:00:00 real line")
         }
     }
+
+    /// The splash 1.8.1 blocks land from the server's status — and a later
+    /// successful poll that omits them clears them: they are the server's
+    /// report, not the app's config, so a stale value must never outlive
+    /// the one that reported it. A restart clears them too.
+    func testGpuShareAndStrictThinkingIngestAndClear() throws {
+        let store = MetricsStore()
+        func apply(_ json: String) {
+            store.apply(status: try! JSONDecoder().decode(StatusDoc.self,
+                                                           from: json.data(using: .utf8)!))
+        }
+        apply("""
+        {"gpu_share": {"percent": 75, "paused_ms": 1234.5},
+         "strict_thinking": {"mode": "auto", "requests": 12,
+                              "thinking_open_at_length": 1}}
+        """)
+        XCTAssertEqual(store.gpuSharePercent, 75)
+        XCTAssertEqual(store.gpuSharePausedMs, 1234.5)
+        XCTAssertEqual(store.strictThinkingMode, "auto")
+        // A successful poll without the blocks (an older server, or one
+        // whose engine hasn't reported them yet) clears them.
+        apply(#"{"ready": true}"#)
+        XCTAssertNil(store.gpuSharePercent)
+        XCTAssertNil(store.gpuSharePausedMs)
+        XCTAssertNil(store.strictThinkingMode)
+        // They land again on the next report, partial blocks included.
+        apply("""
+        {"gpu_share": {"percent": 50, "paused_ms": 0},
+         "strict_thinking": {"mode": "on"}}
+        """)
+        XCTAssertEqual(store.gpuSharePercent, 50)
+        XCTAssertEqual(store.gpuSharePausedMs, 0)
+        XCTAssertEqual(store.strictThinkingMode, "on")
+        // A restart clears them like every other endpoint-derived value.
+        store.resetForRestart()
+        XCTAssertNil(store.gpuSharePercent)
+        XCTAssertNil(store.gpuSharePausedMs)
+        XCTAssertNil(store.strictThinkingMode)
+    }
 }

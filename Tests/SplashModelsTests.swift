@@ -6,6 +6,10 @@ final class SplashModelsTests: XCTestCase {
         XCTAssertEqual(SplashModels.ggufVariant("Qwen3.8-27B-UD-Q4_K_M.gguf"), "UD-Q4_K_M")
         XCTAssertEqual(SplashModels.ggufVariant("Flint-Q2_0.gguf"), "Q2_0")
         XCTAssertEqual(SplashModels.ggufVariant("Ternary-Bonsai-2-27B-PQ2_0.gguf"), "PQ2_0")
+        // MXFP8 joins MXFP4/NVFP4 as a recognized quant tag, suffix included.
+        XCTAssertEqual(SplashModels.ggufVariant("Qwen4-35B-A3B-MXFP8.gguf"), "MXFP8")
+        XCTAssertEqual(SplashModels.ggufVariant("model-MXFP8_DEFAULT.gguf"), "MXFP8_DEFAULT")
+        XCTAssertEqual(SplashModels.ggufVariant("model-MXFP4.gguf"), "MXFP4")
     }
 
     func testGgufVariantSplitFolder() {
@@ -17,6 +21,8 @@ final class SplashModelsTests: XCTestCase {
     func testGgufVariantNoneForMmprojOrPlain() {
         XCTAssertNil(SplashModels.ggufVariant("mmproj-Qwen3.8-27B-UD-Q4_K_M.gguf"))
         XCTAssertNil(SplashModels.ggufVariant("model.gguf"))
+        // The prefix guards hold for the new tag too.
+        XCTAssertNil(SplashModels.ggufVariant("mmproj-MXFP8.gguf"))
     }
 
     func testGgufVariantNoneForDraftsAndImatrix() {
@@ -107,6 +113,20 @@ final class SplashModelsTests: XCTestCase {
     func testFallbackCatalogIncludesTernaryBonsai25() {
         let ids = SplashModels.fallbackCatalog.map(\.id)
         XCTAssertTrue(ids.contains("prism-ml/Ternary-Bonsai-2.5-27B-GGUF:PQ2_0"))
-        XCTAssertTrue(ids.contains("prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0"))
+        // splash 1.8.1's suggested-models list dropped the older Bonsai 2.
+        XCTAssertFalse(ids.contains("prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0"))
+    }
+
+    /// The 1.8.1 list's additions: the smaller Qwen3.6 variant, the
+    /// IQ3_XXS 27B, Flash-Next's IQ3_S and MLX builds, and flint-mixed.
+    func testFallbackCatalogTracksSplash181Additions() {
+        let ids = SplashModels.fallbackCatalog.map(\.id)
+        for id in ["unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q2_K_XL",
+                   "unsloth/Qwen3.8-27B-GGUF:UD-IQ3_XXS",
+                   "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF:IQ3_S",
+                   "mlx-community/Qwen3.8-Flash-Next-4bit",
+                   "mlx-community/flint-mixed-3-4bit"] {
+            XCTAssertTrue(ids.contains(id), "missing \(id)")
+        }
     }
 }

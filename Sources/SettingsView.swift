@@ -30,9 +30,11 @@ final class SettingsModel: ObservableObject {
     @Published var persistentCache: Bool
     @Published var cacheHistorySpacing: String
     @Published var loopAdapter: String
-    @Published var strictThinking: Bool
-    @Published var pleFileCache: Bool
+    @Published var lora: String
+    @Published var strictThinkingMode: StrictThinkingMode
+    @Published var pleFileCacheMode: PleFileCacheMode
     @Published var maxConcurrentRequests: Int?
+    @Published var gpuShare: Int?
     @Published var samplingDefaults: String
     @Published var activations: String
     @Published var verifyRows: String
@@ -122,6 +124,17 @@ final class SettingsModel: ObservableObject {
     static let samplingFields = ["temperature", "top_p", "top_k", "min_p",
                                  "presence_penalty", "frequency_penalty",
                                  "repetition_penalty"]
+    /// The Energy mode picker's shares below the server's 100 default
+    /// (splash 1.8.1's --gpu-share); a persisted share in between snaps to
+    /// the nearest of these (nil = the server's default stays itself).
+    static let gpuShareChoices: [Int] = [100, 75, 50]
+
+    /// The offered share nearest a persisted one, nil for nil: the picker
+    /// has no tag for a value it doesn't offer.
+    private static func nearestOfferedShare(_ share: Int?) -> Int? {
+        guard let share else { return nil }
+        return gpuShareChoices.min { abs($0 - share) < abs($1 - share) }
+    }
     /// Inline validation for the Sampling defaults field; nil = valid.
     var samplingDefaultsError: String? {
         for pair in samplingDefaults.split(whereSeparator: \.isWhitespace) {
@@ -169,9 +182,14 @@ final class SettingsModel: ObservableObject {
         persistentCache = config.persistentCache
         cacheHistorySpacing = config.cacheHistorySpacing ?? ""
         loopAdapter = config.loopAdapter ?? ""
-        strictThinking = config.strictThinking
-        pleFileCache = config.pleFileCache
+        lora = config.lora ?? ""
+        strictThinkingMode = config.strictThinkingMode
+        pleFileCacheMode = config.pleFileCacheMode
         maxConcurrentRequests = config.maxConcurrentRequests
+        // A hand-edited file can carry a share the Energy mode picker
+        // doesn't offer (any 50–100); snap to the nearest offered one, as
+        // the weights and grace fields below do.
+        gpuShare = Self.nearestOfferedShare(config.gpuShare)
         samplingDefaults = config.samplingDefaults ?? ""
         activations = config.activations ?? "auto"
         verifyRows = config.verifyRows ?? "auto"
@@ -249,9 +267,11 @@ final class SettingsModel: ObservableObject {
         c.persistentCache = persistentCache
         c.cacheHistorySpacing = Self.blank(cacheHistorySpacing)
         c.loopAdapter = Self.blank(loopAdapter)
-        c.strictThinking = strictThinking
-        c.pleFileCache = pleFileCache
+        c.lora = Self.blank(lora)
+        c.strictThinkingMode = strictThinkingMode
+        c.pleFileCacheMode = pleFileCacheMode
         c.maxConcurrentRequests = maxConcurrentRequests
+        c.gpuShare = gpuShare
         c.samplingDefaults = Self.blank(samplingDefaults)
         c.activations = activations == "auto" ? nil : activations
         c.verifyRows = verifyRows == "auto" ? nil : verifyRows
@@ -352,9 +372,11 @@ final class SettingsModel: ObservableObject {
         persistentCache = config.persistentCache
         cacheHistorySpacing = config.cacheHistorySpacing ?? ""
         loopAdapter = config.loopAdapter ?? ""
-        strictThinking = config.strictThinking
-        pleFileCache = config.pleFileCache
+        lora = config.lora ?? ""
+        strictThinkingMode = config.strictThinkingMode
+        pleFileCacheMode = config.pleFileCacheMode
         maxConcurrentRequests = config.maxConcurrentRequests
+        gpuShare = Self.nearestOfferedShare(config.gpuShare)
         samplingDefaults = config.samplingDefaults ?? ""
         activations = config.activations ?? "auto"
         verifyRows = config.verifyRows ?? "auto"
@@ -634,10 +656,16 @@ struct SettingsView: View {
                     .help("--persistent-cache: keep the SSD prompt cache across restarts, so earlier conversations resume without re-prefilling.")
                 TextField("Cache history spacing", text: $settings.cacheHistorySpacing, prompt: Text("8K default (e.g. 4K)"))
                     .help("--cache-history-spacing (splash 1.7.5+): how far apart, in tokens, the SSD cache writes the points of a conversation's earlier turns once it goes on, from 4K; a turn regenerated or edited there recomputes from the nearest point, so a smaller spacing recomputes less and writes more to the SSD. Needs the SSD cache. Blank = 8K.")
-                Toggle("Finish thinking", isOn: $settings.strictThinking)
-                    .help("--strict-thinking (splash 1.7.8+): never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Off by default.")
+                Picker("Finish thinking", selection: $settings.strictThinkingMode) {
+                    Text("Off (default)").tag(StrictThinkingMode.off)
+                    Text("Auto").tag(StrictThinkingMode.auto)
+                    Text("On").tag(StrictThinkingMode.on)
+                }
+                .help("--strict-thinking: never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Off (the default) lets a reply end whenever the model stops; Auto holds only the requests that offer tools, an agent's turns (splash 1.8.1+); On holds every thinking request — the flag alone, which splash 1.7.8+ already knows. Off and Auto pass their value only on splash 1.8.1+; on older versions the server's own default (off) applies.")
                 TextField("Loop adapter", text: $settings.loopAdapter, prompt: Text("none (e.g. OWNER/REPO:FOLDER)"))
                     .help("--loop-adapter (splash 1.7.7+; Hub 1.7.8+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. With a Hub path, splash fetches the two files into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Blank = none.")
+                TextField("LoRA adapter directory", text: $settings.lora, prompt: Text("none (e.g. ~/adapters/my-lora)"))
+                    .help("--lora (splash 1.8.1+): a local PEFT LoRA adapter directory for a Hub or local model, applied at runtime without changing its weights. Blank = none.")
                 Picker("Concurrency limit", selection: $settings.maxConcurrentRequests) {
                     ForEach(1...8, id: \.self) { n in
                         if n == 4 {
@@ -648,6 +676,13 @@ struct SettingsView: View {
                     }
                 }
                 .help("--max-concurrent-requests: requests the engine runs at once, 1 to 8 (default 4). More let more clients be answered together, each a little slower, and take memory for their states and arenas — where that streams more of the weights or leaves less context than four would, the start logs both.")
+                Picker("Energy mode", selection: $settings.gpuShare) {
+                    Text("Server default").tag(Int?.none)
+                    Text("High Performance (100%)").tag(Int?.some(100))
+                    Text("Balanced (75%)").tag(Int?.some(75))
+                    Text("Power Saver (50%)").tag(Int?.some(50))
+                }
+                .help("--gpu-share (splash 1.8.1+): the share of the time the engine keeps the GPU at work, 50 to 100. Server default (100) leaves the GPU at full tilt; below 100 each command — prefill or decode — owes a pause of its time times 100 / percent − 1, which the engine waits once 50 ms is owed, so the GPU draws less power and the fans may slow down while answers come about that much slower. The server also takes a new share live (POST /v1/gpu-share); a restart brings back the Settings value.")
             } header: {
                 Text("splash serve — parameters")
             } footer: {
@@ -680,8 +715,12 @@ struct SettingsView: View {
                 Toggle("Recalibrate Neural Engine", isOn: $settings.recalibrateANE)
                     .disabled(settings.disableANE)
                     .help("--recalibrate-ane: calibrate the Neural Engine's share of long prompts again at every start instead of taking the one this Mac kept. Useful after another app used the Neural Engine heavily — a calibration taken beside a busy Mac keeps a smaller share. Unavailable while the Neural Engine is disabled.")
-                Toggle("PLE file cache", isOn: $settings.pleFileCache)
-                    .help("--ple-file-cache (splash 1.8.0+): an MLX checkpoint's streamed PLE table (Qwen3.8-Flash-Next, Qwen4-35B-A3B) reads its rows' scales and biases through the macOS file cache while the Mac has room for their pages — 1.28 GB of Qwen4-35B-A3B's, outside Max memory — so a row the row cache lacks is one SSD read instead of three. Off by default; a GGUF's rows read uncached either way.")
+                Picker("PLE file cache", selection: $settings.pleFileCacheMode) {
+                    Text("Off (default)").tag(PleFileCacheMode.off)
+                    Text("Auto").tag(PleFileCacheMode.auto)
+                    Text("On").tag(PleFileCacheMode.on)
+                }
+                .help("--ple-file-cache (splash 1.8.0+ on; Off and Auto 1.8.1+): an MLX checkpoint's streamed PLE table (Qwen3.8-Flash-Next, Qwen4-35B-A3B) reads its rows' scales and biases through the macOS file cache while the Mac has room for their pages — 1.28 GB of Qwen4-35B-A3B's, outside Max memory — so a row the row cache lacks is one SSD read instead of three. On reads through the file cache while macOS reports normal memory pressure; Auto only an MLX checkpoint's table on a Mac of 48 GB or more, while its file cache is also above its floor, and as Off otherwise; Off reads every row uncached. Omitting the flag means the server's default — Auto on splash 1.8.1+; a GGUF's rows read uncached either way.")
             } header: {
                 Text("splash serve — advanced")
             } footer: {
@@ -752,7 +791,7 @@ struct SettingsView: View {
                 Toggle("Launch at login", isOn: $settings.launchAtLogin)
                     .help("Start Splash Menu Bar when you log in — with Start 'splash' server on launch also on, the splash server comes up without opening the app. Registered as a system login item (System Settings → General → Login Items); changing it does not restart the server.")
                 Toggle("Check for updates automatically", isOn: $settings.checkForUpdates)
-                    .help("Looks for newer Splash Menu Bar and splash releases on GitHub at launch and every 24 hours, and shows an update card when one is available. Nothing is installed without your confirmation. The first launch asks whether to turn this on; the answer is remembered here.")
+                    .help("Looks for newer Splash Menu Bar and splash releases on GitHub at launch and every 4 hours, and shows an update card when one is available. Nothing is installed without your confirmation. The first launch asks whether to turn this on; the answer is remembered here.")
                 Picker("Appearance", selection: $settings.theme) {
                     ForEach(UITheme.allCases, id: \.self) { t in
                         Text(t.label).tag(t)

@@ -15,7 +15,10 @@ final class SplashConfigTests: XCTestCase {
         c.shutdownTimeout = 10
         c.cacheHistorySpacing = "4K"
         c.loopAdapter = "owner/repo:mlx/default_t3"
-        c.strictThinking = true
+        c.lora = "/tmp/lora"
+        c.strictThinkingMode = .on
+        c.pleFileCacheMode = .auto
+        c.gpuShare = 75
         c.panelPinned = true
         c.pinnedPanelTopLeft = SplashConfig.PanelTopLeft(x: 123.5, y: 640.0)
         c.gaugesExpanded = false
@@ -115,7 +118,12 @@ final class SplashConfigTests: XCTestCase {
         // Files from before the splash 1.7.x server flags load without them.
         XCTAssertNil(c.cacheHistorySpacing)
         XCTAssertNil(c.loopAdapter)
-        XCTAssertFalse(c.strictThinking)
+        // Files from before the splash 1.8.1 modes load with them off (the
+        // legacy Bool keys are absent too), with no share or adapter.
+        XCTAssertEqual(c.strictThinkingMode, .off)
+        XCTAssertEqual(c.pleFileCacheMode, .off)
+        XCTAssertNil(c.gpuShare)
+        XCTAssertNil(c.lora)
         // Files from before the sections were collapsible load expanded.
         XCTAssertTrue(c.gaugesExpanded)
         XCTAssertTrue(c.graphExpanded)
@@ -354,7 +362,8 @@ final class SplashConfigTests: XCTestCase {
         m.startServerOnLaunch = true
         XCTAssertTrue(m.asConfig.startServerOnLaunch)
         // An app-only setting: toggling it never changes the splash command.
-        XCTAssertEqual(m.asConfig.serveArguments, SplashConfig.default.serveArguments)
+        XCTAssertEqual(m.asConfig.serveArguments(launchVersion: "1.8.1"),
+                       SplashConfig.default.serveArguments(launchVersion: "1.8.1"))
     }
 
     /// The settings form is built before applicationDidFinishLaunching
@@ -433,16 +442,16 @@ final class SplashConfigTests: XCTestCase {
             c.model = "owner/repo:UD-Q4_K_M"
 
             // Unpinned never passes --revision.
-            XCTAssertFalse(c.serveArguments.contains("--revision"))
+            XCTAssertFalse(c.serveArguments(launchVersion: nil).contains("--revision"))
 
             c.pinModelVersion = true
             // Nothing cached: no commit to pin, so no --revision.
-            XCTAssertFalse(c.serveArguments.contains("--revision"))
+            XCTAssertFalse(c.serveArguments(launchVersion: nil).contains("--revision"))
 
             // A complete snapshot: restarts pin its commit.
             try makeSnapshot(cache, repo: "owner/repo", commit: commit,
                 file: "Qwen3.8-27B-UD-Q4_K_M.gguf")
-            XCTAssertEqual(c.serveArguments, [
+            XCTAssertEqual(c.serveArguments(launchVersion: nil), [
                 "splash", "serve", "--model", "owner/repo:UD-Q4_K_M",
                 "--port", "8000", "--revision", commit,
             ])
@@ -451,7 +460,16 @@ final class SplashConfigTests: XCTestCase {
             c.model = "owner2/repo2:UD-Q4_K_XL"
             try makeSnapshot(cache, repo: "owner2/repo2", commit: commit,
                 file: "UD-Q4_K_XL/model-00001-of-00003.gguf")
-            XCTAssertFalse(c.serveArguments.contains("--revision"))
+            XCTAssertFalse(c.serveArguments(launchVersion: nil).contains("--revision"))
+
+            // The splash 1.8.1 flags don't move --revision off the end.
+            c.model = "owner/repo:UD-Q4_K_M"
+            c.strictThinkingMode = .on
+            c.pleFileCacheMode = .on
+            c.gpuShare = 75
+            c.lora = "/tmp/lora"
+            let pinned = c.serveArguments(launchVersion: "1.8.1")
+            XCTAssertEqual(pinned.suffix(2), ["--revision", commit])
         }
     }
 
@@ -470,8 +488,10 @@ final class SplashConfigTests: XCTestCase {
         c.shutdownTimeout = 10
         c.cacheHistorySpacing = "4K"
         c.loopAdapter = "owner/repo:mlx/default_t3"
-        c.strictThinking = true
-        XCTAssertEqual(c.serveArguments, [
+        c.strictThinkingMode = .on
+        // 1.8.0: bare --strict-thinking (on) passes, the off modes'
+        // 1.8.1 values don't — the 1.7.x list below stands alone.
+        XCTAssertEqual(c.serveArguments(launchVersion: "1.8.0"), [
             "splash", "serve",
             "--model", "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M",
             "--port", "8000",
@@ -489,30 +509,34 @@ final class SplashConfigTests: XCTestCase {
             "--shutdown-timeout", "10",
         ])
 
-        // Default config passes none of the new flags.
-        let a = SplashConfig.default.serveArguments
+        // Default config passes none of the new flags — and on an unknown
+        // version, none of the version-gated 1.8.1 ones either.
+        let a = SplashConfig.default.serveArguments(launchVersion: nil)
         for flag in ["--max-concurrent-requests", "--sampling-default",
                      "--activations", "--verify-rows", "--cached-states",
                      "--weights", "--recalibrate-ane", "--shutdown-timeout",
                      "--cache-history-spacing", "--loop-adapter",
-                     "--strict-thinking"] {
+                     "--strict-thinking", "--gpu-share", "--lora",
+                     "--ple-file-cache"] {
             XCTAssertFalse(a.contains(flag), "unexpected \(flag)")
         }
 
         // A whitespace-only value is the blank default: no flag.
         var w = SplashConfig.default
         w.cacheHistorySpacing = "  "
-        XCTAssertFalse(w.serveArguments.contains("--cache-history-spacing"))
+        XCTAssertFalse(w.serveArguments(launchVersion: nil).contains("--cache-history-spacing"))
         w.loopAdapter = "  "
-        XCTAssertFalse(w.serveArguments.contains("--loop-adapter"))
+        XCTAssertFalse(w.serveArguments(launchVersion: nil).contains("--loop-adapter"))
+        w.lora = "  "
+        XCTAssertFalse(w.serveArguments(launchVersion: "1.8.1").contains("--lora"))
 
         // splash refuses the pair: --recalibrate-ane needs the Neural Engine,
         // so with --disable-ane on the app drops it rather than break the start.
         var d = SplashConfig.default
         d.recalibrateANE = true
         d.disableANE = true
-        XCTAssertTrue(d.serveArguments.contains("--disable-ane"))
-        XCTAssertFalse(d.serveArguments.contains("--recalibrate-ane"))
+        XCTAssertTrue(d.serveArguments(launchVersion: nil).contains("--disable-ane"))
+        XCTAssertFalse(d.serveArguments(launchVersion: nil).contains("--recalibrate-ane"))
     }
 
     /// The splash 1.8.0 additions: nvfp4 rides along only on a
@@ -524,28 +548,126 @@ final class SplashConfigTests: XCTestCase {
         var q = SplashConfig.default
         q.model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
         q.kvFormat = "nvfp4"
-        XCTAssertTrue(q.serveArguments.contains("--kv-format"))
-        XCTAssertTrue(q.serveArguments.contains("nvfp4"))
+        XCTAssertTrue(q.serveArguments(launchVersion: nil).contains("--kv-format"))
+        XCTAssertTrue(q.serveArguments(launchVersion: nil).contains("nvfp4"))
         q.model = "mlx-community/Qwen4-35B-A3B-4bit"
-        XCTAssertTrue(q.serveArguments.contains("nvfp4"))
+        XCTAssertTrue(q.serveArguments(launchVersion: nil).contains("nvfp4"))
 
         // … and is left off for every other model, which starts on int8.
         var o = SplashConfig.default
         o.kvFormat = "nvfp4"
-        XCTAssertFalse(o.serveArguments.contains("--kv-format"))
+        XCTAssertFalse(o.serveArguments(launchVersion: nil).contains("--kv-format"))
 
         // int8's and bf16's pass on any model.
         var b = SplashConfig.default
         b.kvFormat = "bf16"
-        XCTAssertTrue(b.serveArguments.contains("bf16"))
+        XCTAssertTrue(b.serveArguments(launchVersion: nil).contains("bf16"))
 
-        // --ple-file-cache on passes its value; off passes nothing.
+        // --ple-file-cache on passes its value; the off default passes
+        // nothing on a version that can't tell it apart from its own.
         var p = SplashConfig.default
-        p.pleFileCache = true
-        let a = p.serveArguments
+        p.pleFileCacheMode = .on
+        let a = p.serveArguments(launchVersion: "1.8.1")
         XCTAssertTrue(a.contains("--ple-file-cache"))
         XCTAssertEqual(a[a.firstIndex(of: "--ple-file-cache")! + 1], "on")
-        XCTAssertFalse(SplashConfig.default.serveArguments.contains("--ple-file-cache"))
+        XCTAssertFalse(SplashConfig.default
+            .serveArguments(launchVersion: nil).contains("--ple-file-cache"))
+    }
+
+    /// The pre-1.8.1 Bool keys migrate: true → on, false or absent → off.
+    /// A malformed legacy value reads as off rather than quarantining the
+    /// file.
+    func testLegacyBoolModesMigrate() throws {
+        func decode(_ json: String) throws -> SplashConfig {
+            try JSONDecoder().decode(SplashConfig.self, from: Data(json.utf8))
+        }
+        XCTAssertEqual(try decode(#"{"model":"m","port":1,"strictThinking":true}"#)
+            .strictThinkingMode, .on)
+        XCTAssertEqual(try decode(#"{"model":"m","port":1,"strictThinking":false}"#)
+            .strictThinkingMode, .off)
+        XCTAssertEqual(try decode(#"{"model":"m","port":1}"#).strictThinkingMode, .off)
+        XCTAssertEqual(try decode(#"{"model":"m","port":1,"pleFileCache":true}"#)
+            .pleFileCacheMode, .on)
+        XCTAssertEqual(try decode(#"{"model":"m","port":1,"pleFileCache":false}"#)
+            .pleFileCacheMode, .off)
+        XCTAssertEqual(try decode(#"{"model":"m","port":1}"#).pleFileCacheMode, .off)
+        // A malformed legacy value: off, and the file still loads.
+        XCTAssertEqual(try decode(#"{"model":"m","port":1,"strictThinking":"yes"}"#)
+            .strictThinkingMode, .off)
+        XCTAssertEqual(try decode(#"{"model":"m","port":1,"pleFileCache":3}"#)
+            .pleFileCacheMode, .off)
+    }
+
+    /// The new mode keys win over the legacy Bools even when their value
+    /// is unrecognised or of the wrong JSON type — the legacy key never
+    /// gets a say, and the file never quarantines.
+    func testModeKeysWinOverLegacyBools() throws {
+        func decode(_ json: String) throws -> SplashConfig {
+            try JSONDecoder().decode(SplashConfig.self, from: Data(json.utf8))
+        }
+        // A valid new key wins over a conflicting legacy true.
+        let auto = try decode("""
+        {"model":"m","port":1,"strictThinkingMode":"auto","strictThinking":true}
+        """)
+        XCTAssertEqual(auto.strictThinkingMode, .auto)
+        // An unknown string: off (the default), not the legacy true.
+        let bogus = try decode("""
+        {"model":"m","port":1,"strictThinkingMode":"warp-speed","strictThinking":true}
+        """)
+        XCTAssertEqual(bogus.strictThinkingMode, .off)
+        // A wrong JSON type: off, not the legacy true.
+        let wrongType = try decode("""
+        {"model":"m","port":1,"pleFileCacheMode":5,"pleFileCache":true}
+        """)
+        XCTAssertEqual(wrongType.pleFileCacheMode, .off)
+        // A present-but-null new key: the legacy key is out of the way.
+        let nullMode = try decode(#"{"model":"m","port":1,"strictThinkingMode":null}"#)
+        XCTAssertEqual(nullMode.strictThinkingMode, .off)
+    }
+
+    /// A round-trip writes the new keys only — the legacy Bool keys are
+    /// read-only and never come back.
+    func testModeRoundTripWritesNewKeysOnly() throws {
+        var c = SplashConfig.default
+        c.strictThinkingMode = .auto
+        c.pleFileCacheMode = .on
+        c.gpuShare = 75
+        c.lora = "/tmp/lora"
+        let data = try JSONEncoder().encode(c)
+        let json = String(decoding: data, as: UTF8.self)
+        XCTAssertTrue(json.contains("\"strictThinkingMode\""))
+        XCTAssertTrue(json.contains("\"pleFileCacheMode\""))
+        XCTAssertTrue(json.contains("\"gpuShare\""))
+        XCTAssertTrue(json.contains("\"lora\""))
+        XCTAssertFalse(json.contains("\"strictThinking\""))
+        XCTAssertFalse(json.contains("\"pleFileCache\""))
+        let d = try JSONDecoder().decode(SplashConfig.self, from: data)
+        XCTAssertEqual(d, c)
+    }
+
+    /// A hand-edited file's GPU share and LoRA directory normalize safely:
+    /// a share outside splash's 50–100 (or of the wrong JSON type) is nil —
+    /// the server's default, never clamped (49 stays 49 → nil, not 50); a
+    /// blank or wrong-typed LoRA is nil; a padded path is trimmed.
+    func testInvalidGpuShareAndLoraNormalize() throws {
+        func decode(_ json: String) throws -> SplashConfig {
+            try JSONDecoder().decode(SplashConfig.self, from: Data(json.utf8))
+        }
+        // In range: kept as-is.
+        XCTAssertEqual(try decode(#"{"model":"m","port":1,"gpuShare":50}"#).gpuShare, 50)
+        XCTAssertEqual(try decode(#"{"model":"m","port":1,"gpuShare":100}"#).gpuShare, 100)
+        // Out of range: nil, not clamped.
+        XCTAssertNil(try decode(#"{"model":"m","port":1,"gpuShare":49}"#).gpuShare)
+        XCTAssertNil(try decode(#"{"model":"m","port":1,"gpuShare":101}"#).gpuShare)
+        XCTAssertNil(try decode(#"{"model":"m","port":1,"gpuShare":0}"#).gpuShare)
+        // Wrong JSON type: nil, and the file still loads.
+        XCTAssertNil(try decode(#"{"model":"m","port":1,"gpuShare":"75"}"#).gpuShare)
+        // LoRA: trimmed; blank or wrong type: nil.
+        XCTAssertEqual(try decode(#"{"model":"m","port":1,"lora":"  /tmp/lora  "}"#).lora,
+                       "/tmp/lora")
+        XCTAssertNil(try decode(#"{"model":"m","port":1,"lora":"   "}"#).lora)
+        XCTAssertNil(try decode(#"{"model":"m","port":1,"lora":""}"#).lora)
+        XCTAssertNil(try decode(#"{"model":"m","port":1,"lora":5}"#).lora)
     }
 
     /// splash 1.8.0+ keeps a shared n-gram table beside a split GGUF

@@ -1110,6 +1110,16 @@ struct MetricsView: View {
                 row("ANE", aneSummary,
                     help: "How the model's FFN (feed-forward) layers are split between the Apple Neural Engine (ANE) and the GPU: the percentage is the ANE's share of the work. ane = all on the ANE, split = shared, gpu = none (e.g. --disable-ane).")
             }
+            // Energy mode's share and the strict-thinking mode, as the
+            // server reports them (splash 1.8.1+): shown only while it
+            // does — never derived from the app's own settings.
+            if let g = Self.gpuShareRow(percent: store.gpuSharePercent,
+                                        pausedMs: store.gpuSharePausedMs) {
+                row("GPU share", g.value, help: LocalizedStringKey(g.help))
+            }
+            if let t = Self.strictThinkingRow(mode: store.strictThinkingMode) {
+                row("Strict thinking", t.value, help: LocalizedStringKey(t.help))
+            }
             if store.diskUsedBytes != nil || store.diskLimitBytes != nil
                 || store.diskOffReason != nil {
                 let d = diskSummary
@@ -1201,6 +1211,36 @@ struct MetricsView: View {
         let tick = store.maxTickMs
         let warn = (age.map { $0 > 2000 } ?? false) || (tick.map { $0 > 1500 } ?? false)
         return (String(localized: "age \(Fmt.ms(age)) · tick \(Fmt.ms(tick))"), warn)
+    }
+
+    /// The GPU share row's value and tooltip, or nil when the row is
+    /// hidden: the server reports no share (splash older than 1.8.1, or a
+    /// poll that omits the block) or the full 100% — full tilt, nothing
+    /// to report. Only the server's figures; the Settings value is a
+    /// different thing (it lands on a restart). The tooltip adds the
+    /// paused time when the server reports it.
+    static func gpuShareRow(percent: Int?, pausedMs: Double?) -> (value: String, help: String)? {
+        guard let percent, percent < 100 else { return nil }
+        var help = String(localized: "GPU share (splash 1.8.1+): the share of the time the engine keeps the GPU at work, as the server reports it. Below 100% each command — prefill or decode — owes the engine a pause, so the GPU draws less power and the fans may slow down while answers come about that much slower. Change it in Settings → Energy mode.")
+        if let pausedMs {
+            help += " " + String(localized: "Paused \(pausedText(pausedMs)) since start.")
+        }
+        return ("\(percent)%", help)
+    }
+
+    /// The strict-thinking row's value and tooltip, or nil when the row
+    /// is hidden: the mode is off or unreported (splash older than 1.8.1,
+    /// or a poll that omits the block). The value is the mode as the
+    /// server reports it — "auto" or "on", like the ANE row's raw state.
+    static func strictThinkingRow(mode: String?) -> (value: String, help: String)? {
+        guard let mode, mode == "auto" || mode == "on" else { return nil }
+        return (mode, String(localized: "Strict thinking, as the server reports it (splash 1.8.1+): never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Auto holds only the requests that offer tools — an agent's turns; On holds every thinking request. Change it in Settings → Finish thinking."))
+    }
+
+    /// The GPU share tooltip's paused time, humanized: "850 ms", "12.3 s",
+    /// then minutes and hours like the Uptime row.
+    static func pausedText(_ ms: Double) -> String {
+        ms < 60_000 ? Fmt.ms(ms) : Fmt.duration(ms / 1000)
     }
 
     /// The Model row as a menu: picking another model switches the served
