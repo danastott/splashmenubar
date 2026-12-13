@@ -153,4 +153,47 @@ final class MetricsViewTests: XCTestCase {
         store.appInstalledVersion = "1.1.0"
         XCTAssertFalse(store.appUpdateAvailable, "already newer")
     }
+
+    // MARK: - Server-reported diagnostics (splash 1.8.1+)
+
+    func testGpuShareRowOnlyWhileTheServerReportsAShareBelow100() {
+        // No report: splash older than 1.8.1, or a poll that omits the block.
+        XCTAssertNil(MetricsView.gpuShareRow(percent: nil, pausedMs: nil))
+        XCTAssertNil(MetricsView.gpuShareRow(percent: nil, pausedMs: 5000))
+        // 100 is the server's default — full tilt, nothing to report.
+        XCTAssertNil(MetricsView.gpuShareRow(percent: 100, pausedMs: nil))
+        XCTAssertNil(MetricsView.gpuShareRow(percent: 100, pausedMs: 5000))
+        XCTAssertEqual(MetricsView.gpuShareRow(percent: 75, pausedMs: nil)?.value, "75%")
+        XCTAssertEqual(MetricsView.gpuShareRow(percent: 50, pausedMs: nil)?.value, "50%")
+    }
+
+    func testGpuShareTooltipAddsTheHumanizedPausedTime() {
+        let plain = MetricsView.gpuShareRow(percent: 75, pausedMs: nil)!
+        let paused = MetricsView.gpuShareRow(percent: 75, pausedMs: 75_000)!
+        XCTAssertEqual(paused.value, "75%")
+        // The base sentence, then the paused time as its own sentence —
+        // 75 s formats as "1m 15s", locale-independent.
+        XCTAssertTrue(paused.help.hasPrefix(plain.help))
+        XCTAssertTrue(paused.help.hasSuffix(" Paused 1m 15s since start."))
+    }
+
+    func testStrictThinkingRowOnlyForReportedAutoAndOn() {
+        XCTAssertNil(MetricsView.strictThinkingRow(mode: nil))
+        XCTAssertNil(MetricsView.strictThinkingRow(mode: "off"))
+        XCTAssertNil(MetricsView.strictThinkingRow(mode: ""))
+        // The value is the server's raw mode string, like the ANE row.
+        XCTAssertEqual(MetricsView.strictThinkingRow(mode: "auto")?.value, "auto")
+        XCTAssertEqual(MetricsView.strictThinkingRow(mode: "on")?.value, "on")
+    }
+
+    func testPausedTextHumanizesMilliseconds() {
+        XCTAssertEqual(MetricsView.pausedText(850), "850 ms")
+        // "12.3 s": the decimal separator follows the test machine's
+        // locale, so only the shape is asserted (as in MenuBarDisplayTests).
+        let seconds = MetricsView.pausedText(12_345)
+        XCTAssertTrue(seconds.hasPrefix("12"))
+        XCTAssertTrue(seconds.hasSuffix(" s"))
+        XCTAssertEqual(MetricsView.pausedText(75_000), "1m 15s")
+        XCTAssertEqual(MetricsView.pausedText(7_300_000), "2h 1m")
+    }
 }

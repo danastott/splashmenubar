@@ -123,9 +123,10 @@ final class SplashInstallerTests: XCTestCase {
     func testServeLaunchCLI() throws {
         _ = try makeBundle(at: root)   // present too — the CLI wins
         let config = SplashConfig.default
-        let launch = try XCTUnwrap(SplashInstaller.serveLaunch(config))
+        let launch = try XCTUnwrap(
+            SplashInstaller.serveLaunch(config, launchVersion: "1.8.1"))
         XCTAssertEqual(launch.executable, "/usr/bin/env")
-        XCTAssertEqual(launch.arguments, config.serveArguments)
+        XCTAssertEqual(launch.arguments, config.serveArguments(launchVersion: "1.8.1"))
         XCTAssertNil(launch.workingDirectory)
     }
 
@@ -134,7 +135,8 @@ final class SplashInstallerTests: XCTestCase {
         let empty = try makeEmptyDir("empty")
         SplashInstaller.searchPathOverride = [empty.path]
         let config = SplashConfig.default
-        let launch = try XCTUnwrap(SplashInstaller.serveLaunch(config))
+        let launch = try XCTUnwrap(
+            SplashInstaller.serveLaunch(config, launchVersion: "1.8.1"))
         let stack = bundle.appendingPathComponent("Contents/Resources/splash")
         XCTAssertEqual(launch.executable,
                        stack.appendingPathComponent("python/bin/python3").path)
@@ -143,7 +145,7 @@ final class SplashInstallerTests: XCTestCase {
         // does.
         XCTAssertEqual(launch.arguments,
                        ["-u", stack.appendingPathComponent("install/launcher.py").path]
-                       + Array(config.serveArguments.dropFirst()))
+                       + Array(config.serveArguments(launchVersion: "1.8.1").dropFirst()))
         XCTAssertEqual(launch.workingDirectory?.path, stack.path)
     }
 
@@ -151,7 +153,53 @@ final class SplashInstallerTests: XCTestCase {
         let empty = try makeEmptyDir("empty")
         SplashInstaller.searchPathOverride = [empty.path]
         SplashInstaller.appBundleRoots = [empty]
-        XCTAssertNil(SplashInstaller.serveLaunch(SplashConfig.default))
+        XCTAssertNil(SplashInstaller.serveLaunch(SplashConfig.default, launchVersion: "1.8.1"))
+    }
+
+    /// The launch's argument list gates the splash 1.8.1 flags on the
+    /// version that will be launched — for both the CLI and the bundle
+    /// launch — and an unknown version omits them (fail closed).
+    func testServeLaunchGatesFlagsOnVersion() throws {
+        var config = SplashConfig.default
+        config.strictThinkingMode = .auto
+        config.pleFileCacheMode = .off
+        config.gpuShare = 75
+        config.lora = "/tmp/lora"
+
+        // CLI launch: the 1.8.1 flags pass.
+        let cli = try XCTUnwrap(SplashInstaller.serveLaunch(config, launchVersion: "1.8.1"))
+        XCTAssertEqual(cli.executable, "/usr/bin/env")
+        XCTAssertEqual(cli.arguments, config.serveArguments(launchVersion: "1.8.1"))
+        for flag in ["--strict-thinking", "--ple-file-cache", "--gpu-share", "--lora"] {
+            XCTAssertTrue(cli.arguments.contains(flag), "unexpected absence of \(flag)")
+        }
+
+        // The same config launched from 1.8.0: the off/auto values,
+        // --gpu-share and --lora are omitted (they arrived with 1.8.1).
+        let old = try XCTUnwrap(SplashInstaller.serveLaunch(config, launchVersion: "1.8.0"))
+        for flag in ["--strict-thinking", "--ple-file-cache", "--gpu-share", "--lora"] {
+            XCTAssertFalse(old.arguments.contains(flag), "unexpected presence of \(flag)")
+        }
+
+        // An unknown version omits them too.
+        let unknown = try XCTUnwrap(SplashInstaller.serveLaunch(config, launchVersion: nil))
+        XCTAssertEqual(unknown.arguments, config.serveArguments(launchVersion: nil))
+
+        // The bundle launch gates the same way.
+        let bundle = try makeBundle(at: root, version: "1.8.1")
+        let empty = try makeEmptyDir("empty")
+        SplashInstaller.searchPathOverride = [empty.path]
+        let stack = bundle.appendingPathComponent("Contents/Resources/splash")
+        let bundleLaunch = try XCTUnwrap(
+            SplashInstaller.serveLaunch(config, launchVersion: "1.8.1"))
+        XCTAssertEqual(bundleLaunch.arguments,
+                       ["-u", stack.appendingPathComponent("install/launcher.py").path]
+                       + Array(config.serveArguments(launchVersion: "1.8.1").dropFirst()))
+        XCTAssertTrue(bundleLaunch.arguments.contains("--lora"))
+        let bundleOld = try XCTUnwrap(
+            SplashInstaller.serveLaunch(config, launchVersion: "1.8.0"))
+        XCTAssertFalse(bundleOld.arguments.contains("--lora"))
+        XCTAssertFalse(bundleOld.arguments.contains("--gpu-share"))
     }
 
     func testInstalledVersion() throws {

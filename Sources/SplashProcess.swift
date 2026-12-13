@@ -99,6 +99,21 @@ enum NotificationKind: String, Codable, CaseIterable {
     var defaultEnabled: Bool { self != .requestFinished }
 }
 
+/// The `--strict-thinking` mode (Settings › Server › "Finish thinking").
+/// splash 1.7.8+ knows the bare flag (= on); 1.8.1 added the off/auto
+/// values, so off and auto only pass a flag where the server understands
+/// one.
+enum StrictThinkingMode: String, Codable, CaseIterable {
+    case off, auto, on
+}
+
+/// The `--ple-file-cache` mode (Settings › Server › "PLE file cache").
+/// splash 1.8.0 added the flag (= on); 1.8.1 added the off/auto values.
+/// Omitting the flag means the server's default — auto on 1.8.1+.
+enum PleFileCacheMode: String, Codable, CaseIterable {
+    case off, auto, on
+}
+
 /// Parameters for the `splash serve` command line.
 struct SplashConfig: Codable, Equatable {
     var model: String
@@ -112,8 +127,13 @@ struct SplashConfig: Codable, Equatable {
     var disableANE: Bool = false        // --disable-ane
     var maxCacheDisk: String?   // --max-cache-disk, e.g. "16G" ("0" turns it off)
     var persistentCache: Bool = false   // --persistent-cache
-    var pleFileCache: Bool = false   // --ple-file-cache on (splash 1.8.0+): read an MLX checkpoint's streamed PLE table through the macOS file cache
+    /// --ple-file-cache (splash 1.8.0+ on; the off/auto values 1.8.1+): read
+    /// an MLX checkpoint's streamed PLE table through the macOS file cache.
+    var pleFileCacheMode: PleFileCacheMode = .off
     var maxConcurrentRequests: Int?     // --max-concurrent-requests, 1–8 (nil = splash's default, 4)
+    /// --gpu-share (splash 1.8.1+): the share of the time the engine keeps
+    /// the GPU at work, 50–100 (nil = the server's default, 100 — no pauses).
+    var gpuShare: Int?
     var samplingDefaults: String?       // --sampling-default pairs: "temperature=0.7 top_p=0.9"
     var activations: String?            // --activations: "bf16" (nil = auto)
     var verifyRows: String?             // --verify-rows: "all" (nil = auto)
@@ -123,7 +143,12 @@ struct SplashConfig: Codable, Equatable {
     var shutdownTimeout: Int?           // --shutdown-timeout in seconds (nil = 5 s)
     var cacheHistorySpacing: String?    // --cache-history-spacing, e.g. "4K" (nil = 8K; splash 1.7.5+)
     var loopAdapter: String?          // --loop-adapter: local folder (splash 1.7.7+) or OWNER/REPO:FOLDER Hub path (1.7.8+); nil = none
-    var strictThinking: Bool = false  // --strict-thinking (splash 1.7.8+)
+    /// --lora (splash 1.8.1+): a local PEFT LoRA adapter directory, applied
+    /// at runtime without changing the model's weights; nil = none.
+    var lora: String?
+    /// --strict-thinking (splash 1.7.8+; the off/auto values 1.8.1+): never
+    /// end a reply while the model is still thinking.
+    var strictThinkingMode: StrictThinkingMode = .off
     /// Start with `--revision` set to the commit of the model's newest
     /// complete snapshot in the Hugging Face cache, so a new commit on the
     /// repository's default branch is not downloaded over the copy already
@@ -160,7 +185,7 @@ struct SplashConfig: Codable, Equatable {
     /// server) at login, registered via `SMAppService.mainApp`.
     var launchAtLogin: Bool = false
     /// App setting, not a splash flag: look for newer Splash Menu Bar and
-    /// splash releases (GitHub) at launch and every 24 hours, and show the
+    /// splash releases (GitHub) at launch and every 4 hours, and show the
     /// update cards. The first launch asks; Settings → App toggles it.
     var checkForUpdates: Bool = true
     /// App setting, not a splash flag: which of the app's banner
@@ -238,6 +263,14 @@ struct SplashConfig: Codable, Equatable {
         var y: Double
     }
 
+    /// The pre-1.8.1 Bool keys, read-only: the mode fields replaced their
+    /// stored properties, so the synthesized CodingKeys no longer carries
+    /// them, and they are never written back (encoding writes the new keys
+    /// only).
+    enum LegacyCodingKeys: String, CodingKey {
+        case strictThinking, pleFileCache
+    }
+
     static let refreshIntervalChoices: [Double] = [0.5, 1, 2, 5, 10]
     static let graphMinutesChoices: [Int] = [1, 3, 5, 10, 15, 30]
     /// Samples kept for the graph: the longest span at the fastest refresh.
@@ -281,6 +314,7 @@ struct SplashConfig: Codable, Equatable {
          maxCacheDisk: String? = nil,
          persistentCache: Bool = false,
          maxConcurrentRequests: Int? = nil,
+         gpuShare: Int? = nil,
          samplingDefaults: String? = nil,
          activations: String? = nil,
          verifyRows: String? = nil,
@@ -290,8 +324,9 @@ struct SplashConfig: Codable, Equatable {
          shutdownTimeout: Int? = nil,
          cacheHistorySpacing: String? = nil,
          loopAdapter: String? = nil,
-         strictThinking: Bool = false,
-         pleFileCache: Bool = false,
+         lora: String? = nil,
+         strictThinkingMode: StrictThinkingMode = .off,
+         pleFileCacheMode: PleFileCacheMode = .off,
          pinModelVersion: Bool = false,
          refreshInterval: Double = 2,
          graphMinutes: Int = 5,
@@ -331,6 +366,7 @@ struct SplashConfig: Codable, Equatable {
         self.maxCacheDisk = maxCacheDisk
         self.persistentCache = persistentCache
         self.maxConcurrentRequests = maxConcurrentRequests
+        self.gpuShare = gpuShare
         self.samplingDefaults = samplingDefaults
         self.activations = activations
         self.verifyRows = verifyRows
@@ -340,8 +376,9 @@ struct SplashConfig: Codable, Equatable {
         self.shutdownTimeout = shutdownTimeout
         self.cacheHistorySpacing = cacheHistorySpacing
         self.loopAdapter = loopAdapter
-        self.strictThinking = strictThinking
-        self.pleFileCache = pleFileCache
+        self.lora = lora
+        self.strictThinkingMode = strictThinkingMode
+        self.pleFileCacheMode = pleFileCacheMode
         self.pinModelVersion = pinModelVersion
         self.refreshInterval = refreshInterval
         self.graphMinutes = graphMinutes
@@ -375,6 +412,9 @@ struct SplashConfig: Codable, Equatable {
     /// port is optional at decode time.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        // The legacy Bool keys live in their own container over the same
+        // JSON object: no stored properties stand behind them anymore.
+        let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
         model = try c.decode(String.self, forKey: .model)
         port = try c.decode(Int.self, forKey: .port)
         maxMemory = try c.decodeIfPresent(String.self, forKey: .maxMemory)
@@ -387,6 +427,12 @@ struct SplashConfig: Codable, Equatable {
         maxCacheDisk = try c.decodeIfPresent(String.self, forKey: .maxCacheDisk)
         persistentCache = try c.decodeIfPresent(Bool.self, forKey: .persistentCache) ?? false
         maxConcurrentRequests = try c.decodeIfPresent(Int.self, forKey: .maxConcurrentRequests)
+        // A hand-edited file can carry any number: only splash's 50–100 is
+        // a share it accepts, and anything else — out of range or a wrong
+        // JSON type — reads as nil (the server's default) rather than
+        // clamping or quarantining the file.
+        gpuShare = (try? c.decodeIfPresent(Int.self, forKey: .gpuShare))
+            .flatMap { (50...100).contains($0) ? $0 : nil }
         samplingDefaults = try c.decodeIfPresent(String.self, forKey: .samplingDefaults)
         activations = try c.decodeIfPresent(String.self, forKey: .activations)
         verifyRows = try c.decodeIfPresent(String.self, forKey: .verifyRows)
@@ -398,8 +444,35 @@ struct SplashConfig: Codable, Equatable {
             .map { min(max($0, 0), 15) }
         cacheHistorySpacing = try c.decodeIfPresent(String.self, forKey: .cacheHistorySpacing)
         loopAdapter = try c.decodeIfPresent(String.self, forKey: .loopAdapter)
-        strictThinking = try c.decodeIfPresent(Bool.self, forKey: .strictThinking) ?? false
-        pleFileCache = try c.decodeIfPresent(Bool.self, forKey: .pleFileCache) ?? false
+        // The LoRA directory is a hand-editable path: trimmed, blank (or a
+        // wrong JSON type) = none.
+        if let raw = try? c.decodeIfPresent(String.self, forKey: .lora) {
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            lora = trimmed.isEmpty ? nil : trimmed
+        } else {
+            lora = nil
+        }
+        // splash 1.8.1's mode keys replace the pre-1.8.1 Bool keys. The new
+        // key wins even when its value is unrecognised — a bad string falls
+        // back to the default instead of quarantining the file, as
+        // menuBarDisplay's does — and the legacy Bool migrates true → on,
+        // false/absent → off (a wrong-typed legacy value reads as off).
+        if c.contains(.strictThinkingMode) {
+            strictThinkingMode = (try? c.decodeIfPresent(StrictThinkingMode.self,
+                                                         forKey: .strictThinkingMode)) ?? .off
+        } else {
+            strictThinkingMode = ((try? legacy.decodeIfPresent(Bool.self,
+                                                               forKey: .strictThinking)) ?? false)
+                ? .on : .off
+        }
+        if c.contains(.pleFileCacheMode) {
+            pleFileCacheMode = (try? c.decodeIfPresent(PleFileCacheMode.self,
+                                                       forKey: .pleFileCacheMode)) ?? .off
+        } else {
+            pleFileCacheMode = ((try? legacy.decodeIfPresent(Bool.self,
+                                                             forKey: .pleFileCache)) ?? false)
+                ? .on : .off
+        }
         pinModelVersion = try c.decodeIfPresent(Bool.self, forKey: .pinModelVersion) ?? false
         let interval = try c.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 2
         refreshInterval = min(max(interval, 0.25), 60)
@@ -514,8 +587,14 @@ struct SplashConfig: Codable, Equatable {
     /// The last write failure, when `save()` returned false.
     private(set) var saveError: String?
 
-    /// The full `splash serve` argument list for this configuration.
-    var serveArguments: [String] {
+    /// The full `splash serve` argument list for this configuration, as it
+    /// would launch from an install of `launchVersion` — the version of the
+    /// CLI or bundle about to run, nil when it can't be determined. The
+    /// splash 1.8.1 options (`--strict-thinking off|auto`,
+    /// `--ple-file-cache off|auto`, `--gpu-share`, `--lora`) are gated on
+    /// it: an older or unknown version omits what it doesn't know, except
+    /// bare `--strict-thinking` (on), which every splash 1.7.8+ accepts.
+    func serveArguments(launchVersion: String?) -> [String] {
         var args = ["splash", "serve", "--model", model, "--port", String(port)]
         if let v = clean(maxMemory) { args += ["--max-memory", v] }
         if let v = clean(idleRelease) { args += ["--idle-release", v] }
@@ -534,10 +613,42 @@ struct SplashConfig: Codable, Equatable {
         if let v = clean(maxCacheDisk) { args += ["--max-cache-disk", v] }
         if let v = clean(cacheHistorySpacing) { args += ["--cache-history-spacing", v] }
         if let v = clean(loopAdapter) { args += ["--loop-adapter", v] }
-        if strictThinking { args.append("--strict-thinking") }
-        if pleFileCache { args += ["--ple-file-cache", "on"] }
+        // --lora (splash 1.8.1+): a local PEFT adapter directory, applied
+        // at runtime without changing the model's weights.
+        if SplashVersion.isAtLeast(launchVersion, "1.8.1"), let v = clean(lora) {
+            args += ["--lora", v]
+        }
+        // --strict-thinking: bare (on) is what every splash 1.7.8+ knows;
+        // the off/auto values arrived with 1.8.1 and pass only there.
+        switch strictThinkingMode {
+        case .off, .auto:
+            if SplashVersion.isAtLeast(launchVersion, "1.8.1") {
+                args += ["--strict-thinking", strictThinkingMode.rawValue]
+            }
+        case .on:
+            args.append("--strict-thinking")
+        }
+        // --ple-file-cache: on arrived with 1.8.0, off/auto with 1.8.1.
+        // Omitting it means the server's default — auto on 1.8.1+, off on
+        // 1.8.0 — so an unknown version leaves the flag out.
+        switch pleFileCacheMode {
+        case .on:
+            if SplashVersion.isAtLeast(launchVersion, "1.8.0") {
+                args += ["--ple-file-cache", pleFileCacheMode.rawValue]
+            }
+        case .off, .auto:
+            if SplashVersion.isAtLeast(launchVersion, "1.8.1") {
+                args += ["--ple-file-cache", pleFileCacheMode.rawValue]
+            }
+        }
         if persistentCache { args.append("--persistent-cache") }
         if let n = maxConcurrentRequests { args += ["--max-concurrent-requests", String(n)] }
+        // --gpu-share (splash 1.8.1+): the server's default is 100, so only
+        // a share below it passes; 100 and out-of-range values never do.
+        if SplashVersion.isAtLeast(launchVersion, "1.8.1"),
+           let share = gpuShare, (50...99).contains(share) {
+            args += ["--gpu-share", String(share)]
+        }
         // One --sampling-default per NAME=VALUE pair; splash checks the
         // name and the value's range at a start.
         for pair in (samplingDefaults ?? "").split(whereSeparator: \.isWhitespace) {
@@ -618,6 +729,9 @@ final class SplashProcess {
     /// Set while an auto-restart is waiting; Stop or Start clears it so the
     /// pending start never happens.
     private var autoRestartToken: UUID?
+    /// Set while a start is resolving the launch version off the main
+    /// thread: Stop and Restart cancel it, as they cancel the other tokens.
+    private var launchToken: UUID?
     /// True while a crashed server is about to auto-restart (the app uses
     /// this to stay quiet instead of notifying).
     var autoRestartScheduled: Bool { autoRestartToken != nil }
@@ -669,7 +783,32 @@ final class SplashProcess {
         let gen = generation
         setState(.starting)
 
-        guard let launch = SplashInstaller.serveLaunch(config) else {
+        // The splash 1.8.1 flags are gated on the version of the install
+        // about to be launched, and the CLI's version is a `splash
+        // --version` subprocess: resolve it off the main thread, then
+        // spawn. A Stop or Restart in the meantime cancels the launch (the
+        // token), as it cancels the other restart paths; the gated flags
+        // are omitted (fail closed) only when the version genuinely can't
+        // be determined.
+        let token = UUID()
+        launchToken = token
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let version = SplashInstaller.installedVersion()
+            DispatchQueue.main.async {
+                guard let self, self.launchToken == token, self.proc == nil,
+                      !self.intentionalStop else { return }
+                self.launchToken = nil
+                self.spawnChild(config, launchVersion: version, gen: gen)
+            }
+        }
+    }
+
+    /// Spawns the child `start` resolved its launch version for:
+    /// `launchVersion` is the version of the install the child runs out of
+    /// — the arguments were gated on it, and it is what the
+    /// launched-process record carries.
+    private func spawnChild(_ config: SplashConfig, launchVersion: String?, gen: Int) {
+        guard let launch = SplashInstaller.serveLaunch(config, launchVersion: launchVersion) else {
             self.proc = nil
             self.setState(.crashed(CrashInfo(code: -1, bySignal: false,
                                              note: "splash is not installed")))
@@ -737,12 +876,12 @@ final class SplashProcess {
         self.proc = p
         do {
             try p.run()
-            // Record the version of the install this child runs out of:
-            // after a bundle swap the kernel still reports the old path,
-            // which would resolve to the new install's version.
-            if launch.workingDirectory != nil,
-               let version = SplashInstaller.bundleVersion() {
-                Self.recordLaunchedVersion(pid: p.processIdentifier, version: version)
+            // Record the version of the install this child runs out of —
+            // the same resolved version the arguments were gated on: after
+            // a swap the kernel still reports the old path, which would
+            // resolve to the new install's version.
+            if let launchVersion {
+                Self.recordLaunchedVersion(pid: p.processIdentifier, version: launchVersion)
             }
         } catch {
             self.proc = nil
@@ -899,6 +1038,13 @@ final class SplashProcess {
         if externalRestartToken != nil {
             externalRestartToken = nil
             setState(.stopped)
+        }
+        if launchToken != nil {
+            // A start is still resolving the launch version: cancel it —
+            // no child has spawned, so there is nothing to stop.
+            launchToken = nil
+            setState(.stopped)
+            return
         }
         if proc != nil {
             stopOwnChild(grace: lastConfig.stopGraceSeconds)
@@ -1283,6 +1429,9 @@ final class SplashProcess {
     /// Stops whatever serves splash now and starts it with `config` (which
     /// may name a different model or port than the running server).
     func restart(with config: SplashConfig) {
+        // A start still resolving the launch version is cancelled: the
+        // restart's own start resolves it again.
+        launchToken = nil
         // Our own child: stop it; the termination handler starts lastConfig.
         if proc != nil {
             // The running server drains with its own settings, so the grace

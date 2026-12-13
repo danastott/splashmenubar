@@ -80,6 +80,41 @@ final class StatusClientTests: XCTestCase {
         XCTAssertEqual(decode?.age_ms, 45000)
     }
 
+    /// The splash 1.8.1 blocks: gpu_share's percent and paused_ms (a whole
+    /// or fractional number), strict_thinking's mode and counters. Both
+    /// blocks are optional — older servers, and 1.8.1 servers whose engine
+    /// hasn't reported them yet, omit them.
+    func testDecodeGpuShareAndStrictThinking() throws {
+        let json = """
+        {
+          "gpu_share": {"percent": 75, "paused_ms": 1234.5},
+          "strict_thinking": {"mode": "auto", "requests": 12,
+                               "thinking_open_at_length": 1}
+        }
+        """
+        let d = try decode(json)
+        XCTAssertEqual(d.gpu_share?.percent, 75)
+        XCTAssertEqual(d.gpu_share?.paused_ms, 1234.5)
+        XCTAssertEqual(d.strict_thinking?.mode, "auto")
+        XCTAssertEqual(d.strict_thinking?.requests, 12)
+        XCTAssertEqual(d.strict_thinking?.thinking_open_at_length, 1)
+        // A whole number reads as the same Double.
+        let whole = try decode(#"{"gpu_share": {"percent": 100, "paused_ms": 0}}"#)
+        XCTAssertEqual(whole.gpu_share?.paused_ms, 0)
+        // The blocks decode with their fields missing.
+        let partial = try decode(
+            #"{"gpu_share": {}, "strict_thinking": {"mode": "off"}}"#)
+        XCTAssertNil(partial.gpu_share?.percent)
+        XCTAssertNil(partial.gpu_share?.paused_ms)
+        XCTAssertEqual(partial.strict_thinking?.mode, "off")
+        XCTAssertNil(partial.strict_thinking?.requests)
+        XCTAssertNil(partial.strict_thinking?.thinking_open_at_length)
+        // Absent entirely on older servers.
+        let old = try decode(#"{"ready": true}"#)
+        XCTAssertNil(old.gpu_share)
+        XCTAssertNil(old.strict_thinking)
+    }
+
     func testFlexBoolAcceptsStringAndBool() throws {
         let yes = try decode(#"{"disk":{"writes_gated":"yes"}}"#)
         XCTAssertEqual(yes.disk?.writes_gated?.value, true)

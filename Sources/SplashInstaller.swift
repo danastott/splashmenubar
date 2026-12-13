@@ -95,17 +95,19 @@ enum SplashInstaller {
         }
     }
 
-    /// How to launch `splash serve` for this config. The PATH CLI wins when
-    /// it exists (it is what `brew upgrade` changes); otherwise the
-    /// Splash.app (DMG) install's bundled interpreter and launcher run the
-    /// same command, as the brew wrapper's `exec python -u launcher.py
-    /// "$@"` does. `workingDirectory` is set for the bundle case (the
-    /// launcher resolves its root from `__file__`, but a stable cwd avoids
-    /// surprises).
-    static func serveLaunch(_ config: SplashConfig)
+    /// How to launch `splash serve` for this config, from an install of
+    /// `launchVersion` — the version of the CLI or bundle about to run,
+    /// which the 1.8.1 flags are gated on (nil = unknown: they are omitted,
+    /// except bare `--strict-thinking`). The PATH CLI wins when it exists
+    /// (it is what `brew upgrade` changes); otherwise the Splash.app (DMG)
+    /// install's bundled interpreter and launcher run the same command, as
+    /// the brew wrapper's `exec python -u launcher.py "$@"` does.
+    /// `workingDirectory` is set for the bundle case (the launcher resolves
+    /// its root from `__file__`, but a stable cwd avoids surprises).
+    static func serveLaunch(_ config: SplashConfig, launchVersion: String?)
         -> (executable: String, arguments: [String], workingDirectory: URL?)? {
         if isCLIInstalled {
-            return ("/usr/bin/env", config.serveArguments, nil)
+            return ("/usr/bin/env", config.serveArguments(launchVersion: launchVersion), nil)
         }
         guard let bundle = appBundle() else { return nil }
         let stack = bundle.appendingPathComponent("Contents/Resources/splash")
@@ -115,7 +117,8 @@ enum SplashInstaller {
               FileManager.default.fileExists(atPath: launcher) else { return nil }
         // `splash serve ...` minus the leading "splash"; the launcher takes
         // the rest.
-        let arguments = ["-u", launcher] + Array(config.serveArguments.dropFirst())
+        let arguments = ["-u", launcher]
+            + Array(config.serveArguments(launchVersion: launchVersion).dropFirst())
         return (python, arguments, stack)
     }
 
@@ -312,6 +315,35 @@ enum SplashVersion {
             return String(x) > String(y)
         }
         return false
+    }
+
+    /// Whether `version` is at least `minimum`, compared segment by segment
+    /// numerically ("1.8.10" ≥ "1.8.2"): the version of the splash about to
+    /// be launched decides which flags it knows, so nil or a malformed
+    /// version (any segment that isn't a whole number) is false — callers
+    /// omit the version-gated flags rather than guess. Unlike `isNewer`,
+    /// this never falls back to a string comparison.
+    static func isAtLeast(_ version: String?, _ minimum: String) -> Bool {
+        guard let version,
+              let v = Self.segments(version),
+              let m = Self.segments(minimum)
+        else { return false }
+        for i in 0..<max(v.count, m.count) {
+            let x = i < v.count ? v[i] : 0
+            let y = i < m.count ? m[i] : 0
+            if x != y { return x > y }
+        }
+        return true
+    }
+
+    /// "1.8.10" → [1, 8, 10]; nil when any segment isn't a whole number.
+    private static func segments(_ version: String) -> [Int]? {
+        var out: [Int] = []
+        for part in version.split(separator: ".", omittingEmptySubsequences: false) {
+            guard let n = Int(part) else { return nil }
+            out.append(n)
+        }
+        return out
     }
 }
 

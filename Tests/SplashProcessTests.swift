@@ -191,8 +191,10 @@ final class SplashProcessTests: XCTestCase {
     }
 
     /// Waits for the fake install's wrapper to write a pid file, and returns
-    /// the pid it names. Polls, so the test never races the wrapper's
-    /// startup.
+    /// the pid it names. Polls on the main run loop — start()'s spawn runs
+    /// there (it resolves the launch version off the main thread first),
+    /// and the test thread IS the main thread — so the test never races the
+    /// wrapper's startup.
     private func waitForPIDFile(_ name: String,
                                 timeout: TimeInterval = 10) throws -> pid_t {
         let path = (prefix as NSString).appendingPathComponent(name)
@@ -202,7 +204,7 @@ final class SplashProcessTests: XCTestCase {
                let pid = pid_t(s.trimmingCharacters(in: .whitespacesAndNewlines)) {
                 return pid
             }
-            Thread.sleep(forTimeInterval: 0.05)
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
         throw NSError(domain: "SplashProcessTests", code: 1,
                       userInfo: [NSLocalizedDescriptionKey:
@@ -630,5 +632,139 @@ final class SplashProcessTests: XCTestCase {
         XCTAssertNil(SplashProcess.versionString(nil))
         // Not a version: no digit at all.
         XCTAssertNil(SplashProcess.versionString("error: not found"))
+    }
+
+    // MARK: - splash 1.8.1 version gating
+
+    func testIsAtLeastIsNumericAndFailsClosed() {
+        // Numeric segments: 1.8.10 > 1.8.9 (a string comparison would say
+        // the reverse), and an equal version counts as "at least".
+        XCTAssertTrue(SplashVersion.isAtLeast("1.8.1", "1.8.1"))
+        XCTAssertTrue(SplashVersion.isAtLeast("1.8.10", "1.8.1"))
+        XCTAssertTrue(SplashVersion.isAtLeast("1.8.10", "1.8.9"))
+        XCTAssertTrue(SplashVersion.isAtLeast("1.9", "1.8.1"))
+        XCTAssertTrue(SplashVersion.isAtLeast("2", "1.8.1"))
+        XCTAssertTrue(SplashVersion.isAtLeast("1.8.1.1", "1.8.1"))
+        // Shorter versions pad with zero: 1.8 < 1.8.1.
+        XCTAssertFalse(SplashVersion.isAtLeast("1.8", "1.8.1"))
+        XCTAssertFalse(SplashVersion.isAtLeast("1.8.0", "1.8.1"))
+        XCTAssertFalse(SplashVersion.isAtLeast("1.7.8", "1.8.0"))
+        // nil, empty and malformed: false — callers omit the gated flags
+        // rather than guess.
+        XCTAssertFalse(SplashVersion.isAtLeast(nil, "1.8.1"))
+        XCTAssertFalse(SplashVersion.isAtLeast("", "1.8.1"))
+        XCTAssertFalse(SplashVersion.isAtLeast("v1.8.1", "1.8.1"))
+        XCTAssertFalse(SplashVersion.isAtLeast("1.8.1rc1", "1.8.1"))
+        XCTAssertFalse(SplashVersion.isAtLeast("splash", "1.8.1"))
+        XCTAssertFalse(SplashVersion.isAtLeast("1.8.1", "x"))
+    }
+
+    /// The full gating matrix: what each mode passes at each launch
+    /// version. Off/auto pass their value on 1.8.1+ only; bare
+    /// --strict-thinking (on) passes on every version, unknown included
+    /// (splash 1.7.8+ knows it); --ple-file-cache on passes from 1.8.0;
+    /// --gpu-share only below the server's 100 default, on 1.8.1+; --lora
+    /// on 1.8.1+ only.
+    func testServeArgumentsVersionGatingMatrix() {
+        let base = ["splash", "serve",
+                    "--model", "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M",
+                    "--port", "8000"]
+
+        func args(_ configure: (inout SplashConfig) -> Void,
+                  _ version: String?) -> [String] {
+            var c = SplashConfig.default
+            configure(&c)
+            return c.serveArguments(launchVersion: version)
+        }
+
+        // The default config's off modes are not inert on 1.8.1+: each
+        // passes its value there (the matrix below), so every 1.8.1+
+        // expectation carries the flag the untouched mode adds —
+        // `--strict-thinking off` for strict, `--ple-file-cache off` for
+        // PLE. Below 1.8.1 both omit.
+        let strictOff = ["--strict-thinking", "off"]
+        let pleOff = ["--ple-file-cache", "off"]
+
+        // --strict-thinking: on passes bare everywhere; off/auto only 1.8.1+.
+        for version in [String?.none, "1.7.8", "1.8.0"] {
+            XCTAssertEqual(args({ $0.strictThinkingMode = .on }, version),
+                           base + ["--strict-thinking"],
+                           "on @ \(version ?? "unknown")")
+            XCTAssertEqual(args({ $0.strictThinkingMode = .off }, version), base,
+                           "off @ \(version ?? "unknown")")
+            XCTAssertEqual(args({ $0.strictThinkingMode = .auto }, version), base,
+                           "auto @ \(version ?? "unknown")")
+        }
+        for version in ["1.8.1", "1.8.10"] {
+            XCTAssertEqual(args({ $0.strictThinkingMode = .on }, version),
+                           base + ["--strict-thinking"] + pleOff, "on @ \(version)")
+            XCTAssertEqual(args({ $0.strictThinkingMode = .off }, version),
+                           base + strictOff + pleOff, "off @ \(version)")
+            XCTAssertEqual(args({ $0.strictThinkingMode = .auto }, version),
+                           base + ["--strict-thinking", "auto"] + pleOff,
+                           "auto @ \(version)")
+        }
+
+        // --ple-file-cache: on from 1.8.0; off/auto from 1.8.1. Below
+        // 1.8.1 the untouched strict mode is inert too.
+        for version in [String?.none, "1.7.8"] {
+            for mode in PleFileCacheMode.allCases {
+                XCTAssertEqual(args({ $0.pleFileCacheMode = mode }, version), base,
+                               "ple \(mode) @ \(version ?? "unknown")")
+            }
+        }
+        XCTAssertEqual(args({ $0.pleFileCacheMode = .on }, "1.8.0"),
+                       base + ["--ple-file-cache", "on"])
+        XCTAssertEqual(args({ $0.pleFileCacheMode = .off }, "1.8.0"), base)
+        XCTAssertEqual(args({ $0.pleFileCacheMode = .auto }, "1.8.0"), base)
+        for mode in PleFileCacheMode.allCases {
+            XCTAssertEqual(args({ $0.pleFileCacheMode = mode }, "1.8.1"),
+                           base + strictOff + ["--ple-file-cache", mode.rawValue],
+                           "ple \(mode) @ 1.8.1")
+        }
+
+        // --gpu-share: only 50–99, only on 1.8.1+; 100 (the server's
+        // default) never passes.
+        XCTAssertEqual(args({ $0.gpuShare = 50 }, "1.8.1"),
+                       base + strictOff + pleOff + ["--gpu-share", "50"])
+        XCTAssertEqual(args({ $0.gpuShare = 75 }, "1.8.1"),
+                       base + strictOff + pleOff + ["--gpu-share", "75"])
+        XCTAssertEqual(args({ $0.gpuShare = 99 }, "1.8.1"),
+                       base + strictOff + pleOff + ["--gpu-share", "99"])
+        XCTAssertEqual(args({ $0.gpuShare = 100 }, "1.8.1"),
+                       base + strictOff + pleOff)
+        for version in [String?.none, "1.8.0"] {
+            XCTAssertEqual(args({ $0.gpuShare = 75 }, version), base)
+        }
+
+        // --lora: 1.8.1+ only; blank never passes. It sits right after
+        // --loop-adapter (none set), before the modes.
+        XCTAssertEqual(args({ $0.lora = "/tmp/lora" }, "1.8.1"),
+                       base + ["--lora", "/tmp/lora"] + strictOff + pleOff)
+        for version in [String?.none, "1.7.8", "1.8.0"] {
+            XCTAssertEqual(args({ $0.lora = "/tmp/lora" }, version), base)
+        }
+        XCTAssertEqual(args({ $0.lora = "   " }, "1.8.1"), base + strictOff + pleOff)
+
+        // The whole matrix at once, in argument order: --lora right after
+        // --loop-adapter, --gpu-share after --max-concurrent-requests.
+        var all = SplashConfig.default
+        all.loopAdapter = "owner/repo:mlx/default_t3"
+        all.lora = "/tmp/lora"
+        all.strictThinkingMode = .auto
+        all.pleFileCacheMode = .off
+        all.maxConcurrentRequests = 6
+        all.gpuShare = 75
+        XCTAssertEqual(all.serveArguments(launchVersion: "1.8.1"), [
+            "splash", "serve",
+            "--model", "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M",
+            "--port", "8000",
+            "--loop-adapter", "owner/repo:mlx/default_t3",
+            "--lora", "/tmp/lora",
+            "--strict-thinking", "auto",
+            "--ple-file-cache", "off",
+            "--max-concurrent-requests", "6",
+            "--gpu-share", "75",
+        ])
     }
 }

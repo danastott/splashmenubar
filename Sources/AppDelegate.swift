@@ -186,7 +186,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The Settings › App display choice, fed to the title pipeline so a
     /// Save re-renders the menu bar without waiting for the next state change.
     private let menuBarMode = CurrentValueSubject<MenuBarDisplayMode, Never>(.speed)
-    private let store = MetricsStore()
+    /// The flyout's state — not private (as `settingsModel` is not) so the
+    /// update-check tests can assert what the seams write.
+    let store = MetricsStore()
 
     private let proc = SplashProcess()
     /// The default stands in only until init loads the saved config.
@@ -194,6 +196,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Why the defaults are in use (the saved file couldn't be read);
     /// applicationDidFinishLaunching shows it.
     private var configLoadWarning: String?
+    /// The version of the splash that would be launched (the PATH CLI's,
+    /// else the Splash.app bundle's), resolved off the main thread: the
+    /// Save comparison gates its two argument lists on it. A launch
+    /// resolves it fresh (SplashProcess.start); this copy only feeds the
+    /// comparison, so a stale value between refreshes delays a gated-flag
+    /// restart at most — the next Start launches the flags the new version
+    /// knows. Nil while the first resolution is in flight or splash isn't
+    /// installed: the comparison then fails closed on both sides.
+    private var launchVersion: String?
+    /// Server launch cycles (one per `.starting` transition): a deferred
+    /// gated-flag re-evaluation skips itself once a newer launch has
+    /// started — the newer child already reads the saved config.
+    private var serverLaunches = 0
+    /// The pending gated-flag re-evaluation's token: a newer Save, a Stop,
+    /// a Restart or a quit cancels it, so a deferred restart decision can
+    /// never fire on state it didn't account for.
+    private var gatedRecheckToken: UUID?
     private var cancellables = Set<AnyCancellable>()
     /// The menu bar mark's alpha: solid while a model serves, faint otherwise.
     private var menuBarServing = false
@@ -478,17 +497,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // A server start is a natural moment to look for a splash release
-        // that appeared while the app was out.
+        // that appeared while the app was out — and the moment a deferred
+        // gated-flag re-evaluation stops being able to act.
         store.$state
             .removeDuplicates()
             .filter { $0 == .starting }
-            .sink { [weak self] _ in self?.checkSplashUpdate() }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.serverLaunches += 1
+                self.checkSplashUpdate()
+            }
             .store(in: &cancellables)
 
         startPolling()
         setupNotifications()
         watchNotificationTriggers()
         checkSplashUpdate()
+        refreshLaunchVersion()
         checkAppUpdate()
 
         // Start splash only if the user asked for it in Settings (off by
@@ -632,6 +657,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         persistPanelState()
+        // The app is going away: a deferred restart decision must not fire
+        // as part of the quit.
+        cancelGatedFlagRecheck()
 
         // Quitting the app stops our child and its engine (waiting briefly so
         // nothing is orphaned) but leaves an externally started server alone
@@ -866,7 +894,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let appUpdateCategoryID = "splash.appUpdate"
     /// The app release version the update banner was last posted for: the
     /// banner goes out once per version, across launches.
-    private static let appUpdateNotifiedKey = "AppUpdateNotifiedVersion"
+    /// Internal for tests: the stale-result test asserts the key stays
+    /// unwritten when the check is off.
+    static let appUpdateNotifiedKey = "AppUpdateNotifiedVersion"
 
     /// Crash notifications carry a "Start splash" action; requesting
     /// authorization once at launch surfaces the system prompt.
@@ -1258,6 +1288,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // exit: settle the state now, else it keeps saying running.
             store.state = .stopped
         }
+        // A pending gated-flag re-evaluation must not restart what the
+        // user just stopped.
+        cancelGatedFlagRecheck()
         proc.stop()
         // Cooldown: while the stopped server drains, its serve record
         // still names a live pid; discovery must not re-adopt it.
@@ -1272,6 +1305,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppLog.shared.log(String(localized: "Restart requested"))
         store.resetForRestart()
         store.serverPort = nil   // ours restarts on the configured port
+        // The restart brings the server up with the current config: a
+        // pending gated-flag re-evaluation is superseded by it.
+        cancelGatedFlagRecheck()
         proc.restart(with: config)
     }
 
@@ -1663,6 +1699,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.closeInstallWindow()
                 if installed {
                     self.checkSplashUpdate()
+                    self.refreshLaunchVersion()
                     self.connectOrSetUp(openFlyout: !thenStart, startIfNone: thenStart)
                 }
             })
@@ -1690,6 +1727,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.closeInstallWindow()
                 if installed {
                     self.checkSplashUpdate()
+                    self.refreshLaunchVersion()
                     self.connectOrSetUp(openFlyout: !thenStart, startIfNone: thenStart)
                 }
             })
@@ -1703,6 +1741,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // MARK: - splash updates
+
+    /// Resolves `launchVersion` off the main thread (the CLI's version is a
+    /// `splash --version` subprocess): at launch and after every in-app
+    /// install or update — the moments the launch version can change.
+    private func refreshLaunchVersion() {
+        Task { @MainActor [weak self] in
+            let version = await Task.detached(priority: .utility) {
+                SplashInstaller.installedVersion()
+            }.value
+            self?.launchVersion = version
+        }
+    }
 
     /// Compares the installed splash with the newest release and stores the
     /// answer — plus the install source and the release's DMG asset — in
@@ -1722,16 +1772,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }.value
             let release = await SplashInstaller.fetchLatestRelease()
             guard let self else { return }
-            self.store.installedVersion = installed
-            self.store.latestVersion = release?.version
-            self.store.latestDmgAsset = release?.asset(named: ["Splash-@V.dmg", "Splash.dmg"])
-            self.store.splashInstall = SplashInstaller.installSource()
-            if self.store.updateAvailable, !self.announcedSplashUpdate {
-                self.announcedSplashUpdate = true
-                AppLog.shared.log(String(
-                    format: String(localized: "splash %@ is available (installed %@)"),
-                    release?.version ?? "?", installed ?? "?"))
-            }
+            self.applySplashUpdateCheck(installed: installed, release: release)
+        }
+    }
+
+    /// Applies what a splash check's fetches returned to the flyout state.
+    /// Internal for tests (the fetches hit the network): the Settings save
+    /// can turn the check off while they are in flight, so the application
+    /// rechecks the setting first — a stale result must not write the cards
+    /// back over the ones the save cleared.
+    func applySplashUpdateCheck(installed: String?, release: GitHubRelease?) {
+        guard config.checkForUpdates else { return }
+        store.installedVersion = installed
+        store.latestVersion = release?.version
+        store.latestDmgAsset = release?.asset(named: ["Splash-@V.dmg", "Splash.dmg"])
+        store.splashInstall = SplashInstaller.installSource()
+        if store.updateAvailable, !announcedSplashUpdate {
+            announcedSplashUpdate = true
+            AppLog.shared.log(String(
+                format: String(localized: "splash %@ is available (installed %@)"),
+                release?.version ?? "?", installed ?? "?"))
         }
     }
 
@@ -1814,7 +1874,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         guard let self, self.proc.ownsRunningChild else { return }
                         // Stop the server before the bundle it reads from is
                         // replaced, and wait out the drain so the swap can't race
-                        // a lazy resource read.
+                        // a lazy resource read. The swap replaces the install
+                        // the deferred re-evaluation would probe, and its own
+                        // restart offer supersedes it.
+                        self.cancelGatedFlagRecheck()
                         self.proc.stop()
                         for _ in 0..<100 where self.proc.ownsRunningChild {
                             try? await Task.sleep(nanoseconds: 100_000_000)
@@ -1831,6 +1894,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         self.store.latestVersion ?? "?"))
                 }
                 self.checkSplashUpdate()
+                self.refreshLaunchVersion()
                 guard updated else { return }
                 // The running server (if any) still uses the old install until
                 // it restarts; a stopped server picks the new version up on
@@ -1878,6 +1942,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         self.store.latestVersion ?? "?"))
                 }
                 self.checkSplashUpdate()
+                self.refreshLaunchVersion()
                 guard updated else { return }
                 // The running server (if any) still uses the old binary until it
                 // restarts; a stopped server picks the new version up on Start.
@@ -1896,17 +1961,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Compares the running app with the newest GitHub release and stores
     /// the answer in the flyout state; a newer release shows the app
-    /// update card (and, once per version, posts a banner). Runs at launch
-    /// and re-checks every 24 hours while the app runs.
+    /// update card (and, once per version, posts a banner). Runs at launch;
+    /// the periodic re-check below keeps it — and the splash release check
+    /// — up to date while the app runs.
     private func checkAppUpdate() {
         checkAppUpdateOnce()
         guard config.checkForUpdates else { return }
-        scheduleAppUpdateRecheck()
+        scheduleUpdateRechecks()
     }
 
     private func checkAppUpdateOnce() {
         guard config.checkForUpdates else {
-            // Off (toggled while running, or the 24-hour recheck fired
+            // Off (toggled while running, or the 4-hour recheck fired
             // after a turn-off): clear what the last check found.
             store.appLatestVersion = nil
             store.appLatestDmg = nil
@@ -1915,33 +1981,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor [weak self] in
             guard let self else { return }
             let release = await AppUpdater.fetchLatestRelease()
-            self.store.appInstalledVersion = AppUpdater.currentVersion
-            self.store.appLatestVersion = release?.version
-            self.store.appLatestDmg = release?.asset(named: AppUpdater.dmgAssetNames)
-            self.store.appInstallIsBrew = await Task.detached(priority: .utility) {
+            let isBrew = await Task.detached(priority: .utility) {
                 guard let brew = SplashInstaller.brewPath else { return false }
                 return AppUpdater.isInstalledViaHomebrew(brew: brew)
             }.value
-            if self.store.appUpdateAvailable, !self.announcedAppUpdate {
-                self.announcedAppUpdate = true
-                AppLog.shared.log(String(
-                    format: String(localized: "Splash Menu Bar %@ is available (running %@)"),
-                    release?.version ?? "?", AppUpdater.currentVersion))
-            }
-            self.postAppUpdateNotificationIfNeeded()
+            self.applyAppUpdateCheck(release: release, isBrewInstalled: isBrew)
         }
     }
 
+    /// Applies what an app check's fetches returned to the flyout state.
+    /// Internal for tests (the fetches hit the network): the Settings save
+    /// can turn the check off while they are in flight, so the application
+    /// rechecks the setting first — a stale result must not write the cards
+    /// back over the ones the save cleared, nor post the update banner.
+    func applyAppUpdateCheck(release: GitHubRelease?, isBrewInstalled: Bool) {
+        guard config.checkForUpdates else { return }
+        store.appInstalledVersion = AppUpdater.currentVersion
+        store.appLatestVersion = release?.version
+        store.appLatestDmg = release?.asset(named: AppUpdater.dmgAssetNames)
+        store.appInstallIsBrew = isBrewInstalled
+        if store.appUpdateAvailable, !announcedAppUpdate {
+            announcedAppUpdate = true
+            AppLog.shared.log(String(
+                format: String(localized: "Splash Menu Bar %@ is available (running %@)"),
+                release?.version ?? "?", AppUpdater.currentVersion))
+        }
+        postAppUpdateNotificationIfNeeded()
+    }
+
     /// A long-running menu bar app should not wait for the next launch to
-    /// notice a release: re-check every 24 hours.
-    private var appUpdateRecheckTask: Task<Void, Never>?
-    private func scheduleAppUpdateRecheck() {
-        appUpdateRecheckTask?.cancel()
-        appUpdateRecheckTask = Task { @MainActor [weak self] in
+    /// notice a release: re-check every 4 hours — the app's own release and
+    /// the splash release, one loop for both. Each check clears its store
+    /// values when the setting is off, and the off-toggle cancels the loop.
+    static let updateRecheckIntervalSeconds: TimeInterval = 4 * 3600
+    private var updateRecheckTask: Task<Void, Never>?
+    private func scheduleUpdateRechecks() {
+        updateRecheckTask?.cancel()
+        updateRecheckTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 24 * 3600 * 1_000_000_000)
+                try? await Task.sleep(
+                    nanoseconds: UInt64(Self.updateRecheckIntervalSeconds
+                                            * 1_000_000_000))
                 guard let self, !Task.isCancelled else { return }
                 self.checkAppUpdateOnce()
+                self.checkSplashUpdate()
             }
         }
     }
@@ -1978,7 +2061,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(true, forKey: Self.updateConsentPromptedKey)
         let alert = NSAlert()
         alert.messageText = String(localized: "Check for updates automatically?")
-        alert.informativeText = String(localized: "Splash Menu Bar looks for newer Splash Menu Bar and splash releases at launch and every 24 hours, and shows an update card when one is available. Nothing is installed without your confirmation. You can change this anytime in Settings → App.")
+        alert.informativeText = String(localized: "Splash Menu Bar looks for newer Splash Menu Bar and splash releases at launch and every 4 hours, and shows an update card when one is available. Nothing is installed without your confirmation. You can change this anytime in Settings → App.")
         alert.addButton(withTitle: String(localized: "Check automatically"))
         alert.addButton(withTitle: String(localized: "Don't check"))
         alert.addButton(withTitle: String(localized: "Not Now"))
@@ -2235,6 +2318,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             != serveArgumentsIgnoringRevisionValue(current)
     }
 
+    /// Whether two configs differ in a splash 1.8.1 gated option — the
+    /// fields whose arguments depend on the launch version. A change
+    /// confined to them is exactly what the unresolved-version comparison
+    /// can't see.
+    private static func gatedOptionsDiffer(_ a: SplashConfig, _ b: SplashConfig) -> Bool {
+        a.strictThinkingMode != b.strictThinkingMode
+            || a.pleFileCacheMode != b.pleFileCacheMode
+            || a.gpuShare != b.gpuShare
+            || a.lora != b.lora
+    }
+
+    /// Re-evaluates a Save's restart decision once the launch version
+    /// resolves. While the version was unknown, applySettings' comparison
+    /// omitted the version-gated flags on both sides, so a change confined
+    /// to them read as "no change" — and the running or pending child kept
+    /// the old settings. The probe runs off the main thread (the main-
+    /// thread subprocess ban holds); the deferred decision fires only if
+    /// nothing superseded it: a newer Save (the config moved on), a Stop,
+    /// a Restart or a quit (the token), a newer launch (the launch counter
+    /// — the newer child already reads the saved config), or a server that
+    /// is no longer running or pending.
+    private func scheduleGatedFlagRecheck(from old: SplashConfig,
+                                          to new: SplashConfig,
+                                          launches: Int) {
+        let token = UUID()
+        gatedRecheckToken = token
+        Task { @MainActor [weak self] in
+            let version = await Task.detached(priority: .utility) {
+                SplashInstaller.installedVersion()
+            }.value
+            guard let self else { return }
+            // The probe's answer stands whatever the guards below decide.
+            self.launchVersion = version
+            guard self.gatedRecheckToken == token else { return }
+            self.gatedRecheckToken = nil
+            guard self.config == new, self.serverLaunches == launches,
+                  self.proc.state == .running || self.proc.state == .starting
+            else { return }
+            guard Self.serveArgumentsChangedBeyondRevision(
+                new.serveArguments(launchVersion: version),
+                old.serveArguments(launchVersion: version)) else { return }
+            self.store.resetForRestart()
+            self.store.serverPort = nil   // ours restarts on the configured port
+            self.proc.restart(with: new)
+        }
+    }
+
+    /// Cancels a pending gated-flag re-evaluation: a Stop, a Restart or a
+    /// quit supersedes it — the server is gone, or comes back with the
+    /// current config on its own.
+    private func cancelGatedFlagRecheck() {
+        gatedRecheckToken = nil
+    }
+
     /// What Save does: validate the system-side change, then persist the
     /// new config and restart splash if any serve option changed.
     func applySettings(_ saved: SplashConfig) {
@@ -2282,10 +2419,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // comparison ignores the cache-derived --revision value
             // ("Pin model version" reads it live from the Hugging Face
             // cache): a cache that gained or lost a commit in the meantime
-            // is not a user change and must not restart the server.
+            // is not a user change and must not restart the server. Both
+            // lists gate the splash 1.8.1 flags on the same resolved
+            // launch version, so the comparison never reads one version's
+            // knowledge of a flag as an edit.
             let serverChanged = Self.serveArgumentsChangedBeyondRevision(
-                new.serveArguments, config.serveArguments)
+                new.serveArguments(launchVersion: launchVersion),
+                config.serveArguments(launchVersion: launchVersion))
             let themeChanged = new.theme != config.theme
+            // The pre-Save config: the running or pending child serves with
+            // its arguments, and the deferred re-evaluation below compares
+            // against it once the launch version resolves.
+            let previous = config
             config = new
             // The menu bar's display choice applies live: the title
             // pipeline re-renders on the subject's value.
@@ -2302,14 +2447,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store.serverExpanded = new.serverExpanded
             settingsModel.reload(from: new)
             // Turning the update check off clears what it last found and
-            // stops the 24-hour recheck; turning it on picks the cards up
+            // stops the 4-hour recheck; turning it on picks the cards up
             // at the next check.
             if !new.checkForUpdates {
                 store.latestVersion = nil
                 store.latestDmgAsset = nil
                 store.appLatestVersion = nil
                 store.appLatestDmg = nil
-                appUpdateRecheckTask?.cancel()
+                updateRecheckTask?.cancel()
             }
             if !new.save() {
                 let alert = NSAlert()
@@ -2330,6 +2475,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 proc.updateConfig(new)
                 // Wake the poll loop now instead of after the old interval.
                 startPolling()
+                // The launch version was unresolved, so the comparison
+                // above omitted the version-gated flags on both sides: a
+                // change confined to them read as "no change", and the
+                // running or pending child would keep the old settings
+                // until the next start. Re-evaluate the decision once the
+                // version resolves.
+                if launchVersion == nil,
+                   proc.state == .running || proc.state == .starting,
+                   Self.gatedOptionsDiffer(previous, new) {
+                    scheduleGatedFlagRecheck(from: previous, to: new,
+                                              launches: serverLaunches)
+                }
             }
             // The flyout holds a copy of the config; a pinned one stays
             // open, so rebuild it with the new settings in place.

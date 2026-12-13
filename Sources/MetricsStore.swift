@@ -245,6 +245,15 @@ final class MetricsStore: ObservableObject {
     /// the ANE's share of the work.
     @Published var aneState: String?
     @Published var aneShare: Double?
+    /// Energy (GPU share) management, as the server's status reports it
+    /// (splash 1.8.1+): the share the engine keeps the GPU at work, and
+    /// how long it has paused since engine start to pay what its commands
+    /// owed. Nil on older servers, and on a poll that omits the block.
+    @Published var gpuSharePercent: Int?
+    @Published var gpuSharePausedMs: Double?
+    /// The strict-thinking mode in effect, as the server reports it
+    /// (splash 1.8.1+): off, auto or on. Nil like `gpuSharePercent`.
+    @Published var strictThinkingMode: String?
     /// Disk (SSD) cache: used/limit bytes, and whether writes are paused.
     @Published var diskUsedBytes: Int?
     @Published var diskLimitBytes: Int?
@@ -675,6 +684,12 @@ final class MetricsStore: ObservableObject {
         weightsIdleReleaseSeconds = doc.weights?.idle_release_seconds
         if let mods = doc.input_modalities, !mods.isEmpty { inputModalities = mods }
         if let a = doc.ane_ffn { aneState = a.state; aneShare = a.share }
+        // The splash 1.8.1 blocks are the server's report, not the app's
+        // config: a successful poll that omits them clears what a previous
+        // one stored (plain assignments, not ?? fallbacks).
+        gpuSharePercent = doc.gpu_share?.percent
+        gpuSharePausedMs = doc.gpu_share?.paused_ms
+        strictThinkingMode = doc.strict_thinking?.mode
         statusAgeMs = doc.transport?.status_age_ms
         maxTickMs = doc.loop?.max_tick_ms
 
@@ -879,6 +894,9 @@ final class MetricsStore: ObservableObject {
         inputModalities = []
         aneState = nil
         aneShare = nil
+        gpuSharePercent = nil
+        gpuSharePausedMs = nil
+        strictThinkingMode = nil
         diskUsedBytes = nil
         diskLimitBytes = nil
         diskWritesGated = nil

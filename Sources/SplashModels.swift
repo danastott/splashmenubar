@@ -33,23 +33,28 @@ enum SplashModels {
     private static let tsvCache = TsvCatalogCache()
 
     /// One recommended GGUF / MLX build per supported family
-    /// (https://github.com/incoai/splash#models), as of splash 1.7.6.
+    /// (https://github.com/incoai/splash#models), as of splash 1.8.1's
+    /// suggested-models list.
     static let fallbackCatalog: [KnownModel] = [
         .init(id: "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M", label: "Qwen4-35B-A3B · GGUF UD-Q4_K_M"),
         .init(id: "mlx-community/Qwen4-35B-A3B-4bit", label: "Qwen4-35B-A3B · MLX 4-bit"),
-        .init(id: "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M", label: "Qwen3.8 27B · GGUF UD-Q4_K_M"),
-        .init(id: "mlx-community/Qwen3.8-27B-4bit", label: "Qwen3.8 27B · MLX 4-bit"),
         .init(id: "unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q4_K_M", label: "Qwen3.6 35B-A3B · GGUF UD-Q4_K_M"),
         .init(id: "mlx-community/Qwen3.6-35B-A3B-4bit", label: "Qwen3.6 35B-A3B · MLX 4-bit"),
-        .init(id: "unsloth/Ornith-1.5-122B-GGUF:UD-Q4_K_XL", label: "Ornith 1.5 122B · GGUF UD-Q4_K_XL"),
-        .init(id: "ornith-ai/Ornith-1.5-122B-MLX-4bit", label: "Ornith 1.5 122B · MLX 4-bit"),
+        .init(id: "unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q2_K_XL", label: "Qwen3.6 35B-A3B · GGUF UD-Q2_K_XL"),
+        .init(id: "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M", label: "Qwen3.8 27B · GGUF UD-Q4_K_M"),
+        .init(id: "mlx-community/Qwen3.8-27B-4bit", label: "Qwen3.8 27B · MLX 4-bit"),
+        .init(id: "unsloth/Qwen3.8-27B-GGUF:UD-IQ3_XXS", label: "Qwen3.8 27B · GGUF UD-IQ3_XXS"),
+        .init(id: "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF:IQ3_S", label: "Qwen3.8 Flash-Next · GGUF IQ3_S"),
         .init(id: "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF:Q2_0", label: "Qwen3.8 Flash-Next · GGUF Q2_0"),
+        .init(id: "mlx-community/Qwen3.8-Flash-Next-4bit", label: "Qwen3.8 Flash-Next · MLX 4-bit"),
         .init(id: "unsloth/flint-GGUF:UD-Q4_K_XL", label: "Flint · GGUF UD-Q4_K_XL"),
+        .init(id: "mlx-community/flint-mixed-3-4bit", label: "Flint · MLX 4-bit"),
         .init(id: "unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M", label: "Inkling-2-Mini · GGUF UD-Q4_K_M"),
         .init(id: "mlx-community/Inkling-2-Mini-4bit", label: "Inkling-2-Mini · MLX 4-bit"),
         .init(id: "unsloth/Inkling-2-Mini-GGUF:UD-IQ3_XXS", label: "Inkling-2-Mini · GGUF UD-IQ3_XXS"),
+        .init(id: "unsloth/Ornith-1.5-122B-GGUF:UD-Q4_K_XL", label: "Ornith 1.5 122B · GGUF UD-Q4_K_XL"),
+        .init(id: "ornith-ai/Ornith-1.5-122B-MLX-4bit", label: "Ornith 1.5 122B · MLX 4-bit"),
         .init(id: "prism-ml/Ternary-Bonsai-2.5-27B-GGUF:PQ2_0", label: "Ternary Bonsai 2.5 27B · GGUF PQ2_0"),
-        .init(id: "prism-ml/Ternary-Bonsai-2-27B-gguf:PQ2_0", label: "Ternary Bonsai 2 27B · GGUF PQ2_0"),
     ]
 
     /// A (path, mtime)-keyed cache of the parsed `suggested-models.tsv`.
@@ -328,7 +333,7 @@ enum SplashModels {
         if let r = stem.range(of: #"-\d{5}-of-\d{5}$"#, options: .regularExpression) {
             stem.removeSubrange(r)
         }
-        let pattern = #"(UD-)?(I?Q\d[A-Za-z0-9_]*|PQ\d_\d|TQ\d_\d|BF16|F16|F32|MXFP4[A-Za-z0-9_]*|NVFP4[A-Za-z0-9_]*)$"#
+        let pattern = #"(UD-)?(I?Q\d[A-Za-z0-9_]*|PQ\d_\d|TQ\d_\d|BF16|F16|F32|MXFP4[A-Za-z0-9_]*|MXFP8[A-Za-z0-9_]*|NVFP4[A-Za-z0-9_]*)$"#
         guard let r = stem.range(of: pattern, options: [.regularExpression, .caseInsensitive])
         else { return nil }
         return String(stem[r])

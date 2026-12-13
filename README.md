@@ -199,6 +199,14 @@ UI refresh, speed graph span, auto-restart, launch options and appearance;
     (spilled prompt context and streamed model weights; splash 1.7.1+),
     shown only while the server is actually reading from the SSD — e.g. a
     model whose experts stream from disk on a low-memory Mac
+  - **GPU share**: the share of the time the engine keeps the GPU at work,
+    as the server reports it — shown below 100%, and the tooltip adds the
+    paused time since start; Settings → Energy mode changes it (saving
+    restarts the server; splash 1.8.1+)
+  - **Strict thinking**: the strict-thinking mode the server reports in
+    effect — auto (holds only the requests that offer tools, an agent's
+    turns) or on (holds every thinking request); shown only while the
+    server reports one (splash 1.8.1+)
   - **prefill progress**: while a request is in its prompt phase,
     `prompt_processed / prompt_tokens` from `active_requests` with an
     estimated time left (remaining tokens ÷ current prefill speed)
@@ -246,9 +254,10 @@ UI refresh, speed graph span, auto-restart, launch options and appearance;
   `brew upgrade` replaces or removes that install. If the server's install
   can't be identified, the PATH's `splash --version` answers instead; with
   no server serving, the tooltip is just "Splash".
-- **Update check**: at launch and each time a server starts, the app
-  fetches the newest splash release (the GitHub release the Homebrew formula
-  tracks) and compares it with the `splash` installed on the PATH. When a
+- **Update check**: at launch, each time a server starts, and every
+  4 hours while the app runs, the app fetches the newest splash release
+  (the GitHub release the Homebrew formula tracks) and compares it with
+  the `splash` installed on the PATH. When a
   newer one exists, the flyout shows an update card — "splash X.Y.Z
   available" (installed version underneath) with an **Update Splash**
   button asks for confirmation, then runs
@@ -256,8 +265,9 @@ UI refresh, speed graph span, auto-restart, launch options and appearance;
   install. Once the upgrade succeeds and a server is running, the app asks
   whether to restart it — a running server keeps using the old binary until
   it is restarted (a stopped server picks the new version up on Start).
-- **App update check**: at launch the app fetches its newest GitHub
-  release and, when one is newer than the running version, the flyout shows
+- **App update check**: at launch and every 4 hours while the app
+  runs, the app fetches its newest GitHub release and, when one is newer
+  than the running version, the flyout shows
   an update card — "Splash Menu Bar X.Y.Z available" (installed version
   underneath) with an **Update App** button. The button asks for
   confirmation, then runs `brew tap danastott/tap`, `brew trust danastott/tap`,
@@ -365,10 +375,12 @@ edits the full `splash serve` command line, persisted to
 | Disable Neural Engine | `--disable-ane` | prefill on GPU alone |
 | Persistent cache | `--persistent-cache` | keep the SSD cache across restarts |
 | Cache history spacing | `--cache-history-spacing` | SSD-cache checkpoint spacing for a conversation's earlier turns (splash 1.7.5+); e.g. `4K` (blank = 8K) |
-| PLE file cache | `--ple-file-cache` | off by default; on reads an MLX checkpoint's streamed PLE table's scales and biases through the macOS file cache while the Mac has room for their pages (splash 1.8.0+) |
-| Finish thinking | `--strict-thinking` | never end a reply while the model is still thinking (splash 1.7.8+); off by default |
+| PLE file cache | `--ple-file-cache` | Off, Auto or On (splash 1.8.0+ on; Off and Auto 1.8.1+): on reads an MLX checkpoint's streamed PLE table's scales and biases through the macOS file cache while the Mac has room for their pages. Omitting the flag means the server's default — Auto on splash 1.8.1+; Off emits `--ple-file-cache off` explicitly |
+| Finish thinking | `--strict-thinking` | Off, Auto or On: never end a reply while the model is still thinking (splash 1.7.8+; the Off and Auto values 1.8.1+). Auto holds only the requests that offer tools, an agent's turns; On holds every thinking request — the bare flag, which splash 1.7.8+ already knows |
 | Loop adapter | `--loop-adapter` | a Looped Qwen4 adapter's folder, local or `OWNER/REPO:FOLDER` (splash 1.7.7+); blank = none |
+| LoRA adapter directory | `--lora` | a local PEFT LoRA adapter directory for a Hub or local model, applied at runtime without changing its weights (splash 1.8.1+); blank = none |
 | Concurrency limit | `--max-concurrent-requests` | `1`–`8` (`4` (default) omits the flag) |
+| Energy mode | `--gpu-share` | the share of the time the engine keeps the GPU at work (splash 1.8.1+): Server default and High Performance (100%) omit the flag — the server's default is 100 — Balanced (75%) and Power Saver (50%) pass `--gpu-share`; below 100% the GPU draws less power while answers come slower |
 | Sampling defaults | `--sampling-default` | `NAME=VALUE` pairs for requests that set none, e.g. `temperature=0.7 top_p=0.9` (blank = the model's published sampling) |
 | Activations | `--activations` | the model's own default (`auto`, omits the flag) or `bf16`; on splash 1.7.4+ Inkling-2 models default to `bf16`, and other models round activations to 8 bits where the GPU multiplies them twice as fast (M5 and later) |
 | Verify rows | `--verify-rows` | `auto` (default, omits the flag) or `all` |

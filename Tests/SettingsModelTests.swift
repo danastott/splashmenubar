@@ -68,7 +68,10 @@ final class SettingsModelTests: XCTestCase {
         c.shutdownTimeout = 10
         c.cacheHistorySpacing = "4K"
         c.loopAdapter = "owner/repo:mlx/default_t3"
-        c.strictThinking = true
+        c.lora = "/tmp/lora"
+        c.strictThinkingMode = .on
+        c.pleFileCacheMode = .auto
+        c.gpuShare = 75
         let m = SettingsModel(config: c)
         XCTAssertEqual(m.maxConcurrentRequests, 6)
         XCTAssertEqual(m.samplingDefaults, "top_k=4096")
@@ -80,7 +83,10 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(m.shutdownTimeout, 10)
         XCTAssertEqual(m.cacheHistorySpacing, "4K")
         XCTAssertEqual(m.loopAdapter, "owner/repo:mlx/default_t3")
-        XCTAssertTrue(m.strictThinking)
+        XCTAssertEqual(m.lora, "/tmp/lora")
+        XCTAssertEqual(m.strictThinkingMode, .on)
+        XCTAssertEqual(m.pleFileCacheMode, .auto)
+        XCTAssertEqual(m.gpuShare, 75)
         let out = m.asConfig
         XCTAssertEqual(out.maxConcurrentRequests, 6)
         XCTAssertEqual(out.samplingDefaults, "top_k=4096")
@@ -92,7 +98,47 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(out.shutdownTimeout, 10)
         XCTAssertEqual(out.cacheHistorySpacing, "4K")
         XCTAssertEqual(out.loopAdapter, "owner/repo:mlx/default_t3")
-        XCTAssertTrue(out.strictThinking)
+        XCTAssertEqual(out.lora, "/tmp/lora")
+        XCTAssertEqual(out.strictThinkingMode, .on)
+        XCTAssertEqual(out.pleFileCacheMode, .auto)
+        XCTAssertEqual(out.gpuShare, 75)
+    }
+
+    /// The splash 1.8.1 fields open at their defaults (both modes off, no
+    /// share, no adapter), carry through a Save, and land back on the
+    /// defaults after "Reset to defaults".
+    func testEnergyModeAndLoRAFields() {
+        let d = SettingsModel(config: .default)
+        XCTAssertEqual(d.strictThinkingMode, .off)
+        XCTAssertEqual(d.pleFileCacheMode, .off)
+        XCTAssertNil(d.gpuShare)
+        XCTAssertEqual(d.lora, "")
+        // Reset lands on the same defaults.
+        d.strictThinkingMode = .on
+        d.pleFileCacheMode = .auto
+        d.gpuShare = 50
+        d.lora = "/tmp/x"
+        d.resetToDefaults()
+        XCTAssertEqual(d.strictThinkingMode, .off)
+        XCTAssertEqual(d.pleFileCacheMode, .off)
+        XCTAssertNil(d.gpuShare)
+        XCTAssertEqual(d.lora, "")
+        // A whitespace-only adapter is the blank default: no flag.
+        d.lora = "   "
+        XCTAssertNil(d.asConfig.lora)
+
+        // A hand-edited share the Energy mode picker doesn't offer snaps
+        // to the nearest offered one (60 → 50, 90 → 100); an offered one
+        // is kept, and nil (the server's default) stays itself.
+        var between = SplashConfig.default
+        between.gpuShare = 60
+        XCTAssertEqual(SettingsModel(config: between).gpuShare, 50)
+        between.gpuShare = 90
+        XCTAssertEqual(SettingsModel(config: between).gpuShare, 100)
+        between.gpuShare = 75
+        XCTAssertEqual(SettingsModel(config: between).gpuShare, 75)
+        between.gpuShare = nil
+        XCTAssertNil(SettingsModel(config: between).gpuShare)
     }
 
     func testNewFlagFieldsDefaultsNormalizeToNil() {
@@ -106,7 +152,10 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertNil(m.shutdownTimeout)
         XCTAssertEqual(m.cacheHistorySpacing, "")
         XCTAssertEqual(m.loopAdapter, "")
-        XCTAssertFalse(m.strictThinking)
+        XCTAssertEqual(m.strictThinkingMode, .off)
+        XCTAssertEqual(m.pleFileCacheMode, .off)
+        XCTAssertNil(m.gpuShare)
+        XCTAssertEqual(m.lora, "")
         let out = m.asConfig
         XCTAssertNil(out.maxConcurrentRequests)
         XCTAssertNil(out.samplingDefaults)
@@ -118,12 +167,17 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertNil(out.shutdownTimeout)
         XCTAssertNil(out.cacheHistorySpacing)
         XCTAssertNil(out.loopAdapter)
-        XCTAssertFalse(out.strictThinking)
+        XCTAssertEqual(out.strictThinkingMode, .off)
+        XCTAssertEqual(out.pleFileCacheMode, .off)
+        XCTAssertNil(out.gpuShare)
+        XCTAssertNil(out.lora)
         // Whitespace-only is the blank default: no flag either.
         m.cacheHistorySpacing = "  "
         XCTAssertNil(m.asConfig.cacheHistorySpacing)
         m.loopAdapter = "  "
         XCTAssertNil(m.asConfig.loopAdapter)
+        m.lora = "  "
+        XCTAssertNil(m.asConfig.lora)
         // Reset lands on the same defaults.
         m.maxConcurrentRequests = 2
         m.samplingDefaults = "temperature=1"
@@ -135,7 +189,10 @@ final class SettingsModelTests: XCTestCase {
         m.shutdownTimeout = 10
         m.cacheHistorySpacing = "4K"
         m.loopAdapter = "owner/repo:mlx/default_t3"
-        m.strictThinking = true
+        m.lora = "/tmp/lora"
+        m.strictThinkingMode = .on
+        m.pleFileCacheMode = .auto
+        m.gpuShare = 50
         m.resetToDefaults()
         let reset = m.asConfig
         XCTAssertNil(reset.maxConcurrentRequests)
@@ -148,7 +205,10 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertNil(reset.shutdownTimeout)
         XCTAssertNil(reset.cacheHistorySpacing)
         XCTAssertNil(reset.loopAdapter)
-        XCTAssertFalse(reset.strictThinking)
+        XCTAssertNil(reset.lora)
+        XCTAssertEqual(reset.strictThinkingMode, .off)
+        XCTAssertEqual(reset.pleFileCacheMode, .off)
+        XCTAssertNil(reset.gpuShare)
     }
 
     /// A hand-edited config file can carry values the pickers don't offer;

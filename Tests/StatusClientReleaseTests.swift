@@ -43,6 +43,9 @@ final class StatusClientReleaseTests: XCTestCase {
         XCTAssertNil(d.disk?.kv_demotions)
         XCTAssertNil(d.disk?.kv_demotions_refused)
         XCTAssertNil(d.ane_ffn?.reruns)
+        // The splash 1.8.1 blocks are absent on older servers too.
+        XCTAssertNil(d.gpu_share)
+        XCTAssertNil(d.strict_thinking)
     }
 
     /// A document with every new field in place: each one must land on
@@ -67,7 +70,10 @@ final class StatusClientReleaseTests: XCTestCase {
                             "trimmed_pages": 50, "reclaimable_bytes": 400000000}},
           "disk": {"used_bytes": 10, "limit_bytes": 20, "saturation": 0.5,
                    "kv_demotions": 7, "kv_demotions_refused": 1},
-          "ane_ffn": {"state": "split", "share": 0.5, "reruns": 42}
+          "ane_ffn": {"state": "split", "share": 0.5, "reruns": 42},
+          "gpu_share": {"percent": 50, "paused_ms": 250.25},
+          "strict_thinking": {"mode": "on", "requests": 3,
+                               "thinking_open_at_length": 0}
         }
         """
         let d = try decode(json)
@@ -88,6 +94,11 @@ final class StatusClientReleaseTests: XCTestCase {
         XCTAssertEqual(d.disk?.kv_demotions, 7)
         XCTAssertEqual(d.disk?.kv_demotions_refused, 1)
         XCTAssertEqual(d.ane_ffn?.reruns, 42)
+        XCTAssertEqual(d.gpu_share?.percent, 50)
+        XCTAssertEqual(d.gpu_share?.paused_ms, 250.25)
+        XCTAssertEqual(d.strict_thinking?.mode, "on")
+        XCTAssertEqual(d.strict_thinking?.requests, 3)
+        XCTAssertEqual(d.strict_thinking?.thinking_open_at_length, 0)
     }
 
     // MARK: - releaseMemory (POST /v1/memory/release, through the
