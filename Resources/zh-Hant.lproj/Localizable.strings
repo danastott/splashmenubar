@@ -247,7 +247,7 @@
 "--loop-adapter (splash 1.7.7+; Hub 1.7.8+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. With a Hub path, splash fetches the two files into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Blank = none." = "--loop-adapter (splash 1.7.7+; Hub 1.7.8+)：Looped Qwen4 轉接器的資料夾——即 Looped-Qwen4-35B-A3B 隨附的 loop_adapter_mlx.json 和 .safetensors——位於磁碟上，或為 Hub 儲存庫，寫法 OWNER/REPO:FOLDER，例如 sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3，它讓 Qwen4-35B-A3B 的中間層每個 token 執行兩到三次。使用 Hub 路徑時，splash 會在伺服器啟動時把這兩個檔案取到 Hub 快取中，除非設定了 HF_HUB_OFFLINE。留空 = 無。";
 "LoRA adapter directory" = "LoRA 轉接器目錄";
 "none (e.g. ~/adapters/my-lora)" = "無（例如 ~/adapters/my-lora）";
-"--lora (splash 1.8.1+): a local PEFT LoRA adapter directory for a Hub or local model, applied at runtime without changing its weights. Blank = none." = "--lora（splash 1.8.1+）：Hub 或本機模型的本地 PEFT LoRA 轉接器目錄，執行時套用，不變更其權重。留空 = 無。";
+"--lora (splash 1.8.1+): a local PEFT LoRA adapter directory for a Hub or local model, applied at runtime without changing its weights. Not supported on an oQh checkpoint: splash refuses the start. Blank = none." = "--lora（splash 1.8.1+）：Hub 或本機模型的本地 PEFT LoRA 轉接器目錄，執行時套用，不變更其權重。oQh 檢查點不支援：splash 會拒絕啟動。留空 = 無。";
 "Energy mode" = "省電模式";
 "Server default" = "伺服器預設";
 "High Performance (100%)" = "高效能 (100%)";
@@ -479,7 +479,7 @@
 "5 s (default)" = "5 s（預設）";
 "10 s" = "10 s";
 "15 s" = "15 s";
-"--shutdown-timeout: seconds splash gives in-flight requests to finish after a stop (splash 1.7.4+; 5 s by default, at most 15; 0 stops at once, as before). Longer lets a running reply finish when you press Stop, at the cost of a slower stop." = "--shutdown-timeout：停止後 splash 給予進行中請求完成的時間（秒）（splash 1.7.4+；預設 5 s，最多 15；0 立即停止，與之前一樣）。更長的時間可讓你按下停止時讓正在進行的回覆完成，代價是停止更慢。";
+"--shutdown-timeout: seconds splash gives in-flight requests to finish after a stop (splash 1.7.4+; 5 s by default, at most 15; 0 stops at once on splash 1.8.2+, an older version keeping the 5 s default). Longer lets a running reply finish when you press Stop, at the cost of a slower stop." = "--shutdown-timeout：停止後 splash 給予進行中請求完成的時間（秒）（splash 1.7.4+；預設 5 s，最多 15；0 在 splash 1.8.2+ 上立即停止，較早的版本維持預設的 5 s）。更長的時間可讓你按下停止時讓正在進行的回覆完成，代價是停止更慢。";
 "original (default)" = "original（預設）";
 "auto" = "auto";
 "--weights: how the model's weights load. original (default) loads them as published; auto reduces memory use for supported weights. Changing it on splash 1.7.4+ starts the persistent SSD cache cold once." = "--weights：模型權重的載入方式。original（預設）依發布原樣載入；auto 會減少受支援權重的記憶體用量。在 splash 1.7.4+ 上變更會讓持久 SSD 快取冷啟動一次。";

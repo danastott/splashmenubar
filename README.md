@@ -366,7 +366,7 @@ edits the full `splash serve` command line, persisted to
 | Port | `--port` | e.g. `8000` |
 | Max memory | `--max-memory` | e.g. `28G` (blank = auto) |
 | Idle release | `--idle-release` | e.g. `off` (blank = default 10m) |
-| Stop grace | `--shutdown-timeout` | seconds in-flight requests get to finish after a stop (splash 1.7.4+); `0` (stop at once) to `15`, `5` (default) omits the flag |
+| Stop grace | `--shutdown-timeout` | seconds in-flight requests get to finish after a stop (splash 1.7.4+); `0` (stop at once; splash 1.8.2+ — an older or unknown version omits the flag and keeps the 5 s default) to `15`, `5` (default) omits the flag |
 | Max context | `--max-context` | e.g. `100K` (blank = auto) |
 | KV format | `--kv-format` | `int8` (default), `bf16`, or `nvfp4` — Qwen4-35B-A3B's 4-bit KV, in about 0.58 times int8's memory (splash 1.8.0+); other models refuse it, so the flag is left off for them |
 | State format | `--state-format` | `fp32` (default) or `bf16` |
@@ -378,7 +378,7 @@ edits the full `splash serve` command line, persisted to
 | PLE file cache | `--ple-file-cache` | Off, Auto or On (splash 1.8.0+ on; Off and Auto 1.8.1+): on reads an MLX checkpoint's streamed PLE table's scales and biases through the macOS file cache while the Mac has room for their pages. Omitting the flag means the server's default — Auto on splash 1.8.1+; Off emits `--ple-file-cache off` explicitly |
 | Finish thinking | `--strict-thinking` | Off, Auto or On: never end a reply while the model is still thinking (splash 1.7.8+; the Off and Auto values 1.8.1+). Auto holds only the requests that offer tools, an agent's turns; On holds every thinking request — the bare flag, which splash 1.7.8+ already knows |
 | Loop adapter | `--loop-adapter` | a Looped Qwen4 adapter's folder, local or `OWNER/REPO:FOLDER` (splash 1.7.7+); blank = none |
-| LoRA adapter directory | `--lora` | a local PEFT LoRA adapter directory for a Hub or local model, applied at runtime without changing its weights (splash 1.8.1+); blank = none |
+| LoRA adapter directory | `--lora` | a local PEFT LoRA adapter directory for a Hub or local model, applied at runtime without changing its weights (splash 1.8.1+); not supported on an oQh checkpoint, which splash refuses to start with it; blank = none |
 | Concurrency limit | `--max-concurrent-requests` | `1`–`8` (`4` (default) omits the flag) |
 | Energy mode | `--gpu-share` | the share of the time the engine keeps the GPU at work (splash 1.8.1+): Server default and High Performance (100%) omit the flag — the server's default is 100 — Balanced (75%) and Power Saver (50%) pass `--gpu-share`; below 100% the GPU draws less power while answers come slower |
 | Sampling defaults | `--sampling-default` | `NAME=VALUE` pairs for requests that set none, e.g. `temperature=0.7 top_p=0.9` (blank = the model's published sampling) |

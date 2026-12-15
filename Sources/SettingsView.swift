@@ -622,7 +622,7 @@ struct SettingsView: View {
                     Text("10 s").tag(Int?.some(10))
                     Text("15 s").tag(Int?.some(15))
                 }
-                .help("--shutdown-timeout: seconds splash gives in-flight requests to finish after a stop (splash 1.7.4+; 5 s by default, at most 15; 0 stops at once, as before). Longer lets a running reply finish when you press Stop, at the cost of a slower stop.")
+                .help("--shutdown-timeout: seconds splash gives in-flight requests to finish after a stop (splash 1.7.4+; 5 s by default, at most 15; 0 stops at once on splash 1.8.2+, an older version keeping the 5 s default). Longer lets a running reply finish when you press Stop, at the cost of a slower stop.")
                 TextField("Max context", text: $settings.maxContext, prompt: Text("auto (e.g. 100K)"))
                     .help("--max-context: context token limit, e.g. 100K or 1M. Past the model's native window it turns on YaRN, which changes answers, so go higher only when needed. Blank = auto.")
                 Picker("KV format", selection: $settings.kvFormat) {
@@ -665,7 +665,7 @@ struct SettingsView: View {
                 TextField("Loop adapter", text: $settings.loopAdapter, prompt: Text("none (e.g. OWNER/REPO:FOLDER)"))
                     .help("--loop-adapter (splash 1.7.7+; Hub 1.7.8+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. With a Hub path, splash fetches the two files into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Blank = none.")
                 TextField("LoRA adapter directory", text: $settings.lora, prompt: Text("none (e.g. ~/adapters/my-lora)"))
-                    .help("--lora (splash 1.8.1+): a local PEFT LoRA adapter directory for a Hub or local model, applied at runtime without changing its weights. Blank = none.")
+                    .help("--lora (splash 1.8.1+): a local PEFT LoRA adapter directory for a Hub or local model, applied at runtime without changing its weights. Not supported on an oQh checkpoint: splash refuses the start. Blank = none.")
                 Picker("Concurrency limit", selection: $settings.maxConcurrentRequests) {
                     ForEach(1...8, id: \.self) { n in
                         if n == 4 {
