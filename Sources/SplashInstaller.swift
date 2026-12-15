@@ -513,6 +513,12 @@ final class InstallModel: ObservableObject {
                         self.pendingCommands.removeFirst()
                         self.output += "\n$ brew \(next.joined(separator: " "))\n"
                         self.launch(brew: brew, args: next)
+                    } else if self.job == .updateApp,
+                              AppUpdater.isUpgradeNoop(self.output) {
+                        // Exit 0, but nothing was upgraded: don't report
+                        // success (and don't offer a restart into the same
+                        // version).
+                        self.phase = .failed("Homebrew has no newer Splash Menu Bar yet: its tap still offers the version you have. Try again later, or update from the DMG on the release page.")
                     } else if self.job == .installSplash,
                               !SplashInstaller.isCLIInstalled {
                         self.phase = .failed("Homebrew finished, but `splash` still isn't on the PATH.")

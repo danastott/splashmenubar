@@ -48,6 +48,14 @@ enum AppUpdater {
         output.contains("untrusted tap")
     }
 
+    /// True when `brew upgrade --cask` exited 0 without upgrading because
+    /// the tap's cask is the version already installed (`Warning: Not
+    /// upgrading splashmenubar, the latest version is already installed`)
+    /// — the release is out but the tap hasn't caught up.
+    static func isUpgradeNoop(_ output: String) -> Bool {
+        output.contains("Not upgrading") && output.contains("already installed")
+    }
+
     /// Commands whose failure doesn't stop the chain: `brew trust` can't
     /// answer its prompt with stdin closed, so its exit status says nothing
     /// about whether the tap is trusted — the later `upgrade` is the
