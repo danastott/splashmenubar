@@ -594,6 +594,8 @@ struct SplashConfig: Codable, Equatable {
     /// `--ple-file-cache off|auto`, `--gpu-share`, `--lora`) are gated on
     /// it: an older or unknown version omits what it doesn't know, except
     /// bare `--strict-thinking` (on), which every splash 1.7.8+ accepts.
+    /// `--shutdown-timeout 0` is gated on 1.8.2 the same way: earlier
+    /// versions failed a start with it, so they keep the 5 s default.
     func serveArguments(launchVersion: String?) -> [String] {
         var args = ["splash", "serve", "--model", model, "--port", String(port)]
         if let v = clean(maxMemory) { args += ["--max-memory", v] }
@@ -660,7 +662,13 @@ struct SplashConfig: Codable, Equatable {
         if let v = clean(weights) { args += ["--weights", v] }
         // splash refuses the pair: --recalibrate-ane needs the Neural Engine.
         if recalibrateANE, !disableANE { args.append("--recalibrate-ane") }
-        if let n = shutdownTimeout { args += ["--shutdown-timeout", String(n)] }
+        // 0 (stop at once) starts only on splash 1.8.2+; 1.8.1 and earlier
+        // failed at startup with it, and an unknown version is treated the
+        // same, so those leave the flag out and drain for the default 5 s.
+        if let n = shutdownTimeout,
+           n > 0 || SplashVersion.isAtLeast(launchVersion, "1.8.2") {
+            args += ["--shutdown-timeout", String(n)]
+        }
         // Only a complete copy in the cache gives a commit to pin; without
         // one the first start downloads the default branch as usual.
         if pinModelVersion, let revision = SplashModels.cachedCommit(for: model) {
@@ -676,9 +684,13 @@ struct SplashConfig: Codable, Equatable {
 
     /// SIGKILL grace for a Stop: at least 5 s, and long enough for splash's
     /// own --shutdown-timeout drain (splash 1.7.4+; 5 s default, 15 at most)
-    /// to finish in-flight requests before the escalation kills them.
+    /// to finish in-flight requests before the escalation kills them. A 0
+    /// counts as the default drain: before splash 1.8.2 the flag is left
+    /// out and the server drains for 5 s, and the longer grace costs
+    /// nothing on a server that really stops at once.
     var stopGraceSeconds: TimeInterval {
-        max(5, Double(shutdownTimeout ?? 5) + 2)
+        let drain = shutdownTimeout.flatMap { $0 > 0 ? $0 : nil } ?? 5
+        return max(5, Double(drain) + 2)
     }
 }
 

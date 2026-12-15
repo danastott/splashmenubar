@@ -2318,7 +2318,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             != serveArgumentsIgnoringRevisionValue(current)
     }
 
-    /// Whether two configs differ in a splash 1.8.1 gated option — the
+    /// Whether two configs differ in a version-gated option (splash 1.8.1's,
+    /// and 1.8.2's `--shutdown-timeout 0`) — the
     /// fields whose arguments depend on the launch version. A change
     /// confined to them is exactly what the unresolved-version comparison
     /// can't see.
@@ -2327,6 +2328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             || a.pleFileCacheMode != b.pleFileCacheMode
             || a.gpuShare != b.gpuShare
             || a.lora != b.lora
+            || a.shutdownTimeout != b.shutdownTimeout
     }
 
     /// Re-evaluates a Save's restart decision once the launch version

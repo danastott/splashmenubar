@@ -246,7 +246,7 @@
 "--loop-adapter (splash 1.7.7+; Hub 1.7.8+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. With a Hub path, splash fetches the two files into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Blank = none." = "--loop-adapter (splash 1.7.7+; Hub 1.7.8+): Looped Qwen4 のアダプタフォルダ — Looped-Qwen4-35B-A3B が同梱する loop_adapter_mlx.json と .safetensors — をディスク上か、Hub リポジトリを OWNER/REPO:FOLDER 形式で指定（例: sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3）。Qwen4-35B-A3B の中間層をトークンあたり 2〜3 回実行する。Hub 形式の場合、splash はサーバー起動時に 2 つのファイルを Hub キャッシュに取得します。HF_HUB_OFFLINE が設定されている場合は取得しません。空 = なし。";
 "LoRA adapter directory" = "LoRA アダプタディレクトリ";
 "none (e.g. ~/adapters/my-lora)" = "なし（例: ~/adapters/my-lora）";
-"--lora (splash 1.8.1+): a local PEFT LoRA adapter directory for a Hub or local model, applied at runtime without changing its weights. Blank = none." = "--lora (splash 1.8.1+): Hub またはローカルモデルのローカル PEFT LoRA アダプタディレクトリ。重みを変更せずに実行時に適用されます。空 = なし。";
+"--lora (splash 1.8.1+): a local PEFT LoRA adapter directory for a Hub or local model, applied at runtime without changing its weights. Not supported on an oQh checkpoint: splash refuses the start. Blank = none." = "--lora (splash 1.8.1+): Hub またはローカルモデルのローカル PEFT LoRA アダプタディレクトリ。重みを変更せずに実行時に適用されます。oQh チェックポイントでは非対応で、splash は起動を拒否します。空 = なし。";
 "Energy mode" = "省エネモード";
 "Server default" = "サーバー既定";
 "High Performance (100%)" = "最高性能 (100%)";
@@ -478,7 +478,7 @@
 "5 s (default)" = "5 秒(既定)";
 "10 s" = "10 秒";
 "15 s" = "15 秒";
-"--shutdown-timeout: seconds splash gives in-flight requests to finish after a stop (splash 1.7.4+; 5 s by default, at most 15; 0 stops at once, as before). Longer lets a running reply finish when you press Stop, at the cost of a slower stop." = "--shutdown-timeout: 停止後、splash が処理中のリクエストに完了まで与える秒数 (splash 1.7.4+; 既定は 5 秒、最大 15; 0 は従来どおりすぐに停止)。長くすると、停止を押したときに実行中の応答を完了できますが、停止に時間がかかります。";
+"--shutdown-timeout: seconds splash gives in-flight requests to finish after a stop (splash 1.7.4+; 5 s by default, at most 15; 0 stops at once on splash 1.8.2+, an older version keeping the 5 s default). Longer lets a running reply finish when you press Stop, at the cost of a slower stop." = "--shutdown-timeout: 停止後、splash が処理中のリクエストに完了まで与える秒数 (splash 1.7.4+; 既定は 5 秒、最大 15; 0 は splash 1.8.2+ ですぐに停止、それより古いバージョンは既定の 5 秒のまま)。長くすると、停止を押したときに実行中の応答を完了できますが、停止に時間がかかります。";
 "original (default)" = "original (既定)";
 "auto" = "auto";
 "--weights: how the model's weights load. original (default) loads them as published; auto reduces memory use for supported weights. Changing it on splash 1.7.4+ starts the persistent SSD cache cold once." = "--weights: モデルのウェイトの読み込み方法。original (既定) は公開されたまま読み込みます; auto は対応するウェイトのメモリ使用量を減らします。splash 1.7.4+ で変更すると、永続 SSD キャッシュが一度コールドスタートします。";

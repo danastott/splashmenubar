@@ -738,8 +738,25 @@ final class SplashConfigTests: XCTestCase {
         var c = SplashConfig.default
         XCTAssertEqual(c.stopGraceSeconds, 7)   // 5 s default drain + 2
         c.shutdownTimeout = 0
-        XCTAssertEqual(c.stopGraceSeconds, 5)   // instant stop keeps the old grace
+        // 0 is left out before splash 1.8.2, where the server drains 5 s.
+        XCTAssertEqual(c.stopGraceSeconds, 7)
         c.shutdownTimeout = 15
         XCTAssertEqual(c.stopGraceSeconds, 17)  // the longest drain
+    }
+
+    /// --shutdown-timeout 0 failed a start before splash 1.8.2: older and
+    /// unknown versions leave it out; other values pass on any version.
+    func testShutdownTimeoutZeroNeedsSplash182() {
+        var c = SplashConfig.default
+        c.shutdownTimeout = 0
+        XCTAssertEqual(Array(c.serveArguments(launchVersion: "1.8.2").suffix(2)),
+                       ["--shutdown-timeout", "0"])
+        XCTAssertEqual(Array(c.serveArguments(launchVersion: "1.8.10").suffix(2)),
+                       ["--shutdown-timeout", "0"])
+        XCTAssertFalse(c.serveArguments(launchVersion: "1.8.1").contains("--shutdown-timeout"))
+        XCTAssertFalse(c.serveArguments(launchVersion: nil).contains("--shutdown-timeout"))
+        c.shutdownTimeout = 10
+        XCTAssertTrue(c.serveArguments(launchVersion: "1.8.1").contains("--shutdown-timeout"))
+        XCTAssertTrue(c.serveArguments(launchVersion: nil).contains("--shutdown-timeout"))
     }
 }
