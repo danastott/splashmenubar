@@ -184,6 +184,8 @@
 "Needs about %lld GB of RAM — this Mac has %lld GB, so this model will likely not run here" = "RAM 약 %lld GB가 필요합니다 — 이 Mac에는 %lld GB이므로 이 모델은 여기서 실행될 가능성이 낮습니다";
 "Downloaded" = "다운로드됨";
 "Not downloaded" = "다운로드 안 됨";
+"Recommended" = "추천";
+"Other" = "기타";
 "%@ — %@" = "%@ — %@";
 "%@ · %lld GB" = "%@ · %lld GB";
 "Custom…" = "사용자 지정…";

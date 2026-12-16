@@ -184,6 +184,8 @@
 "Needs about %lld GB of RAM — this Mac has %lld GB, so this model will likely not run here" = "Precisa de uns %lld GB de RAM — este Mac tem %lld GB, então este modelo provavelmente não vai rodar aqui";
 "Downloaded" = "Baixado";
 "Not downloaded" = "Não baixado";
+"Recommended" = "Recomendados";
+"Other" = "Outros";
 "%@ — %@" = "%@ — %@";
 "%@ · %lld GB" = "%@ · %lld GB";
 "Custom…" = "Personalizado…";

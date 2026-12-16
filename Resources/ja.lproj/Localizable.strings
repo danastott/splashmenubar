@@ -184,6 +184,8 @@
 "Needs about %lld GB of RAM — this Mac has %lld GB, so this model will likely not run here" = "RAM 約 %lld GB が必要 — この Mac は %lld GB なので、このモデルはここで動作しない可能性が高いです";
 "Downloaded" = "ダウンロード済み";
 "Not downloaded" = "未ダウンロード";
+"Recommended" = "おすすめ";
+"Other" = "その他";
 "%@ — %@" = "%@ — %@";
 "%@ · %lld GB" = "%@ · %lld GB";
 "Custom…" = "カスタム…";

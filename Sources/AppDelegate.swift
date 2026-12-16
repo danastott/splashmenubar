@@ -2514,8 +2514,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var new = config
         new.model = id
         if running {
-            let label = settingsModel.modelChoices.first { $0.id == id }?.label ?? id
-            guard confirm(String(localized: "Switch the splash model to \(label)?"),
+            guard confirm(String(localized: "Switch the splash model to \(id)?"),
                           info: String(localized: "The server restarts with it; requests in progress are cancelled."),
                           button: String(localized: "Switch")) else { return }
         }

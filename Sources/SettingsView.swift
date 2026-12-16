@@ -82,7 +82,7 @@ final class SettingsModel: ObservableObject {
     @Published var customModel: Bool
     /// Listed models: the catalog, plus other variants found in the cache
     /// once the background scan finishes.
-    @Published private(set) var modelChoices: [KnownModel] = SplashModels.catalog
+    @Published private(set) var modelChoices: [KnownModel] = SplashModels.choices()
     /// Bytes on disk of each fully downloaded model id.
     @Published private(set) var downloadedSizes: [String: Int64] = [:]
     /// False until the cache scan has finished.
@@ -169,7 +169,7 @@ final class SettingsModel: ObservableObject {
     init(config: SplashConfig) {
         base = config
         model = config.model
-        customModel = !SplashModels.catalog.contains { $0.id == config.model }
+        customModel = !SplashModels.offered.contains { $0.id == config.model }
         port = String(config.port)
         maxMemory = config.maxMemory ?? ""
         idleRelease = config.idleRelease ?? ""
@@ -342,7 +342,7 @@ final class SettingsModel: ObservableObject {
             let scan = SplashModels.scan()
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.modelChoices = SplashModels.catalog + scan.extras
+                self.modelChoices = SplashModels.choices(extras: scan.extras)
                 self.downloadedSizes = scan.sizes
                 self.scanned = true
                 // The saved model turned out to be a downloaded variant: list it.
@@ -423,7 +423,7 @@ final class SettingsModel: ObservableObject {
         let previousBase = base
         reload(from: .default)
         base = previousBase
-        customModel = !SplashModels.catalog.contains { $0.id == SplashConfig.default.model }
+        customModel = !SplashModels.offered.contains { $0.id == SplashConfig.default.model }
         language = ""
         didResetToDefaults = true
     }
@@ -896,22 +896,38 @@ struct SettingsView: View {
 
     private var modelPicker: some View {
         let downloaded = settings.modelChoices.filter { settings.downloadedSizes[$0.id] != nil }
-        let available = settings.modelChoices.filter { settings.downloadedSizes[$0.id] == nil }
+        let available = settings.modelChoices.filter {
+            settings.downloadedSizes[$0.id] == nil && SplashModels.isSuggested($0.id)
+        }
+        let other = settings.modelChoices.filter {
+            settings.downloadedSizes[$0.id] == nil && !SplashModels.isSuggested($0.id)
+        }
         return Picker("Model", selection: modelSelection) {
             if !downloaded.isEmpty {
                 Section("Downloaded") {
                     ForEach(downloaded) { m in
-                        Text("\(m.label) — \(Fmt.bytes(Int(settings.downloadedSizes[m.id] ?? 0)))").tag(m.id)
+                        Text("\(m.id) — \(Fmt.bytes(Int(settings.downloadedSizes[m.id] ?? 0)))").tag(m.id)
                     }
                 }
             }
             if !available.isEmpty {
-                Section("Not downloaded") {
+                Section("Recommended") {
                     ForEach(available) { m in
                         if let gb = m.downloadGB {
-                            Text("\(m.label) · \(gb) GB").tag(m.id)
+                            Text("\(m.id) · \(gb) GB").tag(m.id)
                         } else {
-                            Text(m.label).tag(m.id)
+                            Text(m.id).tag(m.id)
+                        }
+                    }
+                }
+            }
+            if !other.isEmpty {
+                Section("Other") {
+                    ForEach(other) { m in
+                        if let gb = m.downloadGB {
+                            Text("\(m.id) · \(gb) GB").tag(m.id)
+                        } else {
+                            Text(m.id).tag(m.id)
                         }
                     }
                 }

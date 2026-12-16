@@ -1289,7 +1289,10 @@ struct MetricsView: View {
             settings.downloadedSizes[$0.id] != nil
         }
         let available = settings.modelChoices.filter {
-            settings.downloadedSizes[$0.id] == nil
+            settings.downloadedSizes[$0.id] == nil && SplashModels.isSuggested($0.id)
+        }
+        let other = settings.modelChoices.filter {
+            settings.downloadedSizes[$0.id] == nil && !SplashModels.isSuggested($0.id)
         }
         if !downloaded.isEmpty {
             Section("Downloaded") {
@@ -1299,12 +1302,12 @@ struct MetricsView: View {
                     } label: {
                         if m.id == current {
                             Label {
-                                Text("\(m.label) — \(Fmt.bytes(Int(settings.downloadedSizes[m.id] ?? 0)))")
+                                Text("\(m.id) — \(Fmt.bytes(Int(settings.downloadedSizes[m.id] ?? 0)))")
                             } icon: {
                                 Image(systemName: "checkmark")
                             }
                         } else {
-                            Text("\(m.label) — \(Fmt.bytes(Int(settings.downloadedSizes[m.id] ?? 0)))")
+                            Text("\(m.id) — \(Fmt.bytes(Int(settings.downloadedSizes[m.id] ?? 0)))")
                         }
                     }
                     .disabled(m.id == current)
@@ -1312,15 +1315,30 @@ struct MetricsView: View {
             }
         }
         if !available.isEmpty {
-            Section("Not downloaded") {
+            Section("Recommended") {
                 ForEach(available) { m in
                     Button {
                         onAction(.switchModel(m.id))
                     } label: {
                         if let gb = m.downloadGB {
-                            Text("\(m.label) · \(gb) GB")
+                            Text("\(m.id) · \(gb) GB")
                         } else {
-                            Text(m.label)
+                            Text(m.id)
+                        }
+                    }
+                }
+            }
+        }
+        if !other.isEmpty {
+            Section("Other") {
+                ForEach(other) { m in
+                    Button {
+                        onAction(.switchModel(m.id))
+                    } label: {
+                        if let gb = m.downloadGB {
+                            Text("\(m.id) · \(gb) GB")
+                        } else {
+                            Text(m.id)
                         }
                     }
                 }
