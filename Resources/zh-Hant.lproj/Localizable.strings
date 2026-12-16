@@ -185,6 +185,8 @@
 "Needs about %lld GB of RAM — this Mac has %lld GB, so this model will likely not run here" = "大約需要 %lld GB RAM — 這臺 Mac 有 %lld GB，因此該模型很可能無法在此運行";
 "Downloaded" = "已下載";
 "Not downloaded" = "未下載";
+"Recommended" = "推薦";
+"Other" = "其他";
 "%@ — %@" = "%@ — %@";
 "%@ · %lld GB" = "%@ · %lld GB";
 "Custom…" = "自定義…";

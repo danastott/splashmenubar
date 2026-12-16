@@ -184,6 +184,8 @@
 "Needs about %lld GB of RAM — this Mac has %lld GB, so this model will likely not run here" = "大约需要 %lld GB RAM — 这台 Mac 有 %lld GB,因此该模型很可能无法在此运行";
 "Downloaded" = "已下载";
 "Not downloaded" = "未下载";
+"Recommended" = "推荐";
+"Other" = "其他";
 "%@ — %@" = "%@ — %@";
 "%@ · %lld GB" = "%@ · %lld GB";
 "Custom…" = "自定义…";

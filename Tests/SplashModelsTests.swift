@@ -110,6 +110,54 @@ final class SplashModelsTests: XCTestCase {
                        "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M")
     }
 
+    /// Models splash serves but doesn't suggest (oQh v2, NVFP4/MXFP4
+    /// checkpoints, other GGUFs) are offered once each, after the suggested
+    /// models.
+    func testOfferedAppendsSupplementalModelsAfterCatalog() {
+        let offered = SplashModels.offered
+        let ids = offered.map { $0.id.lowercased() }
+        XCTAssertEqual(Set(ids).count, ids.count)
+        XCTAssertEqual(offered.prefix(SplashModels.catalog.count).map(\.id),
+                       SplashModels.catalog.map(\.id))
+        for id in ["Jundot/Qwen4-35B-A3B-oQ3h-mtp",
+                   "RadixArk/Qwen4-35B-A3B-NVFP4",
+                   "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF:Q4_K_S",
+                   "nvidia/Qwen3.8-27B-NVFP4",
+                   "unsloth/Qwen3.8-27B-NVFP4",
+                   "RedHatAI/Qwen3.8-27B-MXFP4",
+                   "cdiamond/Qwen3.8-27B-iMatrix-NVFP4-MTP-GGUF",
+                   "unsloth/Qwen3.6-35B-A3B-GGUF:BF16",
+                   "nvidia/Qwen3.6-35B-A3B-NVFP4",
+                   "unsloth/Qwen3.6-35B-A3B-NVFP4",
+                   "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF:IQ1_M",
+                   "mlx-community/Inkling-2-Mini-oQ4e-mtp",
+                   "ddalcu/Inkling-2-Mini-MLX-8bit"] {
+            XCTAssertTrue(ids.contains(id.lowercased()), "missing \(id)")
+        }
+        XCTAssertTrue(SplashModels.takesNVFP4KV("Jundot/Qwen4-35B-A3B-oQ3h-mtp"))
+    }
+
+    /// A GGUF repository's only model is selected without a variant, so
+    /// it's downloaded when its root GGUF is cached; a vision projector
+    /// alone doesn't count.
+    func testVariantlessGGUFRepoDownloadDetection() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("splashmenubar-models-\(UUID().uuidString)")
+        let previous = ProcessInfo.processInfo.environment["HF_HUB_CACHE"]
+        defer {
+            try? FileManager.default.removeItem(at: dir)
+            if let previous { setenv("HF_HUB_CACHE", previous, 1) } else { unsetenv("HF_HUB_CACHE") }
+        }
+        setenv("HF_HUB_CACHE", dir.path, 1)
+        let snap = dir.appendingPathComponent("models--o--m-GGUF/snapshots/abc")
+        try FileManager.default.createDirectory(at: snap, withIntermediateDirectories: true)
+        try Data([1]).write(to: snap.appendingPathComponent("mmproj-F16.gguf"))
+        XCTAssertNil(SplashModels.downloadedSize("o/m-GGUF"))
+        try Data([1, 2, 3]).write(to: snap.appendingPathComponent("m-NVFP4-MTP.gguf"))
+        XCTAssertEqual(SplashModels.downloadedSize("o/m-GGUF"), 3)
+        XCTAssertEqual(SplashModels.cachedCommit(for: "o/m-GGUF"), "abc")
+    }
+
     func testFallbackCatalogIncludesTernaryBonsai25() {
         let ids = SplashModels.fallbackCatalog.map(\.id)
         XCTAssertTrue(ids.contains("prism-ml/Ternary-Bonsai-2.5-27B-GGUF:PQ2_0"))

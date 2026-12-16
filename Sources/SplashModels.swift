@@ -27,6 +27,80 @@ enum SplashModels {
         tsvCache.catalog() ?? fallbackCatalog
     }
 
+    /// Models splash serves (its README and docs/models.md) that its
+    /// suggested-models.tsv doesn't list, so the picker would otherwise show
+    /// them only after they were downloaded some other way. Sizes and memory
+    /// are unknown to splash, so they're left unset.
+    static let supplementalModels: [KnownModel] = [
+        // splash 1.8.2+: Qwen4-35B-A3B oQh v2 checkpoints, served straight
+        // from the Hub repository (docs/models.md#oqh-v2).
+        .init(id: "Jundot/Qwen4-35B-A3B-oQ3h-mtp", label: "Qwen4-35B-A3B · MLX oQ3h",
+              about: "Qwen4-35B-A3B oQh v2 (splash 1.8.2+)"),
+        // Qwen4-35B-A3B: ISTA-DASLab's GSQ-RCO GGUFs (the other variants of
+        // the repository appear once downloaded), RadixArk's NVFP4.
+        .init(id: "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF:Q4_K_S",
+              label: "Qwen4-35B-A3B · GGUF GSQ-RCO Q4_K_S",
+              about: "Qwen4-35B-A3B, ISTA-DASLab GSQ-RCO quantization"),
+        .init(id: "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF:IQ3_S",
+              label: "Qwen4-35B-A3B · GGUF GSQ-RCO IQ3_S",
+              about: "Qwen4-35B-A3B, ISTA-DASLab GSQ-RCO quantization"),
+        .init(id: "RadixArk/Qwen4-35B-A3B-NVFP4", label: "Qwen4-35B-A3B · NVFP4",
+              about: "Qwen4-35B-A3B, RadixArk NVFP4 experts"),
+        // Qwen3.8-27B.
+        .init(id: "nvidia/Qwen3.8-27B-NVFP4", label: "Qwen3.8 27B · NVFP4",
+              about: "Qwen3.8-27B, NVIDIA Model Optimizer NVFP4"),
+        .init(id: "unsloth/Qwen3.8-27B-NVFP4", label: "Qwen3.8 27B · NVFP4 (Unsloth)",
+              about: "Qwen3.8-27B, compressed-tensors NVFP4"),
+        .init(id: "RedHatAI/Qwen3.8-27B-MXFP4", label: "Qwen3.8 27B · MXFP4",
+              about: "Qwen3.8-27B, compressed-tensors MXFP4"),
+        // A repository's only GGUF takes no variant.
+        .init(id: "cdiamond/Qwen3.8-27B-iMatrix-NVFP4-MTP-GGUF",
+              label: "Qwen3.8 27B · GGUF NVFP4 (iMatrix, MTP)",
+              about: "Qwen3.8-27B, llama.cpp NVFP4 GGUF"),
+        // Qwen3.6-35B-A3B.
+        .init(id: "unsloth/Qwen3.6-35B-A3B-GGUF:BF16", label: "Qwen3.6 35B-A3B · GGUF BF16",
+              about: "Qwen3.6-35B-A3B at 16-bit, largest download"),
+        .init(id: "nvidia/Qwen3.6-35B-A3B-NVFP4", label: "Qwen3.6 35B-A3B · NVFP4",
+              about: "Qwen3.6-35B-A3B, NVIDIA Model Optimizer NVFP4"),
+        .init(id: "unsloth/Qwen3.6-35B-A3B-NVFP4", label: "Qwen3.6 35B-A3B · NVFP4 (Unsloth)",
+              about: "Qwen3.6-35B-A3B, compressed-tensors NVFP4"),
+        // Qwen3.8-Flash-Next.
+        .init(id: "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF:IQ1_M",
+              label: "Qwen3.8 Flash-Next Coder · GGUF IQ1_M",
+              about: "Flash-Next pruned to 256 experts"),
+        // Inkling-2-Mini.
+        .init(id: "mlx-community/Inkling-2-Mini-oQ4e-mtp", label: "Inkling-2-Mini · MLX oQ4e",
+              about: "Inkling-2-Mini, oMLX oQ conversion"),
+        .init(id: "ddalcu/Inkling-2-Mini-MLX-8bit", label: "Inkling-2-Mini · MLX 8-bit",
+              about: "Inkling-2-Mini, 8-bit MLX conversion"),
+    ]
+
+    /// The picker's models: splash's suggested list, then the supplemental
+    /// ones it doesn't already contain.
+    static var offered: [KnownModel] {
+        let base = catalog
+        let have = Set(base.map { $0.id.lowercased() })
+        return base + supplementalModels.filter { !have.contains($0.id.lowercased()) }
+    }
+
+    /// Every model the picker lists — splash's suggested ones, the
+    /// supplemental ones and `extras` found in the cache — sorted by the ID
+    /// the picker shows (case-insensitive, numbers compared numerically).
+    /// The picker's sections filter this list, so each stays in that order.
+    static func choices(extras: [KnownModel] = []) -> [KnownModel] {
+        var seen = Set<String>()
+        let all = (catalog + supplementalModels + extras)
+            .filter { seen.insert($0.id.lowercased()).inserted }
+        return all.sorted {
+            $0.id.compare($1.id, options: [.caseInsensitive, .numeric]) == .orderedAscending
+        }
+    }
+
+    /// Whether splash itself suggests `id` (it's in `suggested-models.tsv`).
+    static func isSuggested(_ id: String) -> Bool {
+        catalog.contains { $0.id.caseInsensitiveCompare(id) == .orderedSame }
+    }
+
     /// Caches the parsed TSV per (path, mtime): an in-app install of splash
     /// changes which file answers, and the picker must see it without a
     /// relaunch.
@@ -178,15 +252,15 @@ enum SplashModels {
     /// any other GGUF variants of the catalog's repos found there.
     static func scan() -> (sizes: [String: Int64], extras: [KnownModel]) {
         var sizes: [String: Int64] = [:]
-        for m in catalog {
+        for m in offered {
             if let s = downloadedSize(m.id) { sizes[m.id] = s }
         }
         var extras: [KnownModel] = []
-        let ggufRepos = Set(catalog.compactMap { m -> String? in
+        let ggufRepos = Set(offered.compactMap { m -> String? in
             let p = parse(m.id)
             return p.variant == nil ? nil : p.repo
         })
-        let known = Set(catalog.map { $0.id.lowercased() })
+        let known = Set(offered.map { $0.id.lowercased() })
         for repo in ggufRepos.sorted() {
             guard let snapshot = snapshotDirs(repo).first else { continue }
             var variants = Set<String>()
@@ -196,7 +270,7 @@ enum SplashModels {
             for v in variants.sorted() {
                 let id = "\(repo):\(v)"
                 guard !known.contains(id.lowercased()), let s = downloadedSize(id) else { continue }
-                let family = catalog.first { parse($0.id).repo == repo }
+                let family = offered.first { parse($0.id).repo == repo }
                 let name = family?.label.components(separatedBy: " · ").first ?? repo
                 extras.append(.init(id: id, label: "\(name) · GGUF \(v)", about: family?.about))
                 sizes[id] = s
@@ -240,6 +314,14 @@ enum SplashModels {
                 let parts = all.filter {
                     $0.path.lowercased().hasSuffix(".gguf")
                         && ggufVariant($0.path)?.lowercased() == variant.lowercased()
+                }
+                size = parts.isEmpty || !splitComplete(parts.map(\.path)) ? nil
+                    : parts.reduce(0) { $0 + $1.size }
+            } else if repo.lowercased().hasSuffix("gguf"), !all.contains(where: { $0.path == "config.json" }) {
+                // A GGUF repository's only model, selected without a variant.
+                let parts = all.filter {
+                    $0.path.lowercased().hasSuffix(".gguf")
+                        && !$0.path.split(separator: "/").contains { isNonModelGGUF(String($0)) }
                 }
                 size = parts.isEmpty || !splitComplete(parts.map(\.path)) ? nil
                     : parts.reduce(0) { $0 + $1.size }

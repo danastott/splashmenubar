@@ -184,6 +184,8 @@
 "Needs about %lld GB of RAM — this Mac has %lld GB, so this model will likely not run here" = "Нужно около %lld GB RAM — у этого Mac %lld GB, поэтому эта модель, вероятно, на нём не запустится";
 "Downloaded" = "Скачано";
 "Not downloaded" = "Не скачано";
+"Recommended" = "Рекомендуемые";
+"Other" = "Другие";
 "%@ — %@" = "%@ — %@";
 "%@ · %lld GB" = "%@ · %lld GB";
 "Custom…" = "Своя…";

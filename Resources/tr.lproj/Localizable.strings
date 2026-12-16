@@ -185,6 +185,8 @@
 "Needs about %lld GB of RAM — this Mac has %lld GB, so this model will likely not run here" = "Yaklaşık %lld GB RAM gerektirir — bu Mac'te %lld GB var, bu yüzden bu model muhtemelen burada çalışmaz";
 "Downloaded" = "İndirildi";
 "Not downloaded" = "İndirilmedi";
+"Recommended" = "Önerilen";
+"Other" = "Diğer";
 "%@ — %@" = "%@ — %@";
 "%@ · %lld GB" = "%@ · %lld GB";
 "Custom…" = "Özel…";
