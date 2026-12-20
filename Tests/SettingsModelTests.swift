@@ -248,4 +248,64 @@ final class SettingsModelTests: XCTestCase {
             XCTAssertFalse(settings.isValid, "Save must be blocked for \(bad.debugDescription)")
         }
     }
+
+    /// The Concurrency limit picker offers 1 through 24 on any Mac and
+    /// 32, 48 and 64 only past 36 GB (each lane costs memory for its
+    /// states and arenas); a hand-edited persisted value the list doesn't
+    /// offer keeps a matching tag, and the list stays sorted and
+    /// duplicate-free.
+    func testConcurrencyChoices() {
+        let small = SettingsModel.concurrencyChoices(macMemoryGB: 16, current: nil)
+        XCTAssertEqual(small, Array(1...8) + [12, 16, 24])
+        let large = SettingsModel.concurrencyChoices(macMemoryGB: 64, current: nil)
+        XCTAssertEqual(large, Array(1...8) + [12, 16, 24, 32, 48, 64])
+        // The 36 GB threshold is exclusive, as splash's own app's is.
+        XCTAssertFalse(SettingsModel.concurrencyChoices(macMemoryGB: 36, current: nil)
+            .contains(32))
+        XCTAssertTrue(SettingsModel.concurrencyChoices(macMemoryGB: 37, current: nil)
+            .contains(32))
+        // A hand-edited value outside the list keeps its tag.
+        XCTAssertEqual(SettingsModel.concurrencyChoices(macMemoryGB: 16, current: 20),
+                       Array(1...8) + [12, 16, 20, 24])
+        // An offered value is neither duplicated nor reordered.
+        XCTAssertEqual(SettingsModel.concurrencyChoices(macMemoryGB: 64, current: 32),
+                       large)
+        XCTAssertEqual(SettingsModel.concurrencyChoices(macMemoryGB: 16, current: 4),
+                       small)
+    }
+
+    /// The Prompt step time field validates like the port's: blank is the
+    /// server's 500 ms default, a whole 1–30000 passes and carries through
+    /// a Save, and anything else blocks Save.
+    func testDecodeGapValidationAndRoundTrip() {
+        for good in ["", "  ", "250", " 500 ", "1", "30000"] {
+            settings.decodeGap = good
+            XCTAssertNil(settings.decodeGapError,
+                         "expected no error for \(good.debugDescription)")
+        }
+        for bad in ["0", "30001", "-5", "abc", "12 34", "2.5"] {
+            settings.decodeGap = bad
+            XCTAssertNotNil(settings.decodeGapError,
+                            "expected an error for \(bad.debugDescription)")
+            XCTAssertFalse(settings.isValid,
+                           "Save must be blocked for \(bad.debugDescription)")
+        }
+        // Blank is the default: no flag; a typed value carries through.
+        settings.decodeGap = ""
+        XCTAssertNil(settings.asConfig.decodeGap)
+        settings.decodeGap = "  250  "
+        XCTAssertEqual(settings.asConfig.decodeGap, 250)
+
+        // A saved step time opens in the field and lands back on the
+        // blank default after "Reset to defaults".
+        var c = SplashConfig.default
+        c.decodeGap = 250
+        let m = SettingsModel(config: c)
+        XCTAssertEqual(m.decodeGap, "250")
+        XCTAssertEqual(m.asConfig.decodeGap, 250)
+        m.decodeGap = "1000"
+        m.resetToDefaults()
+        XCTAssertEqual(m.decodeGap, "")
+        XCTAssertNil(m.asConfig.decodeGap)
+    }
 }

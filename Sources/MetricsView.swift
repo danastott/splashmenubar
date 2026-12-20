@@ -1120,6 +1120,11 @@ struct MetricsView: View {
             if let t = Self.strictThinkingRow(mode: store.strictThinkingMode) {
                 row("Strict thinking", t.value, help: LocalizedStringKey(t.help))
             }
+            // How many requests this Mac's memory runs at once, when that
+            // is fewer than the concurrency limit allows (splash 1.9.0+).
+            if let m = Self.memoryFitsRow(store.concurrencyHold) {
+                row("Memory fits", m.value, help: LocalizedStringKey(m.help))
+            }
             if store.diskUsedBytes != nil || store.diskLimitBytes != nil
                 || store.diskOffReason != nil {
                 let d = diskSummary
@@ -1235,6 +1240,20 @@ struct MetricsView: View {
     static func strictThinkingRow(mode: String?) -> (value: String, help: String)? {
         guard let mode, mode == "auto" || mode == "on" else { return nil }
         return (mode, String(localized: "Strict thinking, as the server reports it (splash 1.8.1+): never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Auto holds only the requests that offer tools — an agent's turns; On holds every thinking request. Change it in Settings → Finish thinking."))
+    }
+
+    /// The "Memory fits" row's value and tooltip, or nil when the store has
+    /// nothing to show (splash older than 1.9.0, or memory holds every
+    /// lane at every typical context — then there is nothing to say). The
+    /// value pairs each typical context with the requests that fit in
+    /// memory at it, in the server's order.
+    static func memoryFitsRow(_ hold: ConcurrencyHold?) -> (value: String, help: String)? {
+        guard let hold else { return nil }
+        let value = hold.typical
+            .map { "\($0.requests) x \(Fmt.tokens($0.context))" }
+            .joined(separator: " · ")
+        let help = String(localized: "Memory fits (splash 1.9.0+): how many requests the model's memory runs at once at each of those typical prompt contexts — fewer than the \(hold.lanes) the concurrency limit allows, so the rest wait for memory. To fit more at once, use State format bf16, a smaller Max context, or Language only (Settings).")
+        return (value, help)
     }
 
     /// The GPU share tooltip's paused time, humanized: "850 ms", "12.3 s",

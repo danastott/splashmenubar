@@ -225,12 +225,12 @@
 "--ple-file-cache (splash 1.8.0+ on; Off and Auto 1.8.1+): an MLX checkpoint's streamed PLE table (Qwen3.8-Flash-Next, Qwen4-35B-A3B) reads its rows' scales and biases through the macOS file cache while the Mac has room for their pages — 1.28 GB of Qwen4-35B-A3B's, outside Max memory — so a row the row cache lacks is one SSD read instead of three. On reads through the file cache while macOS reports normal memory pressure; Auto only an MLX checkpoint's table on a Mac of 48 GB or more, while its file cache is also above its floor, and as Off otherwise; Off reads every row uncached. Omitting the flag means the server's default — Auto on splash 1.8.1+; a GGUF's rows read uncached either way." = "--ple-file-cache (splash 1.8.0+ オン; オフと自動は 1.8.1+): MLX チェックポイントのストリーミング PLE テーブル (Qwen3.8-Flash-Next、Qwen4-35B-A3B) は、Mac にそのページを置く余地がある間、行のスケールとバイアスを macOS のファイルキャッシュ経由で読み取ります — Qwen4-35B-A3B では 1.28 GB、最大メモリの外です — ので、行キャッシュにない行も 3 回ではなく 1 回の SSD 読み取りで済みます。オンは macOS が通常のメモリ圧を報告している間、ファイルキャッシュ経由で読みます。自動は 48 GB 以上の Mac で、ファイルキャッシュがその下限も上回っている間だけ MLX チェックポイントのテーブルを読み、それ以外はオフと同じ。オフはすべての行をキャッシュなしで読みます。フラグを省略するとサーバーの既定になります — splash 1.8.1+ では自動。GGUF の行はどちらの場合もキャッシュなしで読みます。";
 "State format" = "状態フォーマット";
 "fp32 (default)" = "fp32(既定)";
-"--state-format: storage for recurrent state. fp32 (default); bf16 halves each state, so memory and the SSD cache hold about twice as many." = "--state-format: 再帰状態の保存形式。fp32 (既定); bf16 で各状態が半分になり、メモリと SSD キャッシュに約 2 倍収まります。";
+"--state-format: storage for recurrent state. fp32 (default); bf16 halves each state, so memory and the SSD cache hold about twice as many. Muse Glimmer keeps no recurrent state, so it changes only its draft's." = "--state-format: 再帰状態の保存形式。fp32 (既定); bf16 で各状態が半分になり、メモリと SSD キャッシュに約 2 倍収まります。Muse Glimmer は再帰状態を持たないため、影響するのはドラフトの状態だけです。";
 "Max cache disk" = "キャッシュディスク上限";
 "auto (e.g. 16G; 0 = off)" = "auto(例:16G;0 = オフ)";
 "--max-cache-disk: SSD quota for cached KV pages and states, e.g. 16G; 0 disables the SSD cache. Blank = auto (a quarter of free space, at most 32G)." = "--max-cache-disk: キャッシュされた KV ページと状態の SSD 割り当て (例: 16G)。0 で SSD キャッシュ無効。空白 = 自動 (空き容量の 1/4、最大 32G)。";
 "Language only" = "言語のみ";
-"--language-only: skip loading vision; image and PDF input is refused. Saves memory and startup time." = "--language-only: ビジョンの読み込みをスキップ; 画像・PDF 入力は拒否されます。メモリと起動時間を節約します。";
+"--language-only: skip loading vision; image, PDF and video input are refused. Saves memory and startup time." = "--language-only: ビジョンの読み込みをスキップ; 画像・PDF・動画入力は拒否されます。メモリと起動時間を節約します。";
 "Disable Neural Engine" = "Neural Engine を無効化";
 "--disable-ane: prefill on the GPU alone. By default long prompts on dense models also use the Neural Engine when that's faster." = "--disable-ane: prefill を GPU のみで実行。デフォルトでは dense モデルの長いプロンプトは Neural Engine の方が速いときそれにも使います。";
 "Persistent cache" = "永続キャッシュ";
@@ -438,7 +438,7 @@
 "Average decode speed across today's requests." = "今日のリクエスト全体での平均 decode 速度。";
 "Concurrency limit" = "同時リクエスト上限";
 "4 (default)" = "4 (既定)";
-"--max-concurrent-requests: requests the engine runs at once, 1 to 8 (default 4). More let more clients be answered together, each a little slower, and take memory for their states and arenas — where that streams more of the weights or leaves less context than four would, the start logs both." = "--max-concurrent-requests: エンジンが同時に処理するリクエスト数 (1〜8、既定 4)。大きいほど多くのクライアントを同時に扱えますが、それぞれ少し遅くなり、状態やアリーナにメモリを使います — それが 4 よりも多くの重みをストリーミングさせたり、コンテキストを少なく残したりする場合は、開始時にその両方がログに出ます。";
+"--max-concurrent-requests: requests the engine runs at once, 1 to 64 (default 4). More let more clients be answered together, each a little slower, and take memory for their states and arenas — where that streams more of the weights or leaves less context than four would, the start logs both. Above 8 needs splash 1.9.0+; an older version caps it at 8. 32, 48 and 64 are offered only on a Mac with more than 36 GB of memory — each of those lanes costs memory of its own." = "--max-concurrent-requests: エンジンが同時に処理するリクエスト数 (1〜64、既定 4)。大きいほど多くのクライアントを同時に扱えますが、それぞれ少し遅くなり、状態やアリーナにメモリを使います — それが 4 よりも多くの重みをストリーミングさせたり、コンテキストを少なく残したりする場合は、開始時にその両方がログに出ます。8 を超えるには splash 1.9.0+ が必要で、古いバージョンでは 8 が上限です。32、48、64 はメモリが 36 GB を超える Mac でのみ選択できます — これらのレーンもそれぞれメモリを消費します。";
 "splash serve — advanced" = "splash serve — 詳細";
 "Sampling defaults" = "サンプリング既定値";
 "e.g. temperature=0.7 top_p=0.9" = "例: temperature=0.7 top_p=0.9";
@@ -660,3 +660,9 @@
 "The Splash app's UI won't show this server: it only reflects servers launched from its own window." = "Splash アプリの UI にはこのサーバーが表示されません。表示されるのは、そのアプリ自身のウィンドウから起動されたサーバーだけです。";
 "Splash Server UI won't show this server" = "Splash サーバー UI にはこのサーバーが表示されません";
 "The server was started by Splash Menu Bar. The Splash app's UI only reflects servers launched from its own window — start it there, or stop it here." = "サーバーは Splash Menu Bar によって起動されました。Splash アプリの UI は、そのアプリ自身のウィンドウから起動されたサーバーだけを反映します — そこで起動するか、ここで停止してください。";
+"Memory fits" = "メモリに収まる数";
+"Prompt step time" = "プロンプトステップ時間";
+"500 ms default (e.g. 250)" = "既定 500 ms (例: 250)";
+"Prompt step time %@" = "プロンプトステップ時間 %@";
+"--decode-gap (splash 1.9.0+): prompt step time in milliseconds (default 500, 1 to 30,000) — how long each step of a new prompt takes while other answers generate, and the longest each generation step between them may take, so their output pauses for about one of each. Lower keeps the output of other answers smoother but slows prompt processing; higher the reverse. Blank = the server's 500 ms default; an older splash omits the flag." = "--decode-gap (splash 1.9.0+): プロンプトステップ時間 (ミリ秒、既定 500、1〜30,000) — 他の応答が生成されている間、新しいプロンプトの各ステップにかかる時間であり、その合間の各生成ステップがとれる最大の長さでもあります。そのため、他の応答の出力はそれぞれのおよそ 1 ステップ分ずつ一時停止します。低い値では他の応答の出力はより滑らかになりますが、プロンプト処理は遅くなり、高い値ではその逆です。空白 = サーバー既定の 500 ms。古い splash ではこのフラグは省略されます。";
+"Memory fits (splash 1.9.0+): how many requests the model's memory runs at once at each of those typical prompt contexts — fewer than the %lld the concurrency limit allows, so the rest wait for memory. To fit more at once, use State format bf16, a smaller Max context, or Language only (Settings)." = "メモリに収まる数 (splash 1.9.0+):それぞれの代表的なプロンプトコンテキストで、モデルのメモリが一度に何件のリクエストを処理できるか — 同時リクエスト上限が許可する %lld 件より少なく、残りはメモリを待つことになります。同時に多くのリクエストを収めたいなら、状態フォーマットを bf16 にするか、コンテキスト上限を小さくするか、「言語のみ」を設定してください (設定)。";

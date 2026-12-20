@@ -226,12 +226,12 @@
 "--ple-file-cache (splash 1.8.0+ on; Off and Auto 1.8.1+): an MLX checkpoint's streamed PLE table (Qwen3.8-Flash-Next, Qwen4-35B-A3B) reads its rows' scales and biases through the macOS file cache while the Mac has room for their pages — 1.28 GB of Qwen4-35B-A3B's, outside Max memory — so a row the row cache lacks is one SSD read instead of three. On reads through the file cache while macOS reports normal memory pressure; Auto only an MLX checkpoint's table on a Mac of 48 GB or more, while its file cache is also above its floor, and as Off otherwise; Off reads every row uncached. Omitting the flag means the server's default — Auto on splash 1.8.1+; a GGUF's rows read uncached either way." = "--ple-file-cache（splash 1.8.0+ 開啟；關閉與自動為 1.8.1+）：MLX 檢查點的串流 PLE 表（Qwen3.8-Flash-Next、Qwen4-35B-A3B）會在 Mac 有空間容納其頁面時，透過 macOS 檔案快取讀取列的縮放係數與偏置——Qwen4-35B-A3B 為 1.28 GB，在最大記憶體之外——這樣列快取缺少的列只需一次 SSD 讀取而非三次。開啟會在 macOS 回報正常記憶體壓力時透過檔案快取讀取；自動僅在 48 GB 或更大的 Mac 上、且其檔案快取也高於下限時，讀取 MLX 檢查點的表，否則與關閉相同；關閉每一列都不經快取讀取。省略 flag 代表伺服器的預設值——splash 1.8.1+ 為自動；GGUF 的列在兩種情況下都不經快取讀取。";
 "State format" = "狀態格式";
 "fp32 (default)" = "fp32（預設）";
-"--state-format: storage for recurrent state. fp32 (default); bf16 halves each state, so memory and the SSD cache hold about twice as many." = "--state-format：循環狀態的存儲格式。fp32（預設）；bf16 將每個狀態減半，因此記憶體和 SSD 快取大約可多容納一倍。";
+"--state-format: storage for recurrent state. fp32 (default); bf16 halves each state, so memory and the SSD cache hold about twice as many. Muse Glimmer keeps no recurrent state, so it changes only its draft's." = "--state-format：循環狀態的存儲格式。fp32（預設）；bf16 將每個狀態減半，因此記憶體和 SSD 快取大約可多容納一倍。Muse Glimmer 不保留循環狀態，因此它只改變草稿的狀態。";
 "Max cache disk" = "最大快取磁碟";
 "auto (e.g. 16G; 0 = off)" = "自動（例如 16G；0 = 關閉）";
 "--max-cache-disk: SSD quota for cached KV pages and states, e.g. 16G; 0 disables the SSD cache. Blank = auto (a quarter of free space, at most 32G)." = "--max-cache-disk：快取的 KV 頁和狀態的 SSD 配額，例如 16G；0 表示停用 SSD 快取。留空 = 自動（可用空間的四分之一，最多 32G）。";
 "Language only" = "僅語言";
-"--language-only: skip loading vision; image and PDF input is refused. Saves memory and startup time." = "--language-only：跳過加載視覺模組；拒絕圖像和 PDF 輸入。可節省記憶體和啟動時間。";
+"--language-only: skip loading vision; image, PDF and video input are refused. Saves memory and startup time." = "--language-only：跳過加載視覺模組；拒絕圖像、PDF 和影片輸入。可節省記憶體和啟動時間。";
 "Disable Neural Engine" = "停用神經引擎";
 "--disable-ane: prefill on the GPU alone. By default long prompts on dense models also use the Neural Engine when that's faster." = "--disable-ane：僅用 GPU 做 prefill。預設情況下，稠密模型的長提示詞在神經引擎更快的情況下也會使用神經引擎。";
 "Persistent cache" = "持久快取";
@@ -439,7 +439,7 @@
 "Average decode speed across today's requests." = "今天所有請求的平均 decode 速度。";
 "Concurrency limit" = "併發上限";
 "4 (default)" = "4（預設）";
-"--max-concurrent-requests: requests the engine runs at once, 1 to 8 (default 4). More let more clients be answered together, each a little slower, and take memory for their states and arenas — where that streams more of the weights or leaves less context than four would, the start logs both." = "--max-concurrent-requests：引擎同時處理的請求數，1 到 8（預設 4）。更多可讓多個客戶端同時得到回應，但每個都會稍慢，並為其狀態和競技場佔用記憶體——如果因此串流載入更多權重或留下比四併發更少的上下文，啟動時會把兩者都記入日誌。";
+"--max-concurrent-requests: requests the engine runs at once, 1 to 64 (default 4). More let more clients be answered together, each a little slower, and take memory for their states and arenas — where that streams more of the weights or leaves less context than four would, the start logs both. Above 8 needs splash 1.9.0+; an older version caps it at 8. 32, 48 and 64 are offered only on a Mac with more than 36 GB of memory — each of those lanes costs memory of its own." = "--max-concurrent-requests：引擎同時處理的請求數，1 到 64（預設 4）。更多可讓多個客戶端同時得到回應，但每個都會稍慢，並為其狀態和競技場佔用記憶體——如果因此串流載入更多權重或留下比四併發更少的上下文，啟動時會把兩者都記入日誌。超過 8 需要 splash 1.9.0+；舊版本上限為 8。32、48 和 64 僅在記憶體超過 36 GB 的 Mac 上提供——這些通道各自也要佔用記憶體。";
 "splash serve — advanced" = "splash serve — 進階";
 "Sampling defaults" = "抽樣預設值";
 "e.g. temperature=0.7 top_p=0.9" = "例如 temperature=0.7 top_p=0.9";
@@ -661,3 +661,9 @@
 "The Splash app's UI won't show this server: it only reflects servers launched from its own window." = "Splash 應用的介面不會顯示此伺服器：它只反映從自身視窗啟動的伺服器。";
 "Splash Server UI won't show this server" = "Splash 伺服器介面不會顯示此伺服器";
 "The server was started by Splash Menu Bar. The Splash app's UI only reflects servers launched from its own window — start it there, or stop it here." = "伺服器由 Splash Menu Bar 啟動。Splash 應用的介面只反映從自身視窗啟動的伺服器 — 請在那裡啟動，或在此處停止。";
+"Memory fits" = "記憶體可容納數";
+"Prompt step time" = "提示詞步長時間";
+"500 ms default (e.g. 250)" = "預設 500 ms（如 250）";
+"Prompt step time %@" = "提示詞步長時間 %@";
+"--decode-gap (splash 1.9.0+): prompt step time in milliseconds (default 500, 1 to 30,000) — how long each step of a new prompt takes while other answers generate, and the longest each generation step between them may take, so their output pauses for about one of each. Lower keeps the output of other answers smoother but slows prompt processing; higher the reverse. Blank = the server's 500 ms default; an older splash omits the flag." = "--decode-gap (splash 1.9.0+)：提示詞步長時間（毫秒，預設 500，1 到 30,000）——其他回覆生成期間，新提示詞的每個步驟所花的時間，也是其間的每個生成步驟允許的最長時間，因此其他回覆的輸出會各暫停大約一個步驟的時長。調低能讓其他回覆的輸出更流暢，但會拖慢提示詞處理；調高則相反。留空 = 伺服器的 500 ms 預設值；較舊的 splash 會省略這個旗標。";
+"Memory fits (splash 1.9.0+): how many requests the model's memory runs at once at each of those typical prompt contexts — fewer than the %lld the concurrency limit allows, so the rest wait for memory. To fit more at once, use State format bf16, a smaller Max context, or Language only (Settings)." = "記憶體可容納數（splash 1.9.0+）：在各個典型提示詞上下文下，模型記憶體一次能處理多少個請求——少於併發上限允許的 %lld 個，其餘的等待記憶體。要讓更多請求同時容納，請使用狀態格式 bf16、較小的最大上下文，或僅語言（設定）。";

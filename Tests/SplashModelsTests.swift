@@ -177,4 +177,40 @@ final class SplashModelsTests: XCTestCase {
             XCTAssertTrue(ids.contains(id), "missing \(id)")
         }
     }
+
+    /// The 1.9.0 list's additions: Qwen4's smaller UD-Q2_K_XL, Meta's
+    /// Muse Glimmer 1.5 30B GGUF, and Inkling-2-Mini's UD-Q2_K_XL. No ID
+    /// repeats, whatever the case.
+    func testFallbackCatalogTracksSplash190Additions() {
+        let ids = SplashModels.fallbackCatalog.map(\.id)
+        for id in ["unsloth/Qwen4-35B-A3B-GGUF:UD-Q2_K_XL",
+                   "meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K",
+                   "unsloth/Inkling-2-Mini-GGUF:UD-Q2_K_XL"] {
+            XCTAssertTrue(ids.contains(id), "missing \(id)")
+        }
+        let lowered = ids.map { $0.lowercased() }
+        XCTAssertEqual(Set(lowered).count, lowered.count)
+    }
+
+    /// Muse Glimmer's checkpoints the suggested list doesn't carry — the
+    /// release's BF16 repository and mlx-community's 4-bit conversion —
+    /// are offered once each.
+    func testMuseGlimmerSupplementalModelsOffered() {
+        let ids = SplashModels.offered.map { $0.id.lowercased() }
+        for id in ["meta-models/Muse-Glimmer-1.5-30B",
+                   "mlx-community/Muse-Glimmer-1.5-30B-MLX-4bit"] {
+            XCTAssertTrue(ids.contains(id.lowercased()), "missing \(id)")
+        }
+    }
+
+    /// The 4-bit KV is Qwen4-35B-A3B's alone: splash 1.9.0's Muse Glimmer
+    /// refuses the format like every other model.
+    func testTakesNVFP4KVIsQwen4Only() {
+        XCTAssertTrue(SplashModels.takesNVFP4KV("unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"))
+        XCTAssertTrue(SplashModels.takesNVFP4KV("unsloth/Qwen4-35B-A3B-GGUF:UD-Q2_K_XL"))
+        XCTAssertTrue(SplashModels.takesNVFP4KV("mlx-community/Qwen4-35B-A3B-4bit"))
+        XCTAssertFalse(SplashModels.takesNVFP4KV("meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K"))
+        XCTAssertFalse(SplashModels.takesNVFP4KV("meta-models/Muse-Glimmer-1.5-30B"))
+        XCTAssertFalse(SplashModels.takesNVFP4KV("mlx-community/Muse-Glimmer-1.5-30B-MLX-4bit"))
+    }
 }

@@ -36,6 +36,27 @@ struct ServerLogLine: Identifiable {
     let text: String
 }
 
+/// How many requests this Mac's memory runs at once at typical prompt
+/// contexts (splash 1.9.0+), derived from /status's `memory_plan.budget`.
+/// Held only while memory runs fewer requests than the concurrency limit
+/// at some typical context — when memory holds every lane at every
+/// context there is nothing to say.
+struct ConcurrencyHold: Equatable {
+    /// The configured concurrency limit: `--max-concurrent-requests`.
+    var lanes: Int
+    /// The requests that fit in memory at each typical context, in the
+    /// server's order.
+    var typical: [Typical]
+
+    /// One typical context size and the requests it fits.
+    struct Typical: Equatable {
+        /// The prompt context size, in tokens.
+        var context: Int
+        /// The requests the memory runs at once at that context.
+        var requests: Int
+    }
+}
+
 /// Aggregates parsed splash log lines and polled `/status` endpoint data
 /// into publishable metrics state. All mutation happens on the main thread.
 final class MetricsStore: ObservableObject {
@@ -254,6 +275,11 @@ final class MetricsStore: ObservableObject {
     /// The strict-thinking mode in effect, as the server reports it
     /// (splash 1.8.1+): off, auto or on. Nil like `gpuSharePercent`.
     @Published var strictThinkingMode: String?
+    /// How many requests this Mac's memory runs at once at typical
+    /// contexts (splash 1.9.0+): nil unless the server reports a budget
+    /// holding fewer requests than the concurrency limit at some typical
+    /// context (see `concurrencyHold(from:)`).
+    @Published var concurrencyHold: ConcurrencyHold?
     /// Disk (SSD) cache: used/limit bytes, and whether writes are paused.
     @Published var diskUsedBytes: Int?
     @Published var diskLimitBytes: Int?
@@ -690,6 +716,10 @@ final class MetricsStore: ObservableObject {
         gpuSharePercent = doc.gpu_share?.percent
         gpuSharePausedMs = doc.gpu_share?.paused_ms
         strictThinkingMode = doc.strict_thinking?.mode
+        // The memory budget (splash 1.9.0+) gets the same treatment: the
+        // derived row is the server's report, so a poll omitting it clears
+        // the row.
+        concurrencyHold = Self.concurrencyHold(from: doc.memory_plan)
         statusAgeMs = doc.transport?.status_age_ms
         maxTickMs = doc.loop?.max_tick_ms
 
@@ -897,6 +927,7 @@ final class MetricsStore: ObservableObject {
         gpuSharePercent = nil
         gpuSharePausedMs = nil
         strictThinkingMode = nil
+        concurrencyHold = nil
         diskUsedBytes = nil
         diskLimitBytes = nil
         diskWritesGated = nil
@@ -927,6 +958,27 @@ final class MetricsStore: ObservableObject {
         requestStuck = false
         stuckLastProgress = nil
         stuckLastProgressAt = nil
+    }
+
+    /// Derive the "Memory fits" row from /status's `memory_plan.budget`
+    /// (splash 1.9.0+). Pure, so the derivation is unit-testable without a
+    /// store. Nil when the server reports no budget, no lane limit, or no
+    /// usable typical entries — and when memory holds every lane at every
+    /// typical context, because then there is nothing to say. Entries
+    /// missing either field (or carrying a negative count or a non-positive
+    /// context) are dropped; the rest keep the server's order.
+    static func concurrencyHold(from plan: StatusDoc.MemoryPlan?) -> ConcurrencyHold? {
+        guard let budget = plan?.budget,
+              let lanes = budget.maximum_batch_width,
+              let reported = budget.typical_requests, !reported.isEmpty else { return nil }
+        let typical = reported.compactMap { t -> ConcurrencyHold.Typical? in
+            guard let context = t.context_tokens, context > 0,
+                  let requests = t.requests, requests >= 0 else { return nil }
+            return ConcurrencyHold.Typical(context: context, requests: requests)
+        }
+        guard !typical.isEmpty,
+              typical.contains(where: { $0.requests < lanes }) else { return nil }
+        return ConcurrencyHold(lanes: lanes, typical: typical)
     }
 }
 
@@ -984,6 +1036,19 @@ enum Fmt {
             return (Double(tokens) / 1000).formatted(.number.precision(.fractionLength(tokens % 1000 == 0 ? 0 : 1))) + "K"
         }
         return tokens.formatted()
+    }
+
+    /// Token counts at the round context sizes splash reports ("4K",
+    /// "16K", "32K", "1M"): binary K/M, the way those sizes are spoken.
+    /// Odd counts fall back to `context`'s decimal rendering.
+    static func tokens(_ count: Int) -> String {
+        if count >= 1_048_576, count % 1_048_576 == 0 {
+            return "\(count / 1_048_576)M"
+        }
+        if count >= 1024, count % 1024 == 0 {
+            return "\(count / 1024)K"
+        }
+        return context(count)
     }
 
     static func duration(_ seconds: TimeInterval) -> String {

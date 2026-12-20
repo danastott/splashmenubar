@@ -245,6 +245,10 @@ struct StatusDoc: Decodable {
     struct MemoryPlan: Decodable {
         let device: Device?
         let model: Model?
+        /// How many requests this Mac's memory runs at once, splash
+        /// 1.9.0+: the requests that fit at each typical context and the
+        /// configured concurrency limit. Older servers omit it.
+        let budget: Budget?
 
         struct Device: Decodable {
             let physical_memory_bytes: Int?
@@ -256,6 +260,26 @@ struct StatusDoc: Decodable {
 
             struct Memory: Decodable {
                 let total_weights_bytes: Int?
+            }
+        }
+
+        /// splash 1.9.0+: the memory budget's request counts. Every field
+        /// is optional, as everywhere in this file: a missing or odd field
+        /// must never fail the whole /status document (which would blank
+        /// the flyout).
+        struct Budget: Decodable {
+            /// The configured concurrency limit: `--max-concurrent-requests`.
+            let maximum_batch_width: Int?
+            /// How many requests fit in memory at once at each typical
+            /// context size, in the server's order (4K, 16K, 32K, …).
+            let typical_requests: [Typical]?
+
+            /// One typical context size and the requests it fits.
+            struct Typical: Decodable {
+                /// The prompt context size, in tokens.
+                let context_tokens: Int?
+                /// The requests the memory runs at once at that context.
+                let requests: Int?
             }
         }
     }
@@ -525,5 +549,40 @@ final class DirectLoopbackProtocol: URLProtocol {
     private func fail(_ client: URLProtocolClient, _ code: URLError.Code) {
         guard !stopped else { return }
         client.urlProtocol(self, didFailWithError: URLError(code))
+    }
+}
+
+// MARK: - Reasoning efforts (splash 1.9.0+)
+
+extension StatusClient {
+    /// The reasoning efforts the server reports for the served model —
+    /// `/v1/models`' `data[0].reasoning.efforts`, the efforts besides
+    /// none (splash 1.9.0+). Auto Connect maps them into pi's
+    /// `thinkingLevelMap`; [] when the port can't be reached, answers
+    /// something else, or the server predates the field.
+    static func reasoningEfforts(port: Int) async -> [String] {
+        guard let url = URL(string: "http://127.0.0.1:\(port)/v1/models") else { return [] }
+        let request = URLRequest(url: url, timeoutInterval: 5)
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                return []
+            }
+            return parseReasoningEfforts(data)
+        } catch {
+            return []
+        }
+    }
+
+    /// The `efforts` array of a `/v1/models` reply's `data[0].reasoning`,
+    /// ignoring items that aren't strings; [] when the field is missing,
+    /// `data` is empty or holds no object, or the JSON doesn't parse.
+    static func parseReasoningEfforts(_ data: Data) -> [String] {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let first = (obj["data"] as? [[String: Any]])?.first,
+              let reasoning = first["reasoning"] as? [String: Any],
+              let efforts = reasoning["efforts"] as? [Any]
+        else { return [] }
+        return efforts.compactMap { $0 as? String }
     }
 }

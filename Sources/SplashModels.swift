@@ -64,6 +64,16 @@ enum SplashModels {
               about: "Qwen3.6-35B-A3B, NVIDIA Model Optimizer NVFP4"),
         .init(id: "unsloth/Qwen3.6-35B-A3B-NVFP4", label: "Qwen3.6 35B-A3B · NVFP4 (Unsloth)",
               about: "Qwen3.6-35B-A3B, compressed-tensors NVFP4"),
+        // Muse Glimmer 1.5 30B: the release's own BF16 repository and
+        // mlx-community's 4-bit conversion (docs/models.md's Muse Glimmer's
+        // checkpoints); the suggested-models list already offers its GGUF
+        // repository's INT4-Q4_K. The docs name no other checkpoint by its
+        // full Hub ID.
+        .init(id: "meta-models/Muse-Glimmer-1.5-30B", label: "Muse Glimmer 1.5 30B · BF16",
+              about: "Muse Glimmer 1.5 30B, publisher's BF16 release"),
+        .init(id: "mlx-community/Muse-Glimmer-1.5-30B-MLX-4bit",
+              label: "Muse Glimmer 1.5 30B · MLX 4-bit",
+              about: "Muse Glimmer 1.5 30B, MLX 4-bit conversion"),
         // Qwen3.8-Flash-Next.
         .init(id: "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF:IQ1_M",
               label: "Qwen3.8 Flash-Next Coder · GGUF IQ1_M",
@@ -107,17 +117,20 @@ enum SplashModels {
     private static let tsvCache = TsvCatalogCache()
 
     /// One recommended GGUF / MLX build per supported family
-    /// (https://github.com/incoai/splash#models), as of splash 1.8.1's
+    /// (https://github.com/incoai/splash#models), as of splash 1.9.0's
     /// suggested-models list.
     static let fallbackCatalog: [KnownModel] = [
         .init(id: "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M", label: "Qwen4-35B-A3B · GGUF UD-Q4_K_M"),
         .init(id: "mlx-community/Qwen4-35B-A3B-4bit", label: "Qwen4-35B-A3B · MLX 4-bit"),
+        .init(id: "unsloth/Qwen4-35B-A3B-GGUF:UD-Q2_K_XL", label: "Qwen4-35B-A3B · GGUF UD-Q2_K_XL"),
         .init(id: "unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q4_K_M", label: "Qwen3.6 35B-A3B · GGUF UD-Q4_K_M"),
         .init(id: "mlx-community/Qwen3.6-35B-A3B-4bit", label: "Qwen3.6 35B-A3B · MLX 4-bit"),
         .init(id: "unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q2_K_XL", label: "Qwen3.6 35B-A3B · GGUF UD-Q2_K_XL"),
         .init(id: "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M", label: "Qwen3.8 27B · GGUF UD-Q4_K_M"),
         .init(id: "mlx-community/Qwen3.8-27B-4bit", label: "Qwen3.8 27B · MLX 4-bit"),
         .init(id: "unsloth/Qwen3.8-27B-GGUF:UD-IQ3_XXS", label: "Qwen3.8 27B · GGUF UD-IQ3_XXS"),
+        .init(id: "meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K",
+              label: "Muse Glimmer 1.5 30B · GGUF INT4-Q4_K"),
         .init(id: "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF:IQ3_S", label: "Qwen3.8 Flash-Next · GGUF IQ3_S"),
         .init(id: "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF:Q2_0", label: "Qwen3.8 Flash-Next · GGUF Q2_0"),
         .init(id: "mlx-community/Qwen3.8-Flash-Next-4bit", label: "Qwen3.8 Flash-Next · MLX 4-bit"),
@@ -126,6 +139,7 @@ enum SplashModels {
         .init(id: "unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M", label: "Inkling-2-Mini · GGUF UD-Q4_K_M"),
         .init(id: "mlx-community/Inkling-2-Mini-4bit", label: "Inkling-2-Mini · MLX 4-bit"),
         .init(id: "unsloth/Inkling-2-Mini-GGUF:UD-IQ3_XXS", label: "Inkling-2-Mini · GGUF UD-IQ3_XXS"),
+        .init(id: "unsloth/Inkling-2-Mini-GGUF:UD-Q2_K_XL", label: "Inkling-2-Mini · GGUF UD-Q2_K_XL"),
         .init(id: "unsloth/Ornith-1.5-122B-GGUF:UD-Q4_K_XL", label: "Ornith 1.5 122B · GGUF UD-Q4_K_XL"),
         .init(id: "ornith-ai/Ornith-1.5-122B-MLX-4bit", label: "Ornith 1.5 122B · MLX 4-bit"),
         .init(id: "prism-ml/Ternary-Bonsai-2.5-27B-GGUF:PQ2_0", label: "Ternary Bonsai 2.5 27B · GGUF PQ2_0"),

@@ -130,10 +130,21 @@ struct SplashConfig: Codable, Equatable {
     /// --ple-file-cache (splash 1.8.0+ on; the off/auto values 1.8.1+): read
     /// an MLX checkpoint's streamed PLE table through the macOS file cache.
     var pleFileCacheMode: PleFileCacheMode = .off
-    var maxConcurrentRequests: Int?     // --max-concurrent-requests, 1–8 (nil = splash's default, 4)
+    /// --max-concurrent-requests: requests the engine runs at once,
+    /// 1–64 (nil = the server's default, 4). splash 1.9.0 raised the cap
+    /// from 8; older or unknown versions refuse more than 8, so they get
+    /// the cap instead.
+    var maxConcurrentRequests: Int?
     /// --gpu-share (splash 1.8.1+): the share of the time the engine keeps
     /// the GPU at work, 50–100 (nil = the server's default, 100 — no pauses).
     var gpuShare: Int?
+    /// --decode-gap (splash 1.9.0+): prompt step time in whole
+    /// milliseconds, 1–30000 (nil = the server's default, 500): the
+    /// longest a new prompt's prefill step runs while other requests
+    /// generate, and the longest the generation steps between them may
+    /// take. Lower keeps other answers' output smoother and slows prompt
+    /// processing; higher the reverse.
+    var decodeGap: Int?
     var samplingDefaults: String?       // --sampling-default pairs: "temperature=0.7 top_p=0.9"
     var activations: String?            // --activations: "bf16" (nil = auto)
     var verifyRows: String?             // --verify-rows: "all" (nil = auto)
@@ -315,6 +326,7 @@ struct SplashConfig: Codable, Equatable {
          persistentCache: Bool = false,
          maxConcurrentRequests: Int? = nil,
          gpuShare: Int? = nil,
+         decodeGap: Int? = nil,
          samplingDefaults: String? = nil,
          activations: String? = nil,
          verifyRows: String? = nil,
@@ -367,6 +379,7 @@ struct SplashConfig: Codable, Equatable {
         self.persistentCache = persistentCache
         self.maxConcurrentRequests = maxConcurrentRequests
         self.gpuShare = gpuShare
+        self.decodeGap = decodeGap
         self.samplingDefaults = samplingDefaults
         self.activations = activations
         self.verifyRows = verifyRows
@@ -433,6 +446,12 @@ struct SplashConfig: Codable, Equatable {
         // clamping or quarantining the file.
         gpuShare = (try? c.decodeIfPresent(Int.self, forKey: .gpuShare))
             .flatMap { (50...100).contains($0) ? $0 : nil }
+        // The same leniency for splash 1.9.0's step time: only a whole
+        // 1–30000 ms is a gap the server accepts, and anything else — out
+        // of range or a wrong JSON type — reads as nil (the server's
+        // 500 ms default) rather than quarantining the file.
+        decodeGap = (try? c.decodeIfPresent(Int.self, forKey: .decodeGap))
+            .flatMap { (1...30000).contains($0) ? $0 : nil }
         samplingDefaults = try c.decodeIfPresent(String.self, forKey: .samplingDefaults)
         activations = try c.decodeIfPresent(String.self, forKey: .activations)
         verifyRows = try c.decodeIfPresent(String.self, forKey: .verifyRows)
@@ -543,15 +562,15 @@ struct SplashConfig: Codable, Equatable {
     /// The file is hand-editable, so valid JSON can still carry out-of-range
     /// values. In particular `refreshInterval` ≤ 0 would trap the poll loop
     /// (the UInt64 nanoseconds conversion) and the graph window (division by
-    /// zero), so clamp it to the picker's range; port and graph minutes to
-    /// theirs.
+    /// zero), so clamp it to the picker's range; port, graph minutes and
+    /// the concurrency cap to theirs — the cap splash 1.9.0 allows, 1–64.
     private static func sanitize(_ cfg: SplashConfig) -> SplashConfig {
         var c = cfg
         c.refreshInterval = min(max(c.refreshInterval,
                                     refreshIntervalChoices.min()!),
                                 refreshIntervalChoices.max()!)
         c.port = min(max(c.port, 1), 65535)
-        c.maxConcurrentRequests = c.maxConcurrentRequests.map { min(max($0, 1), 8) }
+        c.maxConcurrentRequests = c.maxConcurrentRequests.map { min(max($0, 1), 64) }
         c.graphMinutes = min(max(c.graphMinutes,
                                  graphMinutesChoices.min()!),
                              graphMinutesChoices.max()!)
@@ -596,6 +615,10 @@ struct SplashConfig: Codable, Equatable {
     /// bare `--strict-thinking` (on), which every splash 1.7.8+ accepts.
     /// `--shutdown-timeout 0` is gated on 1.8.2 the same way: earlier
     /// versions failed a start with it, so they keep the 5 s default.
+    /// splash 1.9.0's `--decode-gap` passes only there (older and unknown
+    /// versions keep the 500 ms default), and so does a
+    /// `--max-concurrent-requests` above 8: those versions refuse more
+    /// than 8, so they get the 8 cap instead.
     func serveArguments(launchVersion: String?) -> [String] {
         var args = ["splash", "serve", "--model", model, "--port", String(port)]
         if let v = clean(maxMemory) { args += ["--max-memory", v] }
@@ -644,7 +667,18 @@ struct SplashConfig: Codable, Equatable {
             }
         }
         if persistentCache { args.append("--persistent-cache") }
-        if let n = maxConcurrentRequests { args += ["--max-concurrent-requests", String(n)] }
+        // splash 1.9.0 raised the concurrency cap from 8 to 64; older and
+        // unknown versions refuse more than 8, so they get the cap.
+        if let n = maxConcurrentRequests {
+            let limit = SplashVersion.isAtLeast(launchVersion, "1.9.0") ? n : min(n, 8)
+            args += ["--max-concurrent-requests", String(limit)]
+        }
+        // --decode-gap (splash 1.9.0+): the prompt step time; older and
+        // unknown versions keep the server's 500 ms default.
+        if SplashVersion.isAtLeast(launchVersion, "1.9.0"),
+           let n = decodeGap, (1...30000).contains(n) {
+            args += ["--decode-gap", String(n)]
+        }
         // --gpu-share (splash 1.8.1+): the server's default is 100, so only
         // a share below it passes; 100 and out-of-range values never do.
         if SplashVersion.isAtLeast(launchVersion, "1.8.1"),
