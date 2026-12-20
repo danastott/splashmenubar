@@ -115,6 +115,44 @@ final class StatusClientTests: XCTestCase {
         XCTAssertNil(old.strict_thinking)
     }
 
+    /// The splash 1.9.0 memory budget: how many requests the Mac's memory
+    /// runs at once at each typical context, and the configured lane limit.
+    /// Every field is optional — a missing or odd field must not fail the
+    /// whole /status document (which would blank the flyout).
+    func testDecodeMemoryPlanBudget() throws {
+        let d = try decode("""
+        {"memory_plan": {"budget": {"maximum_batch_width": 16,
+                                    "typical_requests": [
+                                      {"context_tokens": 4096, "requests": 16},
+                                      {"context_tokens": 16384, "requests": 9},
+                                      {"context_tokens": 32768, "requests": 4}]}}}
+        """)
+        XCTAssertEqual(d.memory_plan?.budget?.maximum_batch_width, 16)
+        let typical = try XCTUnwrap(d.memory_plan?.budget?.typical_requests)
+        XCTAssertEqual(typical.map(\.context_tokens), [4096, 16384, 32768])
+        XCTAssertEqual(typical.map(\.requests), [16, 9, 4])
+        // An entry missing `requests` (or `context_tokens`) still decodes
+        // the whole document.
+        let partial = try decode("""
+        {"memory_plan": {"budget": {"maximum_batch_width": 8,
+                                    "typical_requests": [
+                                      {"context_tokens": 4096},
+                                      {"requests": 5}]}}}
+        """)
+        let pt = try XCTUnwrap(partial.memory_plan?.budget?.typical_requests)
+        XCTAssertEqual(pt.count, 2)
+        XCTAssertEqual(pt[0].context_tokens, 4096)
+        XCTAssertNil(pt[0].requests)
+        XCTAssertNil(pt[1].context_tokens)
+        XCTAssertEqual(pt[1].requests, 5)
+        // A memory_plan without the budget, and no memory_plan at all (a
+        // pre-1.9.0 server), both leave it nil.
+        let plan = try decode(#"{"memory_plan": {"device": {"physical_memory_bytes": 64}}}"#)
+        XCTAssertNil(plan.memory_plan?.budget)
+        let old = try decode(#"{"ready": true}"#)
+        XCTAssertNil(old.memory_plan?.budget)
+    }
+
     func testFlexBoolAcceptsStringAndBool() throws {
         let yes = try decode(#"{"disk":{"writes_gated":"yes"}}"#)
         XCTAssertEqual(yes.disk?.writes_gated?.value, true)

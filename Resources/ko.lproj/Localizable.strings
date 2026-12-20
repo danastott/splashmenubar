@@ -225,12 +225,12 @@
 "--ple-file-cache (splash 1.8.0+ on; Off and Auto 1.8.1+): an MLX checkpoint's streamed PLE table (Qwen3.8-Flash-Next, Qwen4-35B-A3B) reads its rows' scales and biases through the macOS file cache while the Mac has room for their pages — 1.28 GB of Qwen4-35B-A3B's, outside Max memory — so a row the row cache lacks is one SSD read instead of three. On reads through the file cache while macOS reports normal memory pressure; Auto only an MLX checkpoint's table on a Mac of 48 GB or more, while its file cache is also above its floor, and as Off otherwise; Off reads every row uncached. Omitting the flag means the server's default — Auto on splash 1.8.1+; a GGUF's rows read uncached either way." = "--ple-file-cache(splash 1.8.0+ 켬; 꺼짐과 자동은 1.8.1+): MLX 체크포인트의 스트리밍 PLE 테이블(Qwen3.8-Flash-Next, Qwen4-35B-A3B)은 Mac에 해당 페이지를 넣을 공간이 있는 동안 행의 스케일과 바이어스를 macOS 파일 캐시로 읽습니다 — Qwen4-35B-A3B에서 1.28 GB, 최대 메모리 외부입니다 — 그래서 행 캐시에 없는 행도 SSD를 세 번이 아니라 한 번 읽습니다. 켬은 macOS가 정상 메모리 압력을 보고하는 동안 파일 캐시로 읽습니다. 자동은 48 GB 이상의 Mac에서, 파일 캐시도 자신의 하한선보다 위에 있을 때만 MLX 체크포인트의 테이블을 읽고, 그 외에는 꺼짐과 같습니다.";
 "State format" = "상태 형식";
 "fp32 (default)" = "fp32(기본)";
-"--state-format: storage for recurrent state. fp32 (default); bf16 halves each state, so memory and the SSD cache hold about twice as many." = "--state-format: 재귀 상태 저장 형식. fp32(기본); bf16이면 각 상태가 절반이 되어 메모리와 SSD 캐시에 약 두 배가 들어갑니다.";
+"--state-format: storage for recurrent state. fp32 (default); bf16 halves each state, so memory and the SSD cache hold about twice as many. Muse Glimmer keeps no recurrent state, so it changes only its draft's." = "--state-format: 재귀 상태 저장 형식. fp32(기본); bf16이면 각 상태가 절반이 되어 메모리와 SSD 캐시에 약 두 배가 들어갑니다. Muse Glimmer는 재귀 상태를 보관하지 않으므로 드래프트의 상태에만 영향을 줍니다.";
 "Max cache disk" = "캐시 디스크 최대";
 "auto (e.g. 16G; 0 = off)" = "자동(예: 16G; 0 = 끔)";
 "--max-cache-disk: SSD quota for cached KV pages and states, e.g. 16G; 0 disables the SSD cache. Blank = auto (a quarter of free space, at most 32G)." = "--max-cache-disk: 캐시된 KV 페이지와 상태의 SSD 할당(예: 16G); 0이면 SSD 캐시 비활성. 공백 = 자동(여유 공간의 1/4, 최대 32G).";
 "Language only" = "언어만";
-"--language-only: skip loading vision; image and PDF input is refused. Saves memory and startup time." = "--language-only: 비전 로딩을 건너뜀; 이미지·PDF 입력은 거부됩니다. 메모리와 시작 시간을 절약합니다.";
+"--language-only: skip loading vision; image, PDF and video input are refused. Saves memory and startup time." = "--language-only: 비전 로딩을 건너뜀; 이미지·PDF·동영상 입력은 거부됩니다. 메모리와 시작 시간을 절약합니다.";
 "Disable Neural Engine" = "Neural Engine 비활성화";
 "--disable-ane: prefill on the GPU alone. By default long prompts on dense models also use the Neural Engine when that's faster." = "--disable-ane: prefill을 GPU만으로 실행. 기본적으로 dense 모델의 긴 프롬프트는 Neural Engine이 빠를 때 그 것도 사용합니다.";
 "Persistent cache" = "영속 캐시";
@@ -438,7 +438,7 @@
 "Average decode speed across today's requests." = "오늘 요청 전반의 평균 decode 속도.";
 "Concurrency limit" = "동시 요청 제한";
 "4 (default)" = "4(기본)";
-"--max-concurrent-requests: requests the engine runs at once, 1 to 8 (default 4). More let more clients be answered together, each a little slower, and take memory for their states and arenas — where that streams more of the weights or leaves less context than four would, the start logs both." = "--max-concurrent-requests: 엔진이 한 번에 실행하는 요청 수, 1~8 (기본 4). 더 많을수록 더 많은 클라이언트를 함께 응대하지만 각각 약간 느려지고, 상태와 아레나에 메모리를 사용합니다 — 그렇게 하면 4보다 더 많은 가중치를 스트리밍하거나 컨텍스트가 적게 남는 경우, 시작 시 두 가지를 모두 로그에 남깁니다.";
+"--max-concurrent-requests: requests the engine runs at once, 1 to 64 (default 4). More let more clients be answered together, each a little slower, and take memory for their states and arenas — where that streams more of the weights or leaves less context than four would, the start logs both. Above 8 needs splash 1.9.0+; an older version caps it at 8. 32, 48 and 64 are offered only on a Mac with more than 36 GB of memory — each of those lanes costs memory of its own." = "--max-concurrent-requests: 엔진이 한 번에 실행하는 요청 수, 1~64 (기본 4). 더 많을수록 더 많은 클라이언트를 함께 응대하지만 각각 약간 느려지고, 상태와 아레나에 메모리를 사용합니다 — 그렇게 하면 4보다 더 많은 가중치를 스트리밍하거나 컨텍스트가 적게 남는 경우, 시작 시 두 가지를 모두 로그에 남깁니다. 8보다 큰 값에는 splash 1.9.0+가 필요하며, 이전 버전에서는 8이 상한입니다. 32, 48, 64는 메모리가 36 GB를 넘는 Mac에서만 제공되며 — 각 레인도 저마다의 메모리를 소비합니다.";
 "splash serve — advanced" = "splash serve — 고급";
 "Sampling defaults" = "샘플링 기본값";
 "e.g. temperature=0.7 top_p=0.9" = "예: temperature=0.7 top_p=0.9";
@@ -660,3 +660,9 @@
 "The Splash app's UI won't show this server: it only reflects servers launched from its own window." = "Splash 앱 UI에는 이 서버가 표시되지 않습니다. 앱 자체 창에서 시작된 서버만 반영합니다.";
 "Splash Server UI won't show this server" = "Splash 서버 UI에는 이 서버가 표시되지 않습니다";
 "The server was started by Splash Menu Bar. The Splash app's UI only reflects servers launched from its own window — start it there, or stop it here." = "서버는 Splash Menu Bar에서 시작했습니다. Splash 앱 UI는 앱 자체 창에서 시작된 서버만 반영합니다 — 거기서 시작하거나 여기서 중지하세요.";
+"Memory fits" = "메모리 수용 수";
+"Prompt step time" = "프롬프트 스텝 시간";
+"500 ms default (e.g. 250)" = "기본 500 ms (예: 250)";
+"Prompt step time %@" = "프롬프트 스텝 시간 %@";
+"--decode-gap (splash 1.9.0+): prompt step time in milliseconds (default 500, 1 to 30,000) — how long each step of a new prompt takes while other answers generate, and the longest each generation step between them may take, so their output pauses for about one of each. Lower keeps the output of other answers smoother but slows prompt processing; higher the reverse. Blank = the server's 500 ms default; an older splash omits the flag." = "--decode-gap (splash 1.9.0+): 프롬프트 스텝 시간 (밀리초, 기본 500, 1~30,000) — 다른 응답이 생성되는 동안 새 프롬프트의 각 스텝이 걸리는 시간이며, 그 사이의 각 생성 스텝이 가질 수 있는 최장 시간입니다. 그래서 다른 응답의 출력은 각각 대략 한 스텝분씩 멈춥니다. 낮추면 다른 응답의 출력이 더 매끄러워지지만 프롬프트 처리는 느려지고, 높이면 그 반대입니다. 공백 = 서버 기본 500 ms; 오래된 splash는 이 플래그를 생략합니다.";
+"Memory fits (splash 1.9.0+): how many requests the model's memory runs at once at each of those typical prompt contexts — fewer than the %lld the concurrency limit allows, so the rest wait for memory. To fit more at once, use State format bf16, a smaller Max context, or Language only (Settings)." = "메모리 수용 수 (splash 1.9.0+): 각각의 대표적인 프롬프트 컨텍스트에서 모델의 메모리가 한 번에 몇 개의 요청을 처리할 수 있는지 — 동시 요청 제한이 허용하는 %lld개보다 적어, 나머지는 메모리를 기다립니다. 한 번에 더 많이 수용하려면 상태 형식을 bf16으로 하거나, 최대 컨텍스트를 줄이거나, 언어만으로 설정하세요 (설정).";

@@ -53,6 +53,13 @@ struct HarnessConnection: Equatable {
     let context: Int
     /// Input modalities; contains "text".
     let modalities: [String]
+    /// The reasoning efforts `/v1/models` reports for the served model
+    /// (splash 1.9.0+: `data[0].reasoning.efforts`), the ones besides
+    /// none; empty when the server doesn't report them or can't be
+    /// reached. Auto Connect fills it at connect time; pi is the only
+    /// harness that reads it, mapping each effort into its
+    /// `thinkingLevelMap`.
+    var reasoningEfforts: [String] = []
 
     var baseUrl: String { "http://127.0.0.1:\(port)" }
     var endpoint: String { baseUrl + "/v1" }
@@ -579,6 +586,15 @@ enum HarnessConnector {
             p.removeValue(forKey: key)
         }
         let input = c.modalities.contains("image") ? ["text", "image"] : ["text"]
+        // splash 1.9.0+: /v1/models reports the served model's reasoning
+        // efforts; pi offers each one the server lists, mapped to itself,
+        // as splash 1.9.0's own pi config writer does. With none reported
+        // — an older server, or a model that doesn't reason — the map
+        // stays {"off": "none"}, exactly as Auto Connect always wrote it.
+        var thinkingLevelMap: [String: String] = ["off": "none"]
+        for effort in c.reasoningEfforts {
+            thinkingLevelMap[effort] = effort
+        }
         p[c.providerName] = [
             "baseUrl": c.endpoint,
             "api": "openai-completions",
@@ -586,7 +602,7 @@ enum HarnessConnector {
             "models": [[
                 "id": c.model,
                 "reasoning": true,
-                "thinkingLevelMap": ["off": "none"],
+                "thinkingLevelMap": thinkingLevelMap,
                 "input": input,
                 "contextWindow": c.context,
                 "maxTokens": 32768,
@@ -1711,10 +1727,21 @@ final class HarnessModel: ObservableObject {
         }
         busy = true
         note = nil
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        Task.detached(priority: .userInitiated) { [weak self] in
+            // splash 1.9.0+: fetch the reasoning efforts the server
+            // reports for the served model before writing the config —
+            // pi's thinkingLevelMap maps each one. A server that can't
+            // answer within the timeout, or one that predates the field,
+            // leaves the list empty and the config as Auto Connect always
+            // wrote it; the other harnesses don't read it at all, so they
+            // skip the request (and its timeout against a stopped server).
+            var connection = conn
+            if sel.id == "pi" {
+                connection.reasoningEfforts = await StatusClient.reasoningEfforts(port: conn.port)
+            }
             let result: Result<String, Error>
             do {
-                result = .success(try HarnessConnector.connect(sel, connection: conn))
+                result = .success(try HarnessConnector.connect(sel, connection: connection))
             } catch {
                 result = .failure(error)
             }

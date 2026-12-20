@@ -207,6 +207,11 @@ UI refresh, speed graph span, auto-restart, launch options and appearance;
     effect — auto (holds only the requests that offer tools, an agent's
     turns) or on (holds every thinking request); shown only while the
     server reports one (splash 1.8.1+)
+  - **Memory fits**: how many requests this Mac's memory runs at once at
+    typical contexts (e.g. `12 x 4K · 6 x 16K · 3 x 32K`), shown only when
+    that is fewer than the concurrency limit — the rest wait for memory;
+    the tooltip names what fits more (State format bf16, a smaller Max
+    context, Language only; splash 1.9.0+)
   - **prefill progress**: while a request is in its prompt phase,
     `prompt_processed / prompt_tokens` from `active_requests` with an
     estimated time left (remaining tokens ÷ current prefill speed)
@@ -284,7 +289,9 @@ UI refresh, speed graph span, auto-restart, launch options and appearance;
   Qwen Code) — the installed ones show where each points, the rest are
   marked not installed; **Auto Connect** writes the harness's own
   configuration persistently, so it calls the served splash model from a
-  terminal — everything else in that file is preserved.
+  terminal — everything else in that file is preserved. For pi, every
+  reasoning effort the server reports for the model (`/v1/models`,
+  splash 1.9.0+) is offered in its thinking levels.
 - **Manage models**: the **Model cache** field in Settings opens a window
   over the Hugging Face cache — the repositories and their versions, with
   sizes — where new models (or a specific revision) are downloaded with
@@ -369,9 +376,9 @@ edits the full `splash serve` command line, persisted to
 | Stop grace | `--shutdown-timeout` | seconds in-flight requests get to finish after a stop (splash 1.7.4+); `0` (stop at once; splash 1.8.2+ — an older or unknown version omits the flag and keeps the 5 s default) to `15`, `5` (default) omits the flag |
 | Max context | `--max-context` | e.g. `100K` (blank = auto) |
 | KV format | `--kv-format` | `int8` (default), `bf16`, or `nvfp4` — Qwen4-35B-A3B's 4-bit KV, in about 0.58 times int8's memory (splash 1.8.0+); other models refuse it, so the flag is left off for them |
-| State format | `--state-format` | `fp32` (default) or `bf16` |
+| State format | `--state-format` | `fp32` (default) or `bf16`; bf16 halves each state, so more requests fit at once (Muse Glimmer keeps no recurrent state, so it changes only its draft's) |
 | Max cache disk | `--max-cache-disk` | e.g. `16G`; `0` turns it off (blank = auto) |
-| Language only | `--language-only` | skip vision |
+| Language only | `--language-only` | skip vision: image, PDF and video input are refused |
 | Disable Neural Engine | `--disable-ane` | prefill on GPU alone |
 | Persistent cache | `--persistent-cache` | keep the SSD cache across restarts |
 | Cache history spacing | `--cache-history-spacing` | SSD-cache checkpoint spacing for a conversation's earlier turns (splash 1.7.5+); e.g. `4K` (blank = 8K) |
@@ -379,7 +386,8 @@ edits the full `splash serve` command line, persisted to
 | Finish thinking | `--strict-thinking` | Off, Auto or On: never end a reply while the model is still thinking (splash 1.7.8+; the Off and Auto values 1.8.1+). Auto holds only the requests that offer tools, an agent's turns; On holds every thinking request — the bare flag, which splash 1.7.8+ already knows |
 | Loop adapter | `--loop-adapter` | a Looped Qwen4 adapter's folder, local or `OWNER/REPO:FOLDER` (splash 1.7.7+); blank = none |
 | LoRA adapter directory | `--lora` | a local PEFT LoRA adapter directory for a Hub or local model, applied at runtime without changing its weights (splash 1.8.1+); not supported on an oQh checkpoint, which splash refuses to start with it; blank = none |
-| Concurrency limit | `--max-concurrent-requests` | `1`–`8` (`4` (default) omits the flag) |
+| Concurrency limit | `--max-concurrent-requests` | `1`–`64` (`4` (default) omits the flag). Above 8 needs splash 1.9.0+: an older or unknown version is capped at 8. The picker offers 32, 48 and 64 only on a Mac with more than 36 GB of memory (each lane costs memory); a saved value it doesn't list stays selectable |
+| Prompt step time | `--decode-gap` | milliseconds, `1`–`30000`, the longest a prompt's prefill step runs while other requests generate, and the longest a generation step beside it may take (splash 1.9.0+; blank = the server's 500 ms default, which omits the flag; an older or unknown version omits it too). Lower keeps other answers' output smoother and slows prompts; higher the reverse |
 | Energy mode | `--gpu-share` | the share of the time the engine keeps the GPU at work (splash 1.8.1+): Server default and High Performance (100%) omit the flag — the server's default is 100 — Balanced (75%) and Power Saver (50%) pass `--gpu-share`; below 100% the GPU draws less power while answers come slower |
 | Sampling defaults | `--sampling-default` | `NAME=VALUE` pairs for requests that set none, e.g. `temperature=0.7 top_p=0.9` (blank = the model's published sampling) |
 | Activations | `--activations` | the model's own default (`auto`, omits the flag) or `bf16`; on splash 1.7.4+ Inkling-2 models default to `bf16`, and other models round activations to 8 bits where the GPU multiplies them twice as fast (M5 and later) |

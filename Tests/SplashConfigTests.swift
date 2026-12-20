@@ -685,7 +685,8 @@ final class SplashConfigTests: XCTestCase {
     }
 
     /// A hand-edited config file can carry an out-of-range concurrency:
-    /// load clamps it into splash's 1–8 instead of failing the start.
+    /// load clamps it into splash 1.9.0's 1–64 instead of failing the
+    /// start.
     func testLoadClampsConcurrency() throws {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("splashmb-cfg-\(UUID().uuidString)")
@@ -694,12 +695,16 @@ final class SplashConfigTests: XCTestCase {
         SplashConfig.configURLOverride = dir.appendingPathComponent(".splashmenubar.json")
         defer { SplashConfig.configURLOverride = nil }
         var c = SplashConfig.default
-        c.maxConcurrentRequests = 16
+        c.maxConcurrentRequests = 100
         try JSONEncoder().encode(c).write(to: SplashConfig.configURL)
-        XCTAssertEqual(SplashConfig.load().config.maxConcurrentRequests, 8)
+        XCTAssertEqual(SplashConfig.load().config.maxConcurrentRequests, 64)
         c.maxConcurrentRequests = 0
         try JSONEncoder().encode(c).write(to: SplashConfig.configURL)
         XCTAssertEqual(SplashConfig.load().config.maxConcurrentRequests, 1)
+        // Within the 1.9.0 range it stays as-is (16 used to clamp to 8).
+        c.maxConcurrentRequests = 16
+        try JSONEncoder().encode(c).write(to: SplashConfig.configURL)
+        XCTAssertEqual(SplashConfig.load().config.maxConcurrentRequests, 16)
         // An older file without the field decodes as nil (= splash's default):
         // encodeIfPresent omits nil optionals, so this is exactly that file.
         var old = SplashConfig.default
@@ -758,5 +763,67 @@ final class SplashConfigTests: XCTestCase {
         c.shutdownTimeout = 10
         XCTAssertTrue(c.serveArguments(launchVersion: "1.8.1").contains("--shutdown-timeout"))
         XCTAssertTrue(c.serveArguments(launchVersion: nil).contains("--shutdown-timeout"))
+    }
+
+    /// A hand-edited file's prompt step time normalizes as safely as the
+    /// GPU share's: anything outside splash 1.9.0's whole 1–30000 ms (or
+    /// of the wrong JSON type) is nil — the server's 500 ms default —
+    /// never quarantining the file.
+    func testInvalidDecodeGapNormalizes() throws {
+        func decode(_ json: String) throws -> SplashConfig {
+            try JSONDecoder().decode(SplashConfig.self, from: Data(json.utf8))
+        }
+        // In range: kept as-is.
+        XCTAssertEqual(try decode(#"{"model":"m","port":1,"decodeGap":1}"#).decodeGap, 1)
+        XCTAssertEqual(try decode(#"{"model":"m","port":1,"decodeGap":30000}"#).decodeGap, 30000)
+        // Out of range: nil, not clamped.
+        XCTAssertNil(try decode(#"{"model":"m","port":1,"decodeGap":0}"#).decodeGap)
+        XCTAssertNil(try decode(#"{"model":"m","port":1,"decodeGap":30001}"#).decodeGap)
+        XCTAssertNil(try decode(#"{"model":"m","port":1,"decodeGap":-5}"#).decodeGap)
+        // Wrong JSON type: nil, and the file still loads.
+        XCTAssertNil(try decode(#"{"model":"m","port":1,"decodeGap":"250"}"#).decodeGap)
+        XCTAssertEqual(try decode(#"{"model":"m","port":1,"decodeGap":"250"}"#).model, "m")
+    }
+
+    /// splash 1.9.0's --decode-gap passes only there, and so does a
+    /// --max-concurrent-requests above 8: older and unknown versions keep
+    /// the 500 ms default and the 8-lane cap those versions allow.
+    func testDecodeGapAndConcurrencyCapNeedSplash190() {
+        var c = SplashConfig.default
+        c.decodeGap = 250
+        for version in ["1.9.0", "1.10.0"] {
+            XCTAssertEqual(Array(c.serveArguments(launchVersion: version).suffix(2)),
+                           ["--decode-gap", "250"], version)
+        }
+        for version in [String?.none, "1.8.2", "1.8.1"] {
+            XCTAssertFalse(c.serveArguments(launchVersion: version).contains("--decode-gap"),
+                           "\(version ?? "unknown")")
+        }
+        // Out-of-range values never pass, even on 1.9.0+.
+        c.decodeGap = 0
+        XCTAssertFalse(c.serveArguments(launchVersion: "1.9.0").contains("--decode-gap"))
+        c.decodeGap = 30001
+        XCTAssertFalse(c.serveArguments(launchVersion: "1.9.0").contains("--decode-gap"))
+
+        var n = SplashConfig.default
+        n.maxConcurrentRequests = 6
+        // Up to 8 passes unchanged on any version.
+        XCTAssertEqual(Array(n.serveArguments(launchVersion: "1.8.2").suffix(2)),
+                       ["--max-concurrent-requests", "6"])
+        XCTAssertEqual(Array(n.serveArguments(launchVersion: nil).suffix(2)),
+                       ["--max-concurrent-requests", "6"])
+        n.maxConcurrentRequests = 32
+        // Above 8 only on splash 1.9.0+; older and unknown get the 8 cap.
+        XCTAssertEqual(Array(n.serveArguments(launchVersion: "1.9.0").suffix(2)),
+                       ["--max-concurrent-requests", "32"])
+        XCTAssertEqual(Array(n.serveArguments(launchVersion: "1.10.0").suffix(2)),
+                       ["--max-concurrent-requests", "32"])
+        XCTAssertEqual(Array(n.serveArguments(launchVersion: "1.8.2").suffix(2)),
+                       ["--max-concurrent-requests", "8"])
+        XCTAssertEqual(Array(n.serveArguments(launchVersion: nil).suffix(2)),
+                       ["--max-concurrent-requests", "8"])
+        n.maxConcurrentRequests = 64
+        XCTAssertEqual(Array(n.serveArguments(launchVersion: "1.9.0").suffix(2)),
+                       ["--max-concurrent-requests", "64"])
     }
 }

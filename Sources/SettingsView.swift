@@ -35,6 +35,7 @@ final class SettingsModel: ObservableObject {
     @Published var pleFileCacheMode: PleFileCacheMode
     @Published var maxConcurrentRequests: Int?
     @Published var gpuShare: Int?
+    @Published var decodeGap: String
     @Published var samplingDefaults: String
     @Published var activations: String
     @Published var verifyRows: String
@@ -117,6 +118,21 @@ final class SettingsModel: ObservableObject {
         guard (1...65535).contains(v) else { return "must be between 1 and 65535" }
         return nil
     }
+    /// The typed Prompt step time as whole milliseconds, nil when the
+    /// field is blank (splash's 500 ms default) or not a whole number.
+    var decodeGapValue: Int? {
+        let t = decodeGap.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return nil }
+        return Int(t)
+    }
+    /// Inline validation for the Prompt step time field; nil = valid.
+    var decodeGapError: String? {
+        guard !decodeGap.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        guard let v = decodeGapValue, (1...30000).contains(v) else {
+            return "must be a whole number of milliseconds, 1 to 30,000"
+        }
+        return nil
+    }
     var modelError: String? {
         modelID.isEmpty ? "is required" : nil
     }
@@ -135,6 +151,23 @@ final class SettingsModel: ObservableObject {
         guard let share else { return nil }
         return gpuShareChoices.min { abs($0 - share) < abs($1 - share) }
     }
+    /// The concurrency limits the picker offers: 1 through 8 on every Mac
+    /// (splash 1.9.0 raised the cap to 64), then 12, 16 and 24, and 32,
+    /// 48 and 64 only on a Mac with more than 36 GB of memory — each lane
+    /// costs memory for its states and arenas (splash's own app offers
+    /// 32 and 64 only there). A persisted value the list doesn't offer
+    /// (a hand-edited file) is always included, so the picker has a
+    /// matching tag; the result is sorted and duplicate-free.
+    static func concurrencyChoices(macMemoryGB: Int, current: Int?) -> [Int] {
+        var choices = Array(1...8) + [12, 16, 24]
+        if macMemoryGB > 36 {
+            choices += [32, 48, 64]
+        }
+        if let current, !choices.contains(current) {
+            choices.append(current)
+        }
+        return Array(Set(choices)).sorted()
+    }
     /// Inline validation for the Sampling defaults field; nil = valid.
     var samplingDefaultsError: String? {
         for pair in samplingDefaults.split(whereSeparator: \.isWhitespace) {
@@ -152,6 +185,7 @@ final class SettingsModel: ObservableObject {
     /// False while a field shows an error; Save is disabled then.
     var isValid: Bool {
         portError == nil && modelError == nil && samplingDefaultsError == nil
+            && decodeGapError == nil
     }
 
     /// The selected model from the list (nil while Custom is shown).
@@ -190,6 +224,7 @@ final class SettingsModel: ObservableObject {
         // doesn't offer (any 50–100); snap to the nearest offered one, as
         // the weights and grace fields below do.
         gpuShare = Self.nearestOfferedShare(config.gpuShare)
+        decodeGap = config.decodeGap.map { String($0) } ?? ""
         samplingDefaults = config.samplingDefaults ?? ""
         activations = config.activations ?? "auto"
         verifyRows = config.verifyRows ?? "auto"
@@ -272,6 +307,7 @@ final class SettingsModel: ObservableObject {
         c.pleFileCacheMode = pleFileCacheMode
         c.maxConcurrentRequests = maxConcurrentRequests
         c.gpuShare = gpuShare
+        c.decodeGap = decodeGapValue
         c.samplingDefaults = Self.blank(samplingDefaults)
         c.activations = activations == "auto" ? nil : activations
         c.verifyRows = verifyRows == "auto" ? nil : verifyRows
@@ -377,6 +413,7 @@ final class SettingsModel: ObservableObject {
         pleFileCacheMode = config.pleFileCacheMode
         maxConcurrentRequests = config.maxConcurrentRequests
         gpuShare = Self.nearestOfferedShare(config.gpuShare)
+        decodeGap = config.decodeGap.map { String($0) } ?? ""
         samplingDefaults = config.samplingDefaults ?? ""
         activations = config.activations ?? "auto"
         verifyRows = config.verifyRows ?? "auto"
@@ -640,7 +677,7 @@ struct SettingsView: View {
                     Text("fp32 (default)").tag("fp32")
                     Text("bf16").tag("bf16")
                 }
-                .help("--state-format: storage for recurrent state. fp32 (default); bf16 halves each state, so memory and the SSD cache hold about twice as many.")
+                .help("--state-format: storage for recurrent state. fp32 (default); bf16 halves each state, so memory and the SSD cache hold about twice as many. Muse Glimmer keeps no recurrent state, so it changes only its draft's.")
                 Picker("Weights", selection: $settings.weights) {
                     Text("original (default)").tag("original")
                     Text("auto").tag("auto")
@@ -649,7 +686,7 @@ struct SettingsView: View {
                 TextField("Max cache disk", text: $settings.maxCacheDisk, prompt: Text("auto (e.g. 16G; 0 = off)"))
                     .help("--max-cache-disk: SSD quota for cached KV pages and states, e.g. 16G; 0 disables the SSD cache. Blank = auto (a quarter of free space, at most 32G).")
                 Toggle("Language only", isOn: $settings.languageOnly)
-                    .help("--language-only: skip loading vision; image and PDF input is refused. Saves memory and startup time.")
+                    .help("--language-only: skip loading vision; image, PDF and video input are refused. Saves memory and startup time.")
                 Toggle("Disable Neural Engine", isOn: $settings.disableANE)
                     .help("--disable-ane: prefill on the GPU alone. By default long prompts on dense models also use the Neural Engine when that's faster.")
                 Toggle("Persistent cache", isOn: $settings.persistentCache)
@@ -667,7 +704,9 @@ struct SettingsView: View {
                 TextField("LoRA adapter directory", text: $settings.lora, prompt: Text("none (e.g. ~/adapters/my-lora)"))
                     .help("--lora (splash 1.8.1+): a local PEFT LoRA adapter directory for a Hub or local model, applied at runtime without changing its weights. Not supported on an oQh checkpoint: splash refuses the start. Blank = none.")
                 Picker("Concurrency limit", selection: $settings.maxConcurrentRequests) {
-                    ForEach(1...8, id: \.self) { n in
+                    ForEach(SettingsModel.concurrencyChoices(macMemoryGB: SettingsModel.macMemoryGB,
+                                                             current: settings.maxConcurrentRequests),
+                            id: \.self) { n in
                         if n == 4 {
                             Text("4 (default)").tag(Int?.none)
                         } else {
@@ -675,7 +714,7 @@ struct SettingsView: View {
                         }
                     }
                 }
-                .help("--max-concurrent-requests: requests the engine runs at once, 1 to 8 (default 4). More let more clients be answered together, each a little slower, and take memory for their states and arenas — where that streams more of the weights or leaves less context than four would, the start logs both.")
+                .help("--max-concurrent-requests: requests the engine runs at once, 1 to 64 (default 4). More let more clients be answered together, each a little slower, and take memory for their states and arenas — where that streams more of the weights or leaves less context than four would, the start logs both. Above 8 needs splash 1.9.0+; an older version caps it at 8. 32, 48 and 64 are offered only on a Mac with more than 36 GB of memory — each of those lanes costs memory of its own.")
                 Picker("Energy mode", selection: $settings.gpuShare) {
                     Text("Server default").tag(Int?.none)
                     Text("High Performance (100%)").tag(Int?.some(100))
@@ -683,6 +722,13 @@ struct SettingsView: View {
                     Text("Power Saver (50%)").tag(Int?.some(50))
                 }
                 .help("--gpu-share (splash 1.8.1+): the share of the time the engine keeps the GPU at work, 50 to 100. Server default (100) leaves the GPU at full tilt; below 100 each command — prefill or decode — owes a pause of its time times 100 / percent − 1, which the engine waits once 50 ms is owed, so the GPU draws less power and the fans may slow down while answers come about that much slower. The server also takes a new share live (POST /v1/gpu-share); a restart brings back the Settings value.")
+                TextField("Prompt step time", text: $settings.decodeGap, prompt: Text("500 ms default (e.g. 250)"))
+                    .help("--decode-gap (splash 1.9.0+): prompt step time in milliseconds (default 500, 1 to 30,000) — how long each step of a new prompt takes while other answers generate, and the longest each generation step between them may take, so their output pauses for about one of each. Lower keeps the output of other answers smoother but slows prompt processing; higher the reverse. Blank = the server's 500 ms default; an older splash omits the flag.")
+                if let err = settings.decodeGapError {
+                    Text("Prompt step time \(err)")
+                        .font(.system(size: 10))
+                        .foregroundColor(.orange)
+                }
             } header: {
                 Text("splash serve — parameters")
             } footer: {

@@ -203,8 +203,9 @@ final class AIHarnessTests: XCTestCase {
             XCTAssertEqual(entries[0]["contextWindow"] as? Int, 98304)
             XCTAssertEqual(entries[0]["maxTokens"] as? Int, 32768)
             XCTAssertEqual(entries[0]["input"] as? [String], ["text", "image"])
-            XCTAssertEqual((entries[0]["thinkingLevelMap"] as? [String: String])?["off"],
-                           "none")
+            // No efforts reported: the map stays {"off": "none"}, exactly.
+            XCTAssertEqual(entries[0]["thinkingLevelMap"] as? [String: String],
+                           ["off": "none"])
 
             XCTAssertEqual(
                 HarnessConnector.status(pi, connection: connection(), home: home), .connected)
@@ -217,6 +218,62 @@ final class AIHarnessTests: XCTestCase {
             XCTAssertEqual(
                 HarnessConnector.status(pi, connection: connection(), home: home), .connected)
         }
+    }
+
+    /// splash 1.9.0: /v1/models reports the served model's reasoning
+    /// efforts; pi's thinkingLevelMap offers each one the server lists,
+    /// mapped to itself, plus "off" → "none". The efforts don't affect
+    /// the status, which compares the endpoint only.
+    func testPiThinkingLevelMap() throws {
+        try withHome { home in
+            let pi = AIHarnesses.all.first { $0.id == "pi" }!
+            let models = home.appendingPathComponent(".pi/agent/models.json")
+
+            // No efforts: the map stays {"off": "none"}, exactly.
+            try HarnessConnector.connect(pi, connection: connection(), home: home)
+            XCTAssertEqual(try piThinkingMap(models), ["off": "none"])
+
+            // Every effort the server reports joins it.
+            var conn = connection()
+            conn.reasoningEfforts = ["low", "medium", "high", "xhigh", "max"]
+            try HarnessConnector.connect(pi, connection: conn, home: home)
+            XCTAssertEqual(try piThinkingMap(models),
+                           ["off": "none", "low": "low", "medium": "medium",
+                            "high": "high", "xhigh": "xhigh", "max": "max"])
+            XCTAssertEqual(
+                HarnessConnector.status(pi, connection: conn, home: home), .connected)
+        }
+    }
+
+    private func piThinkingMap(_ models: URL) throws -> [String: String]? {
+        let obj = try readJSON(models)
+        let providers = try XCTUnwrap(obj["providers"] as? [String: Any])
+        let splash = try XCTUnwrap(providers["splash"] as? [String: Any])
+        let entries = try XCTUnwrap(splash["models"] as? [[String: Any]])
+        return entries.first?["thinkingLevelMap"] as? [String: String]
+    }
+
+    /// The /v1/models → efforts parse: a missing `reasoning`, non-string
+    /// items and an empty `data` array all yield none, never a failure.
+    func testParseReasoningEfforts() throws {
+        let full = Data("""
+        {"data": [{"id": "m", "reasoning": {"thinks": true, \
+        "efforts": ["low", "medium", "high", "xhigh", "max"], "default": "high"}}]}
+        """.utf8)
+        XCTAssertEqual(StatusClient.parseReasoningEfforts(full),
+                       ["low", "medium", "high", "xhigh", "max"])
+        // Items that aren't strings are ignored, the rest survive.
+        let mixed = Data("""
+        {"data": [{"reasoning": {"efforts": ["low", 7, null, "high"]}}]}
+        """.utf8)
+        XCTAssertEqual(StatusClient.parseReasoningEfforts(mixed), ["low", "high"])
+        // No reasoning, no efforts, empty data, junk: none.
+        XCTAssertEqual(StatusClient.parseReasoningEfforts(
+            Data(#"{"data": [{"id": "m"}]}"#.utf8)), [])
+        XCTAssertEqual(StatusClient.parseReasoningEfforts(
+            Data(#"{"data": [{"reasoning": {"thinks": false}}]}"#.utf8)), [])
+        XCTAssertEqual(StatusClient.parseReasoningEfforts(Data(#"{"data": []}"#.utf8)), [])
+        XCTAssertEqual(StatusClient.parseReasoningEfforts(Data("junk".utf8)), [])
     }
 
     // MARK: - omp

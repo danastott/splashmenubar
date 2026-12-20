@@ -393,4 +393,87 @@ final class MetricsStoreTests: XCTestCase {
         XCTAssertNil(store.gpuSharePausedMs)
         XCTAssertNil(store.strictThinkingMode)
     }
+
+    /// A memory_plan carrying just the budget under test, for the
+    /// derivation tests.
+    private func budgetPlan(_ lanes: Int?, _ entries: [(Int?, Int?)]) -> StatusDoc.MemoryPlan {
+        StatusDoc.MemoryPlan(
+            device: nil, model: nil,
+            budget: StatusDoc.MemoryPlan.Budget(
+                maximum_batch_width: lanes,
+                typical_requests: entries.map {
+                    StatusDoc.MemoryPlan.Budget.Typical(context_tokens: $0.0,
+                                                        requests: $0.1) }))
+    }
+
+    /// The splash 1.9.0 memory budget lands as the "Memory fits" row's
+    /// value — and a later successful poll without it (or a restart)
+    /// clears it, like the other endpoint-derived values.
+    func testConcurrencyHoldIngestAndClear() throws {
+        let budgetJSON = """
+        {"memory_plan": {"budget": {"maximum_batch_width": 16,
+                                    "typical_requests": [
+                                      {"context_tokens": 4096, "requests": 16},
+                                      {"context_tokens": 16384, "requests": 9},
+                                      {"context_tokens": 32768, "requests": 4}]}}}
+        """
+        let store = MetricsStore()
+        func apply(_ json: String) {
+            store.apply(status: try! JSONDecoder().decode(StatusDoc.self,
+                                                           from: json.data(using: .utf8)!))
+        }
+        apply(budgetJSON)
+        let hold = try XCTUnwrap(store.concurrencyHold)
+        XCTAssertEqual(hold.lanes, 16)
+        XCTAssertEqual(hold.typical.map(\.context), [4096, 16384, 32768])
+        XCTAssertEqual(hold.typical.map(\.requests), [16, 9, 4])
+        // A successful poll without the budget (an older server) clears it.
+        apply(#"{"ready": true}"#)
+        XCTAssertNil(store.concurrencyHold)
+        // It lands again on the next report; a restart clears it too.
+        apply(budgetJSON)
+        XCTAssertNotNil(store.concurrencyHold)
+        store.resetForRestart()
+        XCTAssertNil(store.concurrencyHold)
+    }
+
+    /// The derivation behind the "Memory fits" row: shown only when the
+    /// Mac's memory runs fewer requests than the concurrency limit at some
+    /// typical context; incomplete entries are dropped; the server's order
+    /// is kept.
+    func testConcurrencyHoldDerivation() throws {
+        // Shown when at least one context holds fewer requests than the limit.
+        let hold = try XCTUnwrap(MetricsStore.concurrencyHold(
+            from: budgetPlan(16, [(4096, 16), (16384, 9), (32768, 4)])))
+        XCTAssertEqual(hold.lanes, 16)
+        XCTAssertEqual(hold.typical.map(\.context), [4096, 16384, 32768])
+        XCTAssertEqual(hold.typical.map(\.requests), [16, 9, 4])
+        // Nothing to say when memory holds every lane at every context.
+        XCTAssertNil(MetricsStore.concurrencyHold(from: budgetPlan(8, [(4096, 8), (16384, 8)])))
+        // No plan, no budget, no lane limit, no typical entries: nothing.
+        XCTAssertNil(MetricsStore.concurrencyHold(from: nil))
+        XCTAssertNil(MetricsStore.concurrencyHold(
+            from: StatusDoc.MemoryPlan(device: nil, model: nil, budget: nil)))
+        XCTAssertNil(MetricsStore.concurrencyHold(from: budgetPlan(nil, [(4096, 1)])))
+        XCTAssertNil(MetricsStore.concurrencyHold(from: budgetPlan(8, [])))
+        // Entries missing either field are dropped; the rest keep the
+        // server's order.
+        let mixed = try XCTUnwrap(MetricsStore.concurrencyHold(
+            from: budgetPlan(8, [(4096, nil), (8192, 3), (16384, 8)])))
+        XCTAssertEqual(mixed.typical.map(\.context), [8192, 16384])
+        XCTAssertEqual(mixed.typical.map(\.requests), [3, 8])
+        // Only incomplete entries: nothing left to show.
+        XCTAssertNil(MetricsStore.concurrencyHold(from: budgetPlan(8, [(4096, nil)])))
+    }
+
+    /// The token counts at typical context sizes render as round binary
+    /// K/M; odd counts fall back to the decimal rendering.
+    func testTypicalContextTokenFormatting() {
+        XCTAssertEqual(Fmt.tokens(4096), "4K")
+        XCTAssertEqual(Fmt.tokens(16384), "16K")
+        XCTAssertEqual(Fmt.tokens(32768), "32K")
+        XCTAssertEqual(Fmt.tokens(1_048_576), "1M")
+        XCTAssertEqual(Fmt.tokens(5000), "5K")
+        XCTAssertEqual(Fmt.tokens(4608), "4.6K")
+    }
 }
