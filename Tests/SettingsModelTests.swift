@@ -71,6 +71,8 @@ final class SettingsModelTests: XCTestCase {
         c.lora = "/tmp/lora"
         c.strictThinkingMode = .on
         c.pleFileCacheMode = .auto
+        c.expertFileCache = true
+        c.draftModel = "owner/draft"
         c.gpuShare = 75
         let m = SettingsModel(config: c)
         XCTAssertEqual(m.maxConcurrentRequests, 6)
@@ -86,6 +88,8 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(m.lora, "/tmp/lora")
         XCTAssertEqual(m.strictThinkingMode, .on)
         XCTAssertEqual(m.pleFileCacheMode, .auto)
+        XCTAssertTrue(m.expertFileCache)
+        XCTAssertEqual(m.draftModel, "owner/draft")
         XCTAssertEqual(m.gpuShare, 75)
         let out = m.asConfig
         XCTAssertEqual(out.maxConcurrentRequests, 6)
@@ -101,6 +105,8 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(out.lora, "/tmp/lora")
         XCTAssertEqual(out.strictThinkingMode, .on)
         XCTAssertEqual(out.pleFileCacheMode, .auto)
+        XCTAssertTrue(out.expertFileCache)
+        XCTAssertEqual(out.draftModel, "owner/draft")
         XCTAssertEqual(out.gpuShare, 75)
     }
 

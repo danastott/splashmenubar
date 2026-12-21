@@ -33,6 +33,8 @@ final class SettingsModel: ObservableObject {
     @Published var lora: String
     @Published var strictThinkingMode: StrictThinkingMode
     @Published var pleFileCacheMode: PleFileCacheMode
+    @Published var expertFileCache: Bool
+    @Published var draftModel: String
     @Published var maxConcurrentRequests: Int?
     @Published var gpuShare: Int?
     @Published var decodeGap: String
@@ -219,6 +221,8 @@ final class SettingsModel: ObservableObject {
         lora = config.lora ?? ""
         strictThinkingMode = config.strictThinkingMode
         pleFileCacheMode = config.pleFileCacheMode
+        expertFileCache = config.expertFileCache
+        draftModel = config.draftModel ?? ""
         maxConcurrentRequests = config.maxConcurrentRequests
         // A hand-edited file can carry a share the Energy mode picker
         // doesn't offer (any 50–100); snap to the nearest offered one, as
@@ -305,6 +309,8 @@ final class SettingsModel: ObservableObject {
         c.lora = Self.blank(lora)
         c.strictThinkingMode = strictThinkingMode
         c.pleFileCacheMode = pleFileCacheMode
+        c.expertFileCache = expertFileCache
+        c.draftModel = Self.blank(draftModel)
         c.maxConcurrentRequests = maxConcurrentRequests
         c.gpuShare = gpuShare
         c.decodeGap = decodeGapValue
@@ -411,6 +417,8 @@ final class SettingsModel: ObservableObject {
         lora = config.lora ?? ""
         strictThinkingMode = config.strictThinkingMode
         pleFileCacheMode = config.pleFileCacheMode
+        expertFileCache = config.expertFileCache
+        draftModel = config.draftModel ?? ""
         maxConcurrentRequests = config.maxConcurrentRequests
         gpuShare = Self.nearestOfferedShare(config.gpuShare)
         decodeGap = config.decodeGap.map { String($0) } ?? ""
@@ -666,8 +674,14 @@ struct SettingsView: View {
                     Text("int8 (default)").tag("int8")
                     Text("bf16").tag("bf16")
                     Text("4-bit (nvfp4)").tag("nvfp4")
+                    Text("4-bit (q4_gs32_zpf16)").tag("q4_gs32_zpf16")
                 }
-                .help("--kv-format: storage for the KV cache. int8 (default) uses less memory; bf16 uses more; nvfp4 (splash 1.8.0+) is the 4-bit KV Qwen4-35B-A3B was trained with, in about 0.58 times int8's memory — other models refuse it, so the flag is left off for them.")
+                .help("--kv-format: storage for the KV cache. int8 (default) uses less memory; bf16 uses more; nvfp4 (splash 1.8.0+) is the 4-bit KV Qwen4-35B-A3B was trained with, in about 0.58 times int8's memory; q4_gs32_zpf16 (splash 1.9.1+) is Muse Glimmer 1.5's 4-bit KV, 39% less memory per token across its 13 full-attention layers — its sliding-window layers stay BF16, so a short chat can use more memory than int8. Other models refuse these formats, so the flag is left off for them.")
+                if settings.kvFormat == "q4_gs32_zpf16" && !SplashModels.takesQ4KV(settings.modelID) {
+                    Text("This 4-bit KV is Muse Glimmer 1.5's — on another model the server starts on int8")
+                        .font(.system(size: 10))
+                        .foregroundColor(.orange)
+                }
                 if settings.kvFormat == "nvfp4" && !SplashModels.takesNVFP4KV(settings.modelID) {
                     Text("4-bit KV is Qwen4-35B-A3B's — on another model the server starts on int8")
                         .font(.system(size: 10))
@@ -701,6 +715,10 @@ struct SettingsView: View {
                 .help("--strict-thinking: never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Off (the default) lets a reply end whenever the model stops; Auto holds only the requests that offer tools, an agent's turns (splash 1.8.1+); On holds every thinking request — the flag alone, which splash 1.7.8+ already knows. Off and Auto pass their value only on splash 1.8.1+; on older versions the server's own default (off) applies.")
                 TextField("Loop adapter", text: $settings.loopAdapter, prompt: Text("none (e.g. OWNER/REPO:FOLDER)"))
                     .help("--loop-adapter (splash 1.7.7+; Hub 1.7.8+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. With a Hub path, splash fetches the two files into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Blank = none.")
+                TextField("Draft model", text: $settings.draftModel, prompt: Text("family default (e.g. meta-models/Muse-Glimmer-1.5-30B-INT4-assistant)"))
+                    .help("--draft-model (splash 1.9.1+): the speculative-decoding draft, a Hub repository or a local directory, in place of the family's default. Muse Glimmer's default is the publisher's BF16 assistant; meta-models/Muse-Glimmer-1.5-30B-INT4-assistant is its packed INT4 one. Blank = the default.")
+                Toggle("Expert file cache", isOn: $settings.expertFileCache)
+                    .help("--expert-file-cache on (splash 1.9.1+): a model that streams experts from the SSD reads them through the macOS file cache during decode. Repeated reads can be faster, but a cache miss can take longer. The cached pages count toward system memory outside Max memory, and macOS reclaims them under pressure. Off by default.")
                 TextField("LoRA adapter directory", text: $settings.lora, prompt: Text("none (e.g. ~/adapters/my-lora)"))
                     .help("--lora (splash 1.8.1+): a local PEFT LoRA adapter directory for a Hub or local model, applied at runtime without changing its weights. Not supported on an oQh checkpoint: splash refuses the start. Blank = none.")
                 Picker("Concurrency limit", selection: $settings.maxConcurrentRequests) {

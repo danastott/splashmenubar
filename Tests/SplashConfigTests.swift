@@ -826,4 +826,74 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertEqual(Array(n.serveArguments(launchVersion: "1.9.0").suffix(2)),
                        ["--max-concurrent-requests", "64"])
     }
+
+    /// splash 1.9.1's 4-bit KV is Muse Glimmer 1.5's: it passes only on a
+    /// Muse build and only on 1.9.1+, since older and unknown versions
+    /// don't know the value and other models refuse it.
+    func testQ4KVNeedsMuseGlimmerAndSplash191() {
+        var c = SplashConfig.default
+        c.model = "meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K"
+        c.kvFormat = "q4_gs32_zpf16"
+        for version in ["1.9.1", "1.10.0"] {
+            let a = c.serveArguments(launchVersion: version)
+            XCTAssertEqual(a[a.firstIndex(of: "--kv-format")! + 1], "q4_gs32_zpf16", version)
+        }
+        c.model = "mlx-community/Muse-Glimmer-1.5-30B-MLX-4bit"
+        XCTAssertTrue(c.serveArguments(launchVersion: "1.9.1").contains("q4_gs32_zpf16"))
+        for version in [String?.none, "1.9.0"] {
+            XCTAssertFalse(c.serveArguments(launchVersion: version).contains("--kv-format"),
+                           "\(version ?? "unknown")")
+        }
+        // Another model starts on int8 even on 1.9.1.
+        c.model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
+        XCTAssertFalse(c.serveArguments(launchVersion: "1.9.1").contains("--kv-format"))
+        // nvfp4 is still Qwen4's alone.
+        c.kvFormat = "nvfp4"
+        XCTAssertTrue(c.serveArguments(launchVersion: "1.9.1").contains("nvfp4"))
+        c.model = "meta-models/Muse-Glimmer-1.5-30B"
+        XCTAssertFalse(c.serveArguments(launchVersion: "1.9.1").contains("--kv-format"))
+    }
+
+    /// --expert-file-cache on and --draft-model pass only on splash 1.9.1+;
+    /// the off default and a blank draft pass nothing.
+    func testExpertFileCacheAndDraftModelNeedSplash191() {
+        var c = SplashConfig.default
+        c.expertFileCache = true
+        c.draftModel = "  meta-models/Muse-Glimmer-1.5-30B-INT4-assistant "
+        let a = c.serveArguments(launchVersion: "1.9.1")
+        XCTAssertEqual(a[a.firstIndex(of: "--expert-file-cache")! + 1], "on")
+        XCTAssertEqual(a[a.firstIndex(of: "--draft-model")! + 1],
+                       "meta-models/Muse-Glimmer-1.5-30B-INT4-assistant")
+        for version in [String?.none, "1.9.0"] {
+            let old = c.serveArguments(launchVersion: version)
+            XCTAssertFalse(old.contains("--expert-file-cache"), "\(version ?? "unknown")")
+            XCTAssertFalse(old.contains("--draft-model"), "\(version ?? "unknown")")
+        }
+        let d = SplashConfig.default.serveArguments(launchVersion: "1.9.1")
+        XCTAssertFalse(d.contains("--expert-file-cache"))
+        XCTAssertFalse(d.contains("--draft-model"))
+        c.draftModel = "   "
+        XCTAssertFalse(c.serveArguments(launchVersion: "1.9.1").contains("--draft-model"))
+    }
+
+    /// The new keys round-trip through JSON and an older file without them
+    /// loads at the defaults; a wrong type falls back instead of failing.
+    func testExpertFileCacheAndDraftModelCodable() throws {
+        var c = SplashConfig.default
+        c.expertFileCache = true
+        c.draftModel = "owner/draft"
+        let back = try JSONDecoder().decode(SplashConfig.self,
+                                            from: JSONEncoder().encode(c))
+        XCTAssertTrue(back.expertFileCache)
+        XCTAssertEqual(back.draftModel, "owner/draft")
+        let old = try JSONDecoder().decode(SplashConfig.self,
+                                           from: Data(#"{"model":"m","port":1}"#.utf8))
+        XCTAssertFalse(old.expertFileCache)
+        XCTAssertNil(old.draftModel)
+        let bad = try JSONDecoder().decode(
+            SplashConfig.self,
+            from: Data(#"{"model":"m","port":1,"expertFileCache":"yes","draftModel":5}"#.utf8))
+        XCTAssertFalse(bad.expertFileCache)
+        XCTAssertNil(bad.draftModel)
+    }
 }
