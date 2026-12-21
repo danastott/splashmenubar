@@ -262,6 +262,13 @@ enum SplashModels {
         id.lowercased().contains("qwen4-35b-a3b")
     }
 
+    /// Whether `id` is a Muse Glimmer 1.5 build, the model whose KV splash
+    /// 1.9.1+ can store as 4-bit (`--kv-format q4_gs32_zpf16`), from a GGUF
+    /// or a checkpoint; other models refuse the format.
+    static func takesQ4KV(_ id: String) -> Bool {
+        id.lowercased().contains("muse-glimmer-1.5")
+    }
+
     /// Scans the cache once: on-disk size of each downloaded model id, plus
     /// any other GGUF variants of the catalog's repos found there.
     static func scan() -> (sizes: [String: Int64], extras: [KnownModel]) {

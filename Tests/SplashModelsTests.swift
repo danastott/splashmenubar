@@ -203,6 +203,15 @@ final class SplashModelsTests: XCTestCase {
         }
     }
 
+    /// splash 1.9.1's 4-bit KV is Muse Glimmer 1.5's alone, GGUF or checkpoint.
+    func testTakesQ4KVIsMuseGlimmerOnly() {
+        XCTAssertTrue(SplashModels.takesQ4KV("meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K"))
+        XCTAssertTrue(SplashModels.takesQ4KV("meta-models/Muse-Glimmer-1.5-30B"))
+        XCTAssertTrue(SplashModels.takesQ4KV("mlx-community/Muse-Glimmer-1.5-30B-MLX-4bit"))
+        XCTAssertFalse(SplashModels.takesQ4KV("unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"))
+        XCTAssertFalse(SplashModels.takesQ4KV("unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M"))
+    }
+
     /// The 4-bit KV is Qwen4-35B-A3B's alone: splash 1.9.0's Muse Glimmer
     /// refuses the format like every other model.
     func testTakesNVFP4KVIsQwen4Only() {

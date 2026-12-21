@@ -122,7 +122,7 @@ struct SplashConfig: Codable, Equatable {
     var idleRelease: String?    // --idle-release, e.g. "off" (default 10m)
     var maxContext: String?     // --max-context, e.g. "100K"
     var languageOnly: Bool = false      // --language-only
-    var kvFormat: String?       // --kv-format: "int8" (default) | "bf16" | "nvfp4" (Qwen4-35B-A3B's 4-bit KV, splash 1.8.0+)
+    var kvFormat: String?       // --kv-format: "int8" (default) | "bf16" | "nvfp4" (Qwen4-35B-A3B's 4-bit KV, splash 1.8.0+) | "q4_gs32_zpf16" (Muse Glimmer 1.5's 4-bit KV, splash 1.9.1+)
     var stateFormat: String?    // --state-format: "fp32" (default) | "bf16"
     var disableANE: Bool = false        // --disable-ane
     var maxCacheDisk: String?   // --max-cache-disk, e.g. "16G" ("0" turns it off)
@@ -130,6 +130,14 @@ struct SplashConfig: Codable, Equatable {
     /// --ple-file-cache (splash 1.8.0+ on; the off/auto values 1.8.1+): read
     /// an MLX checkpoint's streamed PLE table through the macOS file cache.
     var pleFileCacheMode: PleFileCacheMode = .off
+    /// --expert-file-cache on (splash 1.9.1+): a model that streams experts
+    /// from the SSD reads them through the macOS file cache during decode.
+    /// Off is the server's default and leaves the flag out.
+    var expertFileCache: Bool = false
+    /// --draft-model (splash 1.9.1+): a Hub repository or local directory
+    /// for the speculative-decoding draft, e.g. Muse Glimmer's packed INT4
+    /// assistant; nil = the family's default draft.
+    var draftModel: String?
     /// --max-concurrent-requests: requests the engine runs at once,
     /// 1–64 (nil = the server's default, 4). splash 1.9.0 raised the cap
     /// from 8; older or unknown versions refuse more than 8, so they get
@@ -339,6 +347,8 @@ struct SplashConfig: Codable, Equatable {
          lora: String? = nil,
          strictThinkingMode: StrictThinkingMode = .off,
          pleFileCacheMode: PleFileCacheMode = .off,
+         expertFileCache: Bool = false,
+         draftModel: String? = nil,
          pinModelVersion: Bool = false,
          refreshInterval: Double = 2,
          graphMinutes: Int = 5,
@@ -392,6 +402,8 @@ struct SplashConfig: Codable, Equatable {
         self.lora = lora
         self.strictThinkingMode = strictThinkingMode
         self.pleFileCacheMode = pleFileCacheMode
+        self.expertFileCache = expertFileCache
+        self.draftModel = draftModel
         self.pinModelVersion = pinModelVersion
         self.refreshInterval = refreshInterval
         self.graphMinutes = graphMinutes
@@ -491,6 +503,15 @@ struct SplashConfig: Codable, Equatable {
             pleFileCacheMode = ((try? legacy.decodeIfPresent(Bool.self,
                                                              forKey: .pleFileCache)) ?? false)
                 ? .on : .off
+        }
+        expertFileCache = (try? c.decodeIfPresent(Bool.self, forKey: .expertFileCache)) ?? false
+        // The draft is a hand-editable repository or path: trimmed, blank
+        // (or a wrong JSON type) = the family's default.
+        if let raw = try? c.decodeIfPresent(String.self, forKey: .draftModel) {
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            draftModel = trimmed.isEmpty ? nil : trimmed
+        } else {
+            draftModel = nil
         }
         pinModelVersion = try c.decodeIfPresent(Bool.self, forKey: .pinModelVersion) ?? false
         let interval = try c.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 2
@@ -618,7 +639,9 @@ struct SplashConfig: Codable, Equatable {
     /// splash 1.9.0's `--decode-gap` passes only there (older and unknown
     /// versions keep the 500 ms default), and so does a
     /// `--max-concurrent-requests` above 8: those versions refuse more
-    /// than 8, so they get the 8 cap instead.
+    /// than 8, so they get the 8 cap instead. splash 1.9.1's
+    /// `--kv-format q4_gs32_zpf16` (Muse Glimmer 1.5 only),
+    /// `--expert-file-cache on` and `--draft-model` pass only on 1.9.1+.
     func serveArguments(launchVersion: String?) -> [String] {
         var args = ["splash", "serve", "--model", model, "--port", String(port)]
         if let v = clean(maxMemory) { args += ["--max-memory", v] }
@@ -629,9 +652,21 @@ struct SplashConfig: Codable, Equatable {
         // refuses a start with it on any other model, so a 4-bit choice
         // made there leaves the command line of every other model, which
         // starts on int8 (splash 1.8.0+).
-        if let v = clean(kvFormat),
-           v.lowercased() != "nvfp4" || SplashModels.takesNVFP4KV(model) {
-            args += ["--kv-format", v]
+        // q4_gs32_zpf16 is Muse Glimmer 1.5's 4-bit KV (splash 1.9.1+):
+        // older and unknown versions don't know the value, and other
+        // models refuse it, so both start on int8.
+        if let v = clean(kvFormat) {
+            switch v.lowercased() {
+            case "nvfp4":
+                if SplashModels.takesNVFP4KV(model) { args += ["--kv-format", v] }
+            case "q4_gs32_zpf16":
+                if SplashVersion.isAtLeast(launchVersion, "1.9.1"),
+                   SplashModels.takesQ4KV(model) {
+                    args += ["--kv-format", v]
+                }
+            default:
+                args += ["--kv-format", v]
+            }
         }
         if let v = clean(stateFormat) { args += ["--state-format", v] }
         if disableANE { args.append("--disable-ane") }
@@ -665,6 +700,16 @@ struct SplashConfig: Codable, Equatable {
             if SplashVersion.isAtLeast(launchVersion, "1.8.1") {
                 args += ["--ple-file-cache", pleFileCacheMode.rawValue]
             }
+        }
+        // --expert-file-cache (splash 1.9.1+): off by default, so only on
+        // passes; a model that doesn't stream experts ignores it.
+        if expertFileCache, SplashVersion.isAtLeast(launchVersion, "1.9.1") {
+            args += ["--expert-file-cache", "on"]
+        }
+        // --draft-model (splash 1.9.1+): the packed INT4 assistant of
+        // Muse Glimmer arrived with it.
+        if SplashVersion.isAtLeast(launchVersion, "1.9.1"), let v = clean(draftModel) {
+            args += ["--draft-model", v]
         }
         if persistentCache { args.append("--persistent-cache") }
         // splash 1.9.0 raised the concurrency cap from 8 to 64; older and

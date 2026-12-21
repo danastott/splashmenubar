@@ -2319,13 +2319,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Whether two configs differ in a version-gated option (splash 1.8.1's,
-    /// 1.8.2's `--shutdown-timeout 0`, and splash 1.9.0's `--decode-gap`
-    /// and a `--max-concurrent-requests` above 8) — the fields whose
+    /// 1.8.2's `--shutdown-timeout 0`, splash 1.9.0's `--decode-gap`
+    /// and a `--max-concurrent-requests` above 8, and splash 1.9.1's
+    /// `--kv-format q4_gs32_zpf16`, `--expert-file-cache` and
+    /// `--draft-model`) — the fields whose
     /// arguments depend on the launch version. A change confined to them
     /// is exactly what the unresolved-version comparison can't see.
     private static func gatedOptionsDiffer(_ a: SplashConfig, _ b: SplashConfig) -> Bool {
         a.strictThinkingMode != b.strictThinkingMode
             || a.pleFileCacheMode != b.pleFileCacheMode
+            || a.kvFormat != b.kvFormat
+            || a.expertFileCache != b.expertFileCache
+            || a.draftModel != b.draftModel
             || a.gpuShare != b.gpuShare
             || a.lora != b.lora
             || a.shutdownTimeout != b.shutdownTimeout
