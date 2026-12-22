@@ -296,9 +296,18 @@ struct SplashConfig: Codable, Equatable {
     static let maxGraphSamples = Int(Double(graphMinutesChoices.max()! * 60)
                                      / refreshIntervalChoices.min()!)
 
-    /// How many of the latest samples the graph plots.
+    /// How many of the latest samples the graph plots. Total over any
+    /// stored values (the memberwise init skips load()'s sanitizing): the
+    /// interval and span clamp to the pickers' ranges, as sanitize does, so
+    /// a zero interval can't turn the division into `Int(+inf)`.
     var graphSampleWindow: Int {
-        max(2, Int((Double(graphMinutes * 60) / refreshInterval).rounded()))
+        let interval = refreshInterval.isNaN
+            ? 2
+            : min(max(refreshInterval, Self.refreshIntervalChoices.min()!),
+                  Self.refreshIntervalChoices.max()!)
+        let minutes = min(max(graphMinutes, Self.graphMinutesChoices.min()!),
+                          Self.graphMinutesChoices.max()!)
+        return max(2, Int((Double(minutes * 60) / interval).rounded()))
     }
 
     static let `default` = SplashConfig(
@@ -440,18 +449,22 @@ struct SplashConfig: Codable, Equatable {
         // The legacy Bool keys live in their own container over the same
         // JSON object: no stored properties stand behind them anymore.
         let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
+        // Only model and port are required. Every other field is read
+        // leniently (decodeLenient): a wrong JSON type for one setting
+        // reads as its default instead of failing the whole decode and
+        // quarantining a file that is otherwise fine.
         model = try c.decode(String.self, forKey: .model)
         port = try c.decode(Int.self, forKey: .port)
-        maxMemory = try c.decodeIfPresent(String.self, forKey: .maxMemory)
-        idleRelease = try c.decodeIfPresent(String.self, forKey: .idleRelease)
-        maxContext = try c.decodeIfPresent(String.self, forKey: .maxContext)
-        languageOnly = try c.decodeIfPresent(Bool.self, forKey: .languageOnly) ?? false
-        kvFormat = try c.decodeIfPresent(String.self, forKey: .kvFormat)
-        stateFormat = try c.decodeIfPresent(String.self, forKey: .stateFormat)
-        disableANE = try c.decodeIfPresent(Bool.self, forKey: .disableANE) ?? false
-        maxCacheDisk = try c.decodeIfPresent(String.self, forKey: .maxCacheDisk)
-        persistentCache = try c.decodeIfPresent(Bool.self, forKey: .persistentCache) ?? false
-        maxConcurrentRequests = try c.decodeIfPresent(Int.self, forKey: .maxConcurrentRequests)
+        maxMemory = c.decodeLenient(String.self, forKey: .maxMemory)
+        idleRelease = c.decodeLenient(String.self, forKey: .idleRelease)
+        maxContext = c.decodeLenient(String.self, forKey: .maxContext)
+        languageOnly = c.decodeLenient(Bool.self, forKey: .languageOnly) ?? false
+        kvFormat = c.decodeLenient(String.self, forKey: .kvFormat)
+        stateFormat = c.decodeLenient(String.self, forKey: .stateFormat)
+        disableANE = c.decodeLenient(Bool.self, forKey: .disableANE) ?? false
+        maxCacheDisk = c.decodeLenient(String.self, forKey: .maxCacheDisk)
+        persistentCache = c.decodeLenient(Bool.self, forKey: .persistentCache) ?? false
+        maxConcurrentRequests = c.decodeLenient(Int.self, forKey: .maxConcurrentRequests)
         // A hand-edited file can carry any number: only splash's 50–100 is
         // a share it accepts, and anything else — out of range or a wrong
         // JSON type — reads as nil (the server's default) rather than
@@ -464,17 +477,17 @@ struct SplashConfig: Codable, Equatable {
         // 500 ms default) rather than quarantining the file.
         decodeGap = (try? c.decodeIfPresent(Int.self, forKey: .decodeGap))
             .flatMap { (1...30000).contains($0) ? $0 : nil }
-        samplingDefaults = try c.decodeIfPresent(String.self, forKey: .samplingDefaults)
-        activations = try c.decodeIfPresent(String.self, forKey: .activations)
-        verifyRows = try c.decodeIfPresent(String.self, forKey: .verifyRows)
-        cachedStates = try c.decodeIfPresent(String.self, forKey: .cachedStates)
-        recalibrateANE = try c.decodeIfPresent(Bool.self, forKey: .recalibrateANE) ?? false
-        weights = try c.decodeIfPresent(String.self, forKey: .weights)
+        samplingDefaults = c.decodeLenient(String.self, forKey: .samplingDefaults)
+        activations = c.decodeLenient(String.self, forKey: .activations)
+        verifyRows = c.decodeLenient(String.self, forKey: .verifyRows)
+        cachedStates = c.decodeLenient(String.self, forKey: .cachedStates)
+        recalibrateANE = c.decodeLenient(Bool.self, forKey: .recalibrateANE) ?? false
+        weights = c.decodeLenient(String.self, forKey: .weights)
         // A hand-edited file can carry any number: clamp to splash's 0–15.
-        shutdownTimeout = try c.decodeIfPresent(Int.self, forKey: .shutdownTimeout)
+        shutdownTimeout = c.decodeLenient(Int.self, forKey: .shutdownTimeout)
             .map { min(max($0, 0), 15) }
-        cacheHistorySpacing = try c.decodeIfPresent(String.self, forKey: .cacheHistorySpacing)
-        loopAdapter = try c.decodeIfPresent(String.self, forKey: .loopAdapter)
+        cacheHistorySpacing = c.decodeLenient(String.self, forKey: .cacheHistorySpacing)
+        loopAdapter = c.decodeLenient(String.self, forKey: .loopAdapter)
         // The LoRA directory is a hand-editable path: trimmed, blank (or a
         // wrong JSON type) = none.
         if let raw = try? c.decodeIfPresent(String.self, forKey: .lora) {
@@ -513,39 +526,39 @@ struct SplashConfig: Codable, Equatable {
         } else {
             draftModel = nil
         }
-        pinModelVersion = try c.decodeIfPresent(Bool.self, forKey: .pinModelVersion) ?? false
-        let interval = try c.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 2
+        pinModelVersion = c.decodeLenient(Bool.self, forKey: .pinModelVersion) ?? false
+        let interval = c.decodeLenient(Double.self, forKey: .refreshInterval) ?? 2
         refreshInterval = min(max(interval, 0.25), 60)
-        let minutes = try c.decodeIfPresent(Int.self, forKey: .graphMinutes) ?? 5
+        let minutes = c.decodeLenient(Int.self, forKey: .graphMinutes) ?? 5
         graphMinutes = min(max(minutes, 1), Self.graphMinutesChoices.max()!)
-        adaptivePolling = try c.decodeIfPresent(Bool.self, forKey: .adaptivePolling) ?? true
+        adaptivePolling = c.decodeLenient(Bool.self, forKey: .adaptivePolling) ?? true
         // A hand-edited file can carry a value the app doesn't know;
         // try? falls back to the default rather than quarantining the file.
         menuBarDisplay = (try? c.decodeIfPresent(MenuBarDisplayMode.self, forKey: .menuBarDisplay)) ?? .speed
-        autoRestart = try c.decodeIfPresent(Bool.self, forKey: .autoRestart) ?? false
-        startServerOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .startServerOnLaunch) ?? false
-        launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
-        checkForUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdates) ?? true
-        notifications = try c.decodeIfPresent([String: Bool].self, forKey: .notifications) ?? [:]
-        panelPinned = try c.decodeIfPresent(Bool.self, forKey: .panelPinned) ?? false
-        pinnedPanelTopLeft = try c.decodeIfPresent(PanelTopLeft.self, forKey: .pinnedPanelTopLeft)
+        autoRestart = c.decodeLenient(Bool.self, forKey: .autoRestart) ?? false
+        startServerOnLaunch = c.decodeLenient(Bool.self, forKey: .startServerOnLaunch) ?? false
+        launchAtLogin = c.decodeLenient(Bool.self, forKey: .launchAtLogin) ?? false
+        checkForUpdates = c.decodeLenient(Bool.self, forKey: .checkForUpdates) ?? true
+        notifications = c.decodeLenient([String: Bool].self, forKey: .notifications) ?? [:]
+        panelPinned = c.decodeLenient(Bool.self, forKey: .panelPinned) ?? false
+        pinnedPanelTopLeft = c.decodeLenient(PanelTopLeft.self, forKey: .pinnedPanelTopLeft)
         theme = (try? c.decodeIfPresent(UITheme.self, forKey: .theme)) ?? .system
         temperatureUnit = (try? c.decodeIfPresent(TemperatureUnit.self, forKey: .temperatureUnit)) ?? .system
-        gaugeColors = try c.decodeIfPresent([String: String].self, forKey: .gaugeColors) ?? [:]
+        gaugeColors = c.decodeLenient([String: String].self, forKey: .gaugeColors) ?? [:]
         // Files from before the sections were collapsible load expanded and
         // shown (the unshipped single stats-flag build's key is ignored).
-        gaugesExpanded = try c.decodeIfPresent(Bool.self, forKey: .gaugesExpanded) ?? true
-        graphExpanded = try c.decodeIfPresent(Bool.self, forKey: .graphExpanded) ?? true
-        lastRequestExpanded = try c.decodeIfPresent(Bool.self, forKey: .lastRequestExpanded) ?? true
-        loadExpanded = try c.decodeIfPresent(Bool.self, forKey: .loadExpanded) ?? true
-        todayExpanded = try c.decodeIfPresent(Bool.self, forKey: .todayExpanded) ?? true
-        serverExpanded = try c.decodeIfPresent(Bool.self, forKey: .serverExpanded) ?? true
-        gaugesShown = try c.decodeIfPresent(Bool.self, forKey: .gaugesShown) ?? true
-        graphShown = try c.decodeIfPresent(Bool.self, forKey: .graphShown) ?? true
-        lastRequestShown = try c.decodeIfPresent(Bool.self, forKey: .lastRequestShown) ?? true
-        loadShown = try c.decodeIfPresent(Bool.self, forKey: .loadShown) ?? true
-        todayShown = try c.decodeIfPresent(Bool.self, forKey: .todayShown) ?? true
-        serverShown = try c.decodeIfPresent(Bool.self, forKey: .serverShown) ?? true
+        gaugesExpanded = c.decodeLenient(Bool.self, forKey: .gaugesExpanded) ?? true
+        graphExpanded = c.decodeLenient(Bool.self, forKey: .graphExpanded) ?? true
+        lastRequestExpanded = c.decodeLenient(Bool.self, forKey: .lastRequestExpanded) ?? true
+        loadExpanded = c.decodeLenient(Bool.self, forKey: .loadExpanded) ?? true
+        todayExpanded = c.decodeLenient(Bool.self, forKey: .todayExpanded) ?? true
+        serverExpanded = c.decodeLenient(Bool.self, forKey: .serverExpanded) ?? true
+        gaugesShown = c.decodeLenient(Bool.self, forKey: .gaugesShown) ?? true
+        graphShown = c.decodeLenient(Bool.self, forKey: .graphShown) ?? true
+        lastRequestShown = c.decodeLenient(Bool.self, forKey: .lastRequestShown) ?? true
+        loadShown = c.decodeLenient(Bool.self, forKey: .loadShown) ?? true
+        todayShown = c.decodeLenient(Bool.self, forKey: .todayShown) ?? true
+        serverShown = c.decodeLenient(Bool.self, forKey: .serverShown) ?? true
     }
 
     /// The user-picked color for a gauge, parsed from its stored hex; nil =
@@ -568,16 +581,30 @@ struct SplashConfig: Codable, Equatable {
     /// instead of being silently discarded) and `warning` says why the
     /// defaults are in use — the caller surfaces it.
     static func load() -> (config: SplashConfig, warning: String?) {
-        guard let data = try? Data(contentsOf: configURL) else {
+        let data: Data
+        do {
+            data = try Data(contentsOf: configURL)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return (.default, nil)   // no file yet: first launch
+        } catch {
+            // The file exists but can't be read (permissions, I/O): that is
+            // not a first launch, so the user is told and the file is set
+            // aside rather than silently replaced by the defaults.
+            return (.default, unreadableWarning(moved: quarantineCorruptConfig()))
         }
         guard let raw = try? JSONDecoder().decode(SplashConfig.self, from: data) else {
-            quarantineCorruptConfig()
-            return (.default,
-                    "Saved settings could not be read, so the defaults are in use. "
-                    + "The unreadable file was moved to ~/.splashmenubar.json.bak.")
+            return (.default, unreadableWarning(moved: quarantineCorruptConfig()))
         }
         return (sanitize(raw), nil)
+    }
+
+    /// The load warning; claims the move only when it happened.
+    private static func unreadableWarning(moved: Bool) -> String {
+        "Saved settings could not be read, so the defaults are in use. "
+            + (moved
+               ? "The unreadable file was moved to ~/.splashmenubar.json.bak."
+               : "The unreadable file could not be moved aside and will be "
+                 + "replaced by the next change.")
     }
 
     /// The file is hand-editable, so valid JSON can still carry out-of-range
@@ -599,12 +626,12 @@ struct SplashConfig: Codable, Equatable {
     }
 
     /// Moves an unreadable config out of the way; a newer corrupt file
-    /// replaces an older .bak.
-    private static func quarantineCorruptConfig() {
+    /// replaces an older .bak. `false` when the move didn't happen.
+    private static func quarantineCorruptConfig() -> Bool {
         let fm = FileManager.default
         let bak = configURL.deletingPathExtension().appendingPathExtension("json.bak")
         try? fm.removeItem(at: bak)
-        try? fm.moveItem(at: configURL, to: bak)
+        return (try? fm.moveItem(at: configURL, to: bak)) != nil
     }
 
     /// Writes the config to disk (atomically, so a crash mid-write can't
@@ -615,7 +642,12 @@ struct SplashConfig: Codable, Equatable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
-            try encoder.encode(self).write(to: Self.configURL, options: .atomic)
+            // saveError is transient state, not a setting: a copy without it
+            // is what the synthesized encoding sees, so a failed save never
+            // leaves its message in the next successful file.
+            var persisted = self
+            persisted.saveError = nil
+            try encoder.encode(persisted).write(to: Self.configURL, options: .atomic)
             saveError = nil
             return true
         } catch {
@@ -715,8 +747,8 @@ struct SplashConfig: Codable, Equatable {
         // splash 1.9.0 raised the concurrency cap from 8 to 64; older and
         // unknown versions refuse more than 8, so they get the cap.
         if let n = maxConcurrentRequests {
-            let limit = SplashVersion.isAtLeast(launchVersion, "1.9.0") ? n : min(n, 8)
-            args += ["--max-concurrent-requests", String(limit)]
+            let cap = SplashVersion.isAtLeast(launchVersion, "1.9.0") ? 64 : 8
+            args += ["--max-concurrent-requests", String(min(max(n, 1), cap))]
         }
         // --decode-gap (splash 1.9.0+): the prompt step time; older and
         // unknown versions keep the server's 500 ms default.
@@ -744,7 +776,7 @@ struct SplashConfig: Codable, Equatable {
         // 0 (stop at once) starts only on splash 1.8.2+; 1.8.1 and earlier
         // failed at startup with it, and an unknown version is treated the
         // same, so those leave the flag out and drain for the default 5 s.
-        if let n = shutdownTimeout,
+        if let n = shutdownTimeout.map({ min(max($0, 0), 15) }),
            n > 0 || SplashVersion.isAtLeast(launchVersion, "1.8.2") {
             args += ["--shutdown-timeout", String(n)]
         }
@@ -768,8 +800,16 @@ struct SplashConfig: Codable, Equatable {
     /// out and the server drains for 5 s, and the longer grace costs
     /// nothing on a server that really stops at once.
     var stopGraceSeconds: TimeInterval {
-        let drain = shutdownTimeout.flatMap { $0 > 0 ? $0 : nil } ?? 5
+        let drain = shutdownTimeout.map { min($0, 15) }.flatMap { $0 > 0 ? $0 : nil } ?? 5
         return max(5, Double(drain) + 2)
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// The value for `key`, or nil when it is absent or not of type `T`:
+    /// unlike `decodeIfPresent`, a wrong JSON type doesn't throw.
+    func decodeLenient<T: Decodable>(_ type: T.Type, forKey key: Key) -> T? {
+        try? decodeIfPresent(type, forKey: key)
     }
 }
 
@@ -811,7 +851,8 @@ final class SplashProcess {
     /// Bumped on every start; output still arriving from an older child is
     /// dropped instead of being attributed to the new one.
     private var generation = 0
-    /// Set while restart(with:) waits for an external server to exit before
+    /// Set while a restart waits for the old server — an external one, or
+    /// the leftovers of our own child's engine tree — to be gone before
     /// starting ours; Stop clears it so that start never happens.
     private var externalRestartToken: UUID?
     /// Unexpected exits in a row that auto-restart is covering; a manual
@@ -864,7 +905,25 @@ final class SplashProcess {
     var onState: ((SplashState) -> Void)?
 
     func start(_ config: SplashConfig, manual: Bool = true) {
-        guard proc == nil else { return }
+        if let old = proc {
+            guard !old.isRunning else { return }
+            // The child already exited but its termination handler hasn't
+            // run yet (it ignores a proc that was replaced): retire the
+            // child here, engine tree included, and start once that's done
+            // — rather than dropping this start. launchToken lets Stop
+            // cancel the wait, as it cancels the version lookup.
+            teardown()
+            pendingRestart = false
+            let token = UUID()
+            launchToken = token
+            setState(.starting)
+            killRecordedEngineTree { [weak self] in
+                guard let self, self.launchToken == token else { return }
+                self.launchToken = nil
+                self.start(config, manual: manual)
+            }
+            return
+        }
         externalRestartToken = nil
         autoRestartToken = nil
         if manual { autoRestartStreak = 0 }
@@ -933,11 +992,26 @@ final class SplashProcess {
                 if restart {
                     // A user-initiated restart: start the new child (with the
                     // config restart(with:) already stored in lastConfig),
-                    // even though this one was killed on purpose.
-                    self.start(self.lastConfig)
+                    // even though this one was killed on purpose — once the
+                    // old engine tree is gone, or the new engine would run
+                    // beside a surviving one. The token lets Stop cancel the
+                    // wait.
+                    let token = UUID()
+                    self.externalRestartToken = token
+                    self.killRecordedEngineTree { [weak self] in
+                        guard let self, self.externalRestartToken == token,
+                              self.proc == nil else { return }
+                        self.externalRestartToken = nil
+                        self.start(self.lastConfig)
+                    }
                     return
                 }
                 if self.intentionalStop {
+                    // The wrapper is gone: an engine it left behind is an
+                    // orphan, so the snapshot is used here too — a Stop
+                    // whose wrapper exited before or during its own sweep
+                    // would otherwise leave it holding GPU/RAM.
+                    self.killRecordedEngineTree()
                     self.setState(.stopped)
                     return
                 }
@@ -949,9 +1023,9 @@ final class SplashProcess {
                 // already be reparented to launchd, where nothing can find
                 // it. Kill the tree the sweep recorded while the wrapper
                 // was alive before anything spawns a replacement — whether
-                // that is an auto-restart (which would otherwise double
-                // GPU/RAM behind it) or a later manual Start.
-                self.killRecordedEngineTree()
+                // that is an auto-restart (which waits for the kill to
+                // finish, or it would double GPU/RAM behind the engine) or
+                // a later manual Start.
                 // Schedule the restart before announcing the crash: the
                 // crash banner's guard checks autoRestartScheduled as
                 // .crashed is delivered, and announcing first would banner
@@ -960,6 +1034,8 @@ final class SplashProcess {
                 if self.lastConfig.autoRestart,
                    self.autoRestartStreak < Self.maxAutoRestarts {
                     self.maybeScheduleAutoRestart()
+                } else {
+                    self.killRecordedEngineTree()
                 }
                 self.setState(.crashed(info))
             }
@@ -1040,22 +1116,34 @@ final class SplashProcess {
     /// auto-restart replacement would spawn a SECOND engine, doubling
     /// GPU/RAM. Every pid is re-identified as splash before it is
     /// signalled (a recycled pid is left alone), and the escalation reuses
-    /// killAfterGrace. The SIGTERM goes out well before the replacement
-    /// spawns (auto-restart waits at least 2 s plus its probe). Off the
-    /// main thread: the kill blocks.
-    private func killRecordedEngineTree() {
+    /// killAfterGrace. The kill blocks, so it runs off the main thread;
+    /// `then` runs on the main thread once the engines are gone (at once
+    /// when there is nothing to kill) — a replacement waits for it, since
+    /// the SIGTERM→SIGKILL grace can outlast any fixed restart delay.
+    private func killRecordedEngineTree(then: (() -> Void)? = nil) {
         engineTreeLock.lock()
         let pids = Array(engineTreePids)
         engineTreePids.removeAll()
         engineTreeLock.unlock()
-        guard !pids.isEmpty else { return }
+        guard !pids.isEmpty else {
+            then?()
+            return
+        }
         let grace = lastConfig.stopGraceSeconds
         DispatchQueue.global(qos: .utility).async {
-            let alive = pids.filter { kill($0, 0) == 0 && Self.isSplashProcess($0) }
-            guard !alive.isEmpty else { return }
-            for pid in alive { kill(pid, SIGTERM) }
-            Self.killAfterGrace(alive, grace: grace)
+            Self.terminateSurvivors(pids, grace: grace)
+            if let then { DispatchQueue.main.async(execute: then) }
         }
+    }
+
+    /// SIGTERMs whichever of `pids` are still alive and still splash (a pid
+    /// recycled by something else is left alone), then escalates with
+    /// killAfterGrace. Blocks; call off the main thread.
+    private static func terminateSurvivors(_ pids: [pid_t], grace: TimeInterval) {
+        let alive = pids.filter { kill($0, 0) == 0 && isSplashProcess($0) }
+        guard !alive.isEmpty else { return }
+        for pid in alive { kill(pid, SIGTERM) }
+        killAfterGrace(alive, grace: grace)
     }
 
     /// Store the config for the next start — an auto-restart included —
@@ -1076,21 +1164,27 @@ final class SplashProcess {
     private func maybeScheduleAutoRestart() {
         let token = UUID()
         autoRestartToken = token
-        Task { @MainActor [weak self] in
-            guard let self, self.autoRestartToken == token,
-                  self.proc == nil, !self.intentionalStop
-            else { return }
-            let port = self.lastConfig.port
-            let recordPID: pid_t? = await Task.detached(priority: .utility) {
-                Self.serveRecordPID(port: port)
-            }.value
-            let fetchOK = await StatusClient.fetch(port: port, timeout: 1) != nil
-            let serving = recordPID != nil || fetchOK
-            if serving {
-                self.autoRestartToken = nil
-                return
+        // The crashed child's engine tree is killed first and the probe
+        // only starts once it is gone: a survivor still holding the port
+        // would read as a server to adopt, and the replacement must not
+        // spawn beside it.
+        killRecordedEngineTree { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.autoRestartToken == token,
+                      self.proc == nil, !self.intentionalStop
+                else { return }
+                let port = self.lastConfig.port
+                let recordPID: pid_t? = await Task.detached(priority: .utility) {
+                    Self.serveRecordPID(port: port)
+                }.value
+                let fetchOK = await StatusClient.fetch(port: port, timeout: 1) != nil
+                let serving = recordPID != nil || fetchOK
+                if serving {
+                    self.autoRestartToken = nil
+                    return
+                }
+                self.scheduleAutoRestart(with: token)
             }
-            self.scheduleAutoRestart(with: token)
         }
     }
 
@@ -1119,15 +1213,19 @@ final class SplashProcess {
     /// cancels a restart in progress.
     func stop() {
         pendingRestart = false
-        if autoRestartToken != nil {
+        // A Stop always wins over a pending restart, whichever kind: both
+        // tokens are cancelled before anything else is decided.
+        let autoRestartPending = autoRestartToken != nil
+        let externalRestartPending = externalRestartToken != nil
+        autoRestartToken = nil
+        externalRestartToken = nil
+        if autoRestartPending {
             // A crashed server is about to restart itself; cancel that and
             // settle into the stopped state.
-            autoRestartToken = nil
             setState(.stopped)
             return
         }
-        if externalRestartToken != nil {
-            externalRestartToken = nil
+        if externalRestartPending {
             setState(.stopped)
         }
         if launchToken != nil {
@@ -1165,7 +1263,8 @@ final class SplashProcess {
     private func stopOwnChild(grace: TimeInterval) {
         guard let p = proc else { return }
         intentionalStop = true
-        // Already exited: its termination handler is queued and finishes up.
+        // Already exited: its termination handler is queued and finishes
+        // up, killing the engine tree the periodic sweep recorded.
         guard p.isRunning else { return }
         let pid = p.processIdentifier
         DispatchQueue.global(qos: .utility).async {
@@ -1173,9 +1272,14 @@ final class SplashProcess {
             // reparented, so the escalation can reach it.
             let tree = Self.descendants(of: pid)
             // The wrapper may have exited on its own while the sweep ran:
-            // its termination handler (intentionalStop is set) finishes up,
-            // and there is nothing left of ours to escalate.
-            guard p.isRunning else { return }
+            // the engine is then reparented to launchd and nothing else
+            // knows the tree this sweep found, so it is terminated here
+            // with the crash path's SIGTERM→SIGKILL escalation. (The
+            // termination handler covers the periodic sweep's snapshot.)
+            guard p.isRunning else {
+                Self.terminateSurvivors(tree, grace: grace)
+                return
+            }
             p.terminate()
             Self.killAfterGrace([pid] + tree, grace: grace)
         }
@@ -1375,20 +1479,55 @@ final class SplashProcess {
         }
     }
 
-    static func runCapture(_ launchPath: String, _ arguments: [String]) -> String? {
+    /// The stdout of `launchPath`; nil when it can't be launched or doesn't
+    /// exit within `timeout` seconds (it is killed then, so discovery and
+    /// stop paths can't hang on a stuck lsof/ps). The output is drained
+    /// while the child runs, so a reply larger than the pipe buffer can't
+    /// block the child, and a grandchild that keeps the pipe open after the
+    /// child exited is waited on for a second at most.
+    static func runCapture(_ launchPath: String, _ arguments: [String],
+                           timeout: TimeInterval = 10) -> String? {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: launchPath)
         p.arguments = arguments
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
+        let reader = pipe.fileHandleForReading
+        let lock = NSLock()
+        var data = Data()
+        let eof = DispatchSemaphore(value: 0)
+        let exited = DispatchSemaphore(value: 0)
+        reader.readabilityHandler = { h in
+            let chunk = h.availableData
+            if chunk.isEmpty {
+                h.readabilityHandler = nil   // EOF
+                eof.signal()
+                return
+            }
+            lock.lock()
+            data.append(chunk)
+            lock.unlock()
+        }
+        p.terminationHandler = { _ in exited.signal() }
         do {
             try p.run()
         } catch {
+            reader.readabilityHandler = nil
             return nil
         }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
+        guard exited.wait(timeout: .now() + timeout) == .success else {
+            reader.readabilityHandler = nil
+            p.terminate()
+            if exited.wait(timeout: .now() + 1) == .timedOut {
+                kill(p.processIdentifier, SIGKILL)
+            }
+            return nil
+        }
+        _ = eof.wait(timeout: .now() + 1)
+        reader.readabilityHandler = nil
+        lock.lock()
+        defer { lock.unlock() }
         return String(data: data, encoding: .utf8)
     }
 
@@ -1521,8 +1660,12 @@ final class SplashProcess {
     /// may name a different model or port than the running server).
     func restart(with config: SplashConfig) {
         // A start still resolving the launch version is cancelled: the
-        // restart's own start resolves it again.
+        // restart's own start resolves it again. So is any restart already
+        // waiting (auto or external): this one supersedes it, and a stale
+        // token left behind would later start a second server.
         launchToken = nil
+        autoRestartToken = nil
+        externalRestartToken = nil
         // Our own child: stop it; the termination handler starts lastConfig.
         if proc != nil {
             // The running server drains with its own settings, so the grace

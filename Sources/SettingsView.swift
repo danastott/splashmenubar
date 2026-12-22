@@ -97,6 +97,9 @@ final class SettingsModel: ObservableObject {
     /// Save unchanged.
     private(set) var base: SplashConfig
     private var cancellables = Set<AnyCancellable>()
+    /// Bumped on every rescan: a scan that finishes after a newer one
+    /// started must not overwrite the newer scan's results.
+    private var rescanGeneration = 0
 
     static let customTag = "__custom__"
 
@@ -380,10 +383,12 @@ final class SettingsModel: ObservableObject {
     /// refreshes.
     func rescan() {
         let initialModel = base.model
+        rescanGeneration += 1
+        let generation = rescanGeneration
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let scan = SplashModels.scan()
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, generation == self.rescanGeneration else { return }
                 self.modelChoices = SplashModels.choices(extras: scan.extras)
                 self.downloadedSizes = scan.sizes
                 self.scanned = true
@@ -483,7 +488,9 @@ final class SettingsModel: ObservableObject {
 struct SettingsView: View {
     @ObservedObject var settings: SettingsModel
     @ObservedObject var harnesses: HarnessModel
-    let onSave: (SplashConfig) -> Void
+    /// Returns whether the config was written (or needed no write), so
+    /// the language choice persists only on a successful save.
+    let onSave: (SplashConfig) -> Bool
     let onDismiss: () -> Void
     let onManageModels: () -> Void
 
@@ -523,9 +530,9 @@ struct SettingsView: View {
                     .help("Close without saving.")
                 Button("Save", action: {
                     let languageChanged = AppLanguage.selected() != settings.language
-                    AppLanguage.persist(settings.language)
-                    onSave(settings.asConfig)
+                    guard onSave(settings.asConfig) else { return }
                     if languageChanged {
+                        AppLanguage.persist(settings.language)
                         // The choice is persisted, but macOS reads the app's
                         // language at launch, so offer the relaunch.
                         let alert = NSAlert()
@@ -1086,7 +1093,7 @@ struct SettingsSceneView: View {
             settings: settings,
             harnesses: harnesses,
             onSave: { saved in
-                AppDelegate.shared?.applySettings(saved)
+                AppDelegate.shared?.applySettings(saved) ?? false
             },
             onDismiss: {
                 AppDelegate.shared?.dismissSettings()

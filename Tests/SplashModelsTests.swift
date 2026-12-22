@@ -18,6 +18,17 @@ final class SplashModelsTests: XCTestCase {
             SplashModels.ggufVariant("UD-Q4_K_XL/model-00001-of-00003.gguf"), "UD-Q4_K_XL")
     }
 
+    func testGgufVariantNonQuantFolderFallsBackToFileName() {
+        // A plain subdirectory is not a quant tag.
+        XCTAssertNil(SplashModels.ggufVariant("subdir/model.gguf"))
+        XCTAssertEqual(SplashModels.ggufVariant("subdir/model-UD-Q4_K_M.gguf"),
+                       "UD-Q4_K_M")
+        // A generic split file under a plain folder has no variant.
+        XCTAssertNil(SplashModels.ggufVariant(
+            "somewhere/model-00001-of-00003.gguf"))
+        XCTAssertEqual(SplashModels.ggufVariant("INT4-Q4_K/model.gguf"), "INT4-Q4_K")
+    }
+
     func testGgufVariantNoneForMmprojOrPlain() {
         XCTAssertNil(SplashModels.ggufVariant("mmproj-Qwen3.8-27B-UD-Q4_K_M.gguf"))
         XCTAssertNil(SplashModels.ggufVariant("model.gguf"))
@@ -59,6 +70,31 @@ final class SplashModelsTests: XCTestCase {
         XCTAssertFalse(SplashModels.splitComplete([
             "m/model-00001-of-00003.gguf",
             "m/model-00003-of-00003.gguf",
+        ]))
+    }
+
+    func testSplitCompletePerBaseNameAndTotal() {
+        // A complete 3-part set does not cover a 2-part set's missing
+        // part, whichever order the paths arrive in.
+        XCTAssertFalse(SplashModels.splitComplete([
+            "m/model-00001-of-00002.gguf",
+            "m/model-00001-of-00003.gguf",
+            "m/model-00002-of-00003.gguf",
+            "m/model-00003-of-00003.gguf",
+        ]))
+        XCTAssertTrue(SplashModels.splitComplete([
+            "m/model-00001-of-00002.gguf",
+            "m/model-00002-of-00002.gguf",
+            "m/model-00001-of-00003.gguf",
+            "m/model-00002-of-00003.gguf",
+            "m/model-00003-of-00003.gguf",
+        ]))
+        // Different base names are separate sets too.
+        XCTAssertFalse(SplashModels.splitComplete([
+            "m/a-00001-of-00003.gguf",
+            "m/a-00002-of-00003.gguf",
+            "m/a-00003-of-00003.gguf",
+            "m/b-00001-of-00002.gguf",
         ]))
     }
 
@@ -153,6 +189,25 @@ final class SplashModelsTests: XCTestCase {
         try FileManager.default.createDirectory(at: snap, withIntermediateDirectories: true)
         try Data([1]).write(to: snap.appendingPathComponent("mmproj-F16.gguf"))
         XCTAssertNil(SplashModels.downloadedSize("o/m-GGUF"))
+        try Data([1, 2, 3]).write(to: snap.appendingPathComponent("m-NVFP4-MTP.gguf"))
+        XCTAssertEqual(SplashModels.downloadedSize("o/m-GGUF"), 3)
+        XCTAssertEqual(SplashModels.cachedCommit(for: "o/m-GGUF"), "abc")
+    }
+
+    /// A config.json in a *GGUF repo does not displace GGUF completeness:
+    /// the GGUF files present still drive downloadedSize/cachedCommit.
+    func testVariantlessGGUFRepoWithConfigJSON() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("splashmenubar-models-\(UUID().uuidString)")
+        let previous = ProcessInfo.processInfo.environment["HF_HUB_CACHE"]
+        defer {
+            try? FileManager.default.removeItem(at: dir)
+            if let previous { setenv("HF_HUB_CACHE", previous, 1) } else { unsetenv("HF_HUB_CACHE") }
+        }
+        setenv("HF_HUB_CACHE", dir.path, 1)
+        let snap = dir.appendingPathComponent("models--o--m-GGUF/snapshots/abc")
+        try FileManager.default.createDirectory(at: snap, withIntermediateDirectories: true)
+        try Data([1]).write(to: snap.appendingPathComponent("config.json"))
         try Data([1, 2, 3]).write(to: snap.appendingPathComponent("m-NVFP4-MTP.gguf"))
         XCTAssertEqual(SplashModels.downloadedSize("o/m-GGUF"), 3)
         XCTAssertEqual(SplashModels.cachedCommit(for: "o/m-GGUF"), "abc")

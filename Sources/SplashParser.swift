@@ -258,7 +258,7 @@ enum SplashParser {
            let total = (obj["total"] as? NSNumber)?.doubleValue, total > 0 {
             return ProgressBar(
                 label: "Downloading \(obj["repo"] as? String ?? "")",
-                fraction: min(done / total, 1),
+                fraction: min(max(done / total, 0), 1),
                 done: decimalBytes(done), total: decimalBytes(total),
                 eta: nil, rate: nil, isBytes: true
             )
@@ -313,7 +313,10 @@ enum SplashParser {
 
     /// Bytes in decimal units, matching what the download bars print.
     static func decimalBytes(_ v: Double) -> String {
-        let clamped = v.isFinite ? min(max(v, 0), Double(Int64.max)) : 0
+        // `Double(Int64.max)` rounds up to exactly 2^63, so clamping to it
+        // would trap on `Int64(2^63)`; clamp to the largest Double that
+        // still converts, `nextDown` of 2^63.
+        let clamped = v.isFinite ? min(max(v, 0), Double(Int64.max).nextDown) : 0
         return ByteCountFormatter.string(fromByteCount: Int64(clamped), countStyle: .file)
     }
 

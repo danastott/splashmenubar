@@ -195,6 +195,57 @@ final class MetricsStoreTests: XCTestCase {
         XCTAssertEqual(store.cacheHitHistory.count, 2)
     }
 
+    /// Decode and prefill histories share the sampling gate with the
+    /// always-on tabs: a slow poll updates the live gauges but appends
+    /// no graph point.
+    func testSamplingGateCoversDecodeAndPrefillHistories() {
+        let store = makeStore()
+        let json = """
+        {"ready": true,
+         "instance": {"model": "m"},
+         "scheduler": {"prefilling": 1, "decoding": 1, "queued": 0},
+         "metrics": {
+           "current_decode_batch": {"valid": true, "tokens_per_second": 108},
+           "current_prefill_batch": {"valid": true, "tokens_per_second": 310}},
+         "active_requests": []}
+        """
+        let doc = try! JSONDecoder().decode(StatusDoc.self, from: json.data(using: .utf8)!)
+        store.apply(status: doc, sampling: false)
+        XCTAssertEqual(store.liveTokensPerSecond, 108)
+        XCTAssertEqual(store.livePrefillTokensPerSecond, 310)
+        XCTAssertTrue(store.tpsHistory.isEmpty)
+        XCTAssertTrue(store.prefillTpsHistory.isEmpty)
+        store.apply(status: doc, sampling: true)
+        XCTAssertEqual(store.tpsHistory, [108])
+        XCTAssertEqual(store.prefillTpsHistory, [310])
+    }
+
+    func testFmtEtaNonFiniteDoesNotTrap() {
+        XCTAssertEqual(Fmt.eta(.infinity), "—")
+        XCTAssertEqual(Fmt.eta(-.infinity), "—")
+        XCTAssertEqual(Fmt.eta(.nan), "—")
+        XCTAssertEqual(Fmt.eta(8), "8s")
+        XCTAssertEqual(Fmt.eta(-3), "0s")
+    }
+
+    /// A subnormal prefill rate overflows remaining / rate to +Inf, so
+    /// the ETA stays nil instead of poisoning the row.
+    func testPrefillETANilForSubnormalRate() {
+        let store = makeStore()
+        let json = """
+        {"ready": true,
+         "instance": {"model": "m"},
+         "scheduler": {"prefilling": 1, "decoding": 0, "queued": 0},
+         "metrics": {"prefill_tokens_per_second": 5e-324},
+         "active_requests": [{"id": 1, "phase": "prefill",
+                              "prompt_tokens": 1000, "prompt_processed": 0}]}
+        """
+        let doc = try! JSONDecoder().decode(StatusDoc.self, from: json.data(using: .utf8)!)
+        store.apply(status: doc)
+        XCTAssertEqual(store.prefillRemainingTokens, 1000)
+        XCTAssertNil(store.prefillETASeconds)
+    }
+
     func testResetForRestartClearsStuck() {
         let store = makeStore()
         store.evaluateStuck(doc: activeDoc(progress: 100), now: Date())

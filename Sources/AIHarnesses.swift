@@ -225,19 +225,23 @@ enum HarnessConnector {
     /// A dotfile manager (stow, yadm, git-bare) often symlinks a harness
     /// config into place; an atomic write to a symlink path REPLACES the
     /// link with a regular file, leaving the managed target stale. Resolve
-    /// the link and write through to its target instead, keeping the link
-    /// (and the manager's ownership of the file) intact.
+    /// the whole link chain and write through to its final target instead,
+    /// keeping the links (and the manager's ownership of the file) intact.
     private static func writeAtomic(_ path: URL, _ text: String) throws {
         let fm = FileManager.default
-        try fm.createDirectory(
-            at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
         var writePath = path
-        if let dest = try? fm.destinationOfSymbolicLink(atPath: path.path) {
-            // The link's destination may be relative to the link's directory.
+        // The hop limit keeps a link cycle from looping forever.
+        var hops = 0
+        while hops < 32,
+              let dest = try? fm.destinationOfSymbolicLink(atPath: writePath.path) {
+            // A link's destination may be relative to the link's directory.
             writePath = dest.hasPrefix("/")
                 ? URL(fileURLWithPath: dest)
-                : path.deletingLastPathComponent().appendingPathComponent(dest)
+                : writePath.deletingLastPathComponent().appendingPathComponent(dest)
+            hops += 1
         }
+        try fm.createDirectory(
+            at: writePath.deletingLastPathComponent(), withIntermediateDirectories: true)
         let oldPerms = (try? fm.attributesOfItem(atPath: writePath.path))?[.posixPermissions]
             as? NSNumber
         let data = Data(text.utf8)
@@ -247,8 +251,8 @@ enum HarnessConnector {
         }
     }
 
-    private static func prettyJSON(_ obj: [String: Any]) -> String {
-        let data = try! JSONSerialization.data(withJSONObject: obj,
+    private static func prettyJSON(_ obj: [String: Any]) throws -> String {
+        let data = try JSONSerialization.data(withJSONObject: obj,
             options: [.prettyPrinted, .sortedKeys])
         return String(decoding: data, as: UTF8.self) + "\n"
     }
@@ -282,14 +286,81 @@ enum HarnessConnector {
         guard let start = lines.firstIndex(where: { $0 == table }) else {
             return nil
         }
-        var end = lines.count
+        return tomlTableRange(from: start, in: lines)
+    }
+
+    /// The block of the table whose header is `lines[start]`; see
+    /// `tomlTableRange(_:in:)`.
+    private static func tomlTableRange(from start: Int,
+                                       in lines: [String]) -> Range<Int> {
         var i = start + 1
         while i < lines.count, !lines[i].hasPrefix("[") {
             i += 1
         }
-        end = i
+        var end = i
         while end > start + 1, lines[end - 1].isEmpty { end -= 1 }
         return start..<end
+    }
+
+    /// Consumes the quoted key at the start of `s` — basic `"…"` (`\\` and
+    /// `\"` escapes) or literal `'…'` (YAML's `''` is one quote) — and
+    /// returns it decoded; nil, leaving `s`, when it isn't terminated.
+    private static func scanQuotedKey(_ s: inout Substring) -> String? {
+        guard let quote = s.first, quote == "\"" || quote == "'" else { return nil }
+        var rest = s.dropFirst()
+        var key = ""
+        while let ch = rest.first {
+            rest = rest.dropFirst()
+            if ch == quote {
+                if quote == "'", rest.first == "'" {
+                    key.append(ch)
+                    rest = rest.dropFirst()
+                    continue
+                }
+                s = rest
+                return key
+            }
+            if quote == "\"", ch == "\\", let esc = rest.first, esc == "\\" || esc == "\"" {
+                key.append(esc)
+                rest = rest.dropFirst()
+            } else {
+                key.append(ch)
+            }
+        }
+        return nil
+    }
+
+    /// The decoded key path of a `[a.b.c]` table header line (nil for any
+    /// other line, array-of-tables included): each key bare or quoted
+    /// (see `scanQuotedKey`), with whitespace allowed around the dots and
+    /// brackets and a trailing comment after the closing bracket.
+    private static func tomlHeaderKeys(_ line: String) -> [String]? {
+        guard line.hasPrefix("["), !line.hasPrefix("[[") else { return nil }
+        var s = line.dropFirst()
+        func skipSpace() { s = s.drop { $0 == " " || $0 == "\t" } }
+        var keys: [String] = []
+        while true {
+            skipSpace()
+            guard let first = s.first else { return nil }
+            let key: String
+            if first == "\"" || first == "'" {
+                guard let quoted = scanQuotedKey(&s) else { return nil }
+                key = quoted
+            } else {
+                let bare = s.prefix {
+                    $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-")
+                }
+                if bare.isEmpty { return nil }
+                key = String(bare)
+                s = s.dropFirst(bare.count)
+            }
+            keys.append(key)
+            skipSpace()
+            if s.first == "." { s = s.dropFirst(); continue }
+            guard s.first == "]" else { return nil }
+            let rest = s.dropFirst().drop { $0 == " " || $0 == "\t" }
+            return rest.isEmpty || rest.hasPrefix("#") ? keys : nil
+        }
     }
 
     /// A TOML key: bare when its characters allow it, else a quoted basic
@@ -308,7 +379,8 @@ enum HarnessConnector {
         var v = raw
         if let hash = v.firstIndex(of: "#") { v = v[..<hash] }
         v = v.drop(while: { $0 == " " || $0 == "\t" })
-        if v.hasPrefix("\""), let close = v.lastIndex(of: "\""), close > v.startIndex {
+        if let quote = v.first, quote == "\"" || quote == "'",
+           let close = v.lastIndex(of: quote), close > v.startIndex {
             return String(v[v.index(after: v.startIndex)..<close])
         }
         return String(v).trimmingCharacters(in: .whitespaces)
@@ -425,18 +497,18 @@ enum HarnessConnector {
     /// the separator. Or nil when absent.
     private static func codexTableRange(_ table: String,
                                         in lines: [String]) -> Range<Int>? {
-        let header = "[model_providers.\(table)]"
-        guard let start = lines.firstIndex(where: { $0 == header }) else {
-            return nil
-        }
-        var end = lines.count
-        var i = start + 1
-        while i < lines.count, !lines[i].hasPrefix("[") {
-            i += 1
-        }
-        end = i
-        while end > start + 1, lines[end - 1].isEmpty { end -= 1 }
-        return start..<end
+        guard let start = lines.firstIndex(where: {
+            codexProviderName(header: $0) == table
+        }) else { return nil }
+        return tomlTableRange(from: start, in: lines)
+    }
+
+    /// The provider named by a `[model_providers.<name>]` header line,
+    /// however the name is quoted; nil for any other line.
+    private static func codexProviderName(header line: String) -> String? {
+        guard let keys = tomlHeaderKeys(line), keys.count == 2,
+              keys[0] == "model_providers" else { return nil }
+        return keys[1]
     }
 
     private static func codexStatus(_ c: HarnessConnection,
@@ -503,13 +575,10 @@ enum HarnessConnector {
         // Drop stale splash provider tables so the config points at one
         // server.
         var stale: [Range<Int>] = []
-        for line in lines where line.hasPrefix("[model_providers.")
-            && line.hasSuffix("]") {
-            let name = String(line.dropFirst("[model_providers.".count)
-                              .dropLast())
-            if name.hasPrefix("splash"), name != c.providerName,
-               let range = codexTableRange(name, in: lines) {
-                stale.append(range)
+        for (i, line) in lines.enumerated() {
+            if let name = codexProviderName(header: line),
+               name.hasPrefix("splash"), name != c.providerName {
+                stale.append(tomlTableRange(from: i, in: lines))
             }
         }
         stale.sort { $0.lowerBound > $1.lowerBound }
@@ -572,11 +641,7 @@ enum HarnessConnector {
 
     private static func piConnect(_ c: HarnessConnection,
                                   home: URL?) throws -> String {
-        let result = piProviders(home)
-        guard case .success(let parsed) = result else {
-            if case .failure(let error) = result { throw error }
-            fatalError("piProviders: unexpected empty result")
-        }
+        let parsed = try piProviders(home).get()
         var settings = parsed.object!
         var p = parsed.map
         // The app owns the splash namespace: stale splash* providers from
@@ -619,47 +684,78 @@ enum HarnessConnector {
         homeDir(home).appendingPathComponent(".omp/agent/models.yml")
     }
 
-    /// The provider block of `name` (2-space indent) in a `providers:`
-    /// region: its header line and the range it occupies (to the next
-    /// non-blank line with less indent, keeping trailing blanks out).
-    private static func ompBlock(_ name: String, in lines: [String]) -> (Int, Range<Int>)? {
-        guard let prov = lines.firstIndex(where: {
-            $0 == "providers:" || $0.hasPrefix("providers:#")
-        }) else { return nil }
-        let header = "  \(name):"
-        guard let start = lines[(prov + 1)...].firstIndex(where: {
-            $0 == header || $0.hasPrefix(header + " ") || $0.hasPrefix(header + "\t")
-        }) else { return nil }
-        var end = lines.count
-        var i = start + 1
-        while i < lines.count {
-            let t = lines[i]
-            let indent = t.prefix { $0 == " " }.count
-            if !t.isEmpty && indent < 2 { end = i; break }
-            i += 1
+    /// The end (exclusive) of the YAML block opened at `lines[start]`: the
+    /// next line that is neither blank (whitespace-only counts) nor a
+    /// comment and is indented at most `indent` spaces, or `limit`. Blank
+    /// lines and comments indented at most 2 spaces just before that end
+    /// belong to whatever follows (a comment above the next provider, the
+    /// separator before the next section), so they stay out of the block.
+    private static func ompBlockEnd(after start: Int, indent: Int, limit: Int,
+                                    in lines: [String]) -> Int {
+        func isBlank(_ l: String) -> Bool {
+            l.allSatisfy { $0 == " " || $0 == "\t" }
         }
-        // Back over trailing blank lines so a blank after the block survives.
-        while end > start + 1, lines[end - 1].isEmpty { end -= 1 }
-        return (prov, start..<end)
+        func isComment(_ l: String) -> Bool {
+            l.drop { $0 == " " || $0 == "\t" }.hasPrefix("#")
+        }
+        func depth(_ l: String) -> Int { l.prefix { $0 == " " }.count }
+        var end = limit
+        if let i = lines[(start + 1)..<limit].firstIndex(where: {
+            !isBlank($0) && !isComment($0) && depth($0) <= indent
+        }) { end = i }
+        while end > start + 1,
+              isBlank(lines[end - 1]) || (isComment(lines[end - 1]) && depth(lines[end - 1]) <= 2) {
+            end -= 1
+        }
+        return end
     }
 
-    /// Where a new provider block goes in a `providers:` region (or the
-    /// file end); nil when there is no `providers:` key at all.
-    private static func ompInsertionIndex(in lines: [String]) -> Int? {
-        guard let prov = lines.firstIndex(where: {
+    /// The `providers:` region of models.yml: its key line and the end of
+    /// its entries (exclusive, where a new provider goes); nil when there
+    /// is no `providers:` key.
+    private static func ompRegion(in lines: [String]) -> (key: Int, end: Int)? {
+        guard let key = lines.firstIndex(where: {
             $0 == "providers:" || $0.hasPrefix("providers:#")
         }) else { return nil }
-        var end = lines.count
-        var i = prov + 1
-        while i < lines.count {
-            let t = lines[i]
-            let indent = t.prefix { $0 == " " }.count
-            if !t.isEmpty && indent < 2 { end = i; break }
-            i += 1
+        return (key, ompBlockEnd(after: key, indent: 1, limit: lines.count, in: lines))
+    }
+
+    /// The provider named by a `providers:` entry header line (2-space
+    /// indent): a plain, `"…"` or `'…'` key, then a colon ending the key;
+    /// nil for any other line.
+    private static func ompProviderName(header line: String) -> String? {
+        guard line.hasPrefix("  "), let first = line.dropFirst(2).first,
+              first != " ", first != "\t", first != "#" else { return nil }
+        var s = line.dropFirst(2)
+        let key: String
+        if first == "\"" || first == "'" {
+            guard let quoted = scanQuotedKey(&s) else { return nil }
+            key = quoted
+            s = s.drop { $0 == " " || $0 == "\t" }
+        } else {
+            // A plain key runs to the first colon followed by a space or
+            // the line end.
+            guard let colon = s.indices.first(where: {
+                guard s[$0] == ":" else { return false }
+                let next = s.index(after: $0)
+                return next == s.endIndex || s[next] == " " || s[next] == "\t"
+            }) else { return nil }
+            key = s[..<colon].trimmingCharacters(in: .whitespaces)
+            s = s[colon...]
         }
-        var pos = end
-        while pos > prov + 1, lines[pos - 1].isEmpty { pos -= 1 }
-        return pos
+        guard s.first == ":" else { return nil }
+        let rest = s.dropFirst()
+        return rest.isEmpty || rest.first == " " || rest.first == "\t" ? key : nil
+    }
+
+    /// The provider block of `name` in a `providers:` region: its range
+    /// (header line to the next provider, section or comment that follows).
+    private static func ompBlock(_ name: String, in lines: [String]) -> Range<Int>? {
+        guard let (key, end) = ompRegion(in: lines),
+              let start = ((key + 1)..<end).first(where: {
+                  ompProviderName(header: lines[$0]) == name
+              }) else { return nil }
+        return start..<ompBlockEnd(after: start, indent: 2, limit: end, in: lines)
     }
 
     private static func ompConnect(_ c: HarnessConnection,
@@ -688,32 +784,27 @@ enum HarnessConnector {
         ]
         // Drop stale splash provider blocks so the config points at one
         // server.
-        if let prov = lines.firstIndex(where: {
-            $0 == "providers:" || $0.hasPrefix("providers:#")
-        }) {
+        if let (key, end) = ompRegion(in: lines) {
             var stale: [Range<Int>] = []
-            var j = prov + 1
-            while j < lines.count {
-                let t = lines[j]
-                let indent = t.prefix { $0 == " " }.count
-                if !t.isEmpty && indent < 2 { break }
-                if t.hasPrefix("  "), !t.hasPrefix("    ") {
-                    let name = t.dropFirst(2).trimmingCharacters(in: .whitespaces)
-                        .replacingOccurrences(of: ":", with: "")
-                    if name.hasPrefix("splash"), name != c.providerName,
-                       let (_, range) = ompBlock(name, in: lines) {
-                        stale.append(range)
-                    }
+            var j = key + 1
+            while j < end {
+                guard let name = ompProviderName(header: lines[j]) else {
+                    j += 1
+                    continue
                 }
-                j += 1
+                let blockEnd = ompBlockEnd(after: j, indent: 2, limit: end, in: lines)
+                if name.hasPrefix("splash"), name != c.providerName {
+                    stale.append(j..<blockEnd)
+                }
+                j = blockEnd
             }
             stale.sort { $0.lowerBound > $1.lowerBound }
             for r in stale { lines.removeSubrange(r) }
         }
-        if let (_, range) = ompBlock(c.providerName, in: lines) {
+        if let range = ompBlock(c.providerName, in: lines) {
             lines.replaceSubrange(range, with: block)
-        } else if let pos = ompInsertionIndex(in: lines) {
-            lines.insert(contentsOf: block, at: pos)
+        } else if let region = ompRegion(in: lines) {
+            lines.insert(contentsOf: block, at: region.end)
         } else {
             if !lines.isEmpty { lines.append("") }
             lines += ["providers:"] + block
@@ -730,36 +821,24 @@ enum HarnessConnector {
         catch { return .unreadable("models.yml could not be read") }
         guard let text else { return .notConfigured }
         let lines = text.components(separatedBy: "\n")
-        guard let prov = lines.firstIndex(where: {
-            $0 == "providers:" || $0.hasPrefix("providers:#")
-        }) else { return .notConfigured }
+        guard let (key, end) = ompRegion(in: lines) else { return .notConfigured }
         var fallback: String?
-        var i = prov + 1
-        while i < lines.count {
-            let t = lines[i]
-            let indent = t.prefix { $0 == " " }.count
-            if !t.isEmpty && indent < 2 { break }
-            if t.hasPrefix("  ") && !t.hasPrefix("    ") {
-                let name = t.dropFirst(2).trimmingCharacters(in: .whitespaces)
-                    .replacingOccurrences(of: ":", with: "")
-                if name.hasPrefix("splash") {
-                    var j = i + 1
-                    while j < lines.count {
-                        let u = lines[j]
-                        let uIndent = u.prefix { $0 == " " }.count
-                        if !u.isEmpty && uIndent < 4 { break }
-                        if u.hasPrefix("    baseUrl:") {
-                            let v = yamlValue("baseUrl", indent: 4,
-                                              in: lines, after: j - 1)
-                            if let v, v == c.endpoint { return .connected }
-                            if let v, fallback == nil { fallback = v }
-                            break
-                        }
-                        j += 1
-                    }
-                }
+        var i = key + 1
+        while i < end {
+            guard let name = ompProviderName(header: lines[i]) else {
+                i += 1
+                continue
             }
-            i += 1
+            let blockEnd = ompBlockEnd(after: i, indent: 2, limit: end, in: lines)
+            if name.hasPrefix("splash"),
+               let j = ((i + 1)..<blockEnd).first(where: {
+                   lines[$0].hasPrefix("    baseUrl:")
+               }),
+               let v = yamlValue("baseUrl", indent: 4, in: lines, after: j - 1) {
+                if v == c.endpoint { return .connected }
+                if fallback == nil { fallback = v }
+            }
+            i = blockEnd
         }
         return fallback.map { .elsewhere($0) } ?? .notConfigured
     }
@@ -913,22 +992,27 @@ enum HarnessConnector {
     /// the readability handler, then drains the pipe with a deadline-bounded
     /// catch-up read, so the tail can't race the handler and miss the last
     /// bytes; the deadline matters because a grandchild the child left
-    /// behind holding the pipe's write end open would delay EOF — and a
-    /// blocking read — indefinitely.
+    /// behind holding the pipe's write end open would delay EOF
+    /// indefinitely. Each read follows a poll that reported data, so it
+    /// returns what is there instead of blocking for more.
     private static func stderrTail(_ err: Pipe, buffer: inout Data,
                                    lock: NSLock) -> String {
         let handle = err.fileHandleForReading
         handle.readabilityHandler = nil
         let deadline = Date().addingTimeInterval(0.5)
+        var chunk = [UInt8](repeating: 0, count: 4096)
         while Date() < deadline {
             var pfd = pollfd(fd: handle.fileDescriptor, events: Int16(POLLIN), revents: 0)
             let ready = poll(&pfd, 1, 50)
-            if ready < 0 { break }
+            if ready < 0 { if errno == EINTR { continue } else { break } }
             if ready == 0 { continue }
-            guard pfd.revents & Int16(POLLIN) != 0 else { break } // EOF or error
-            let data = handle.availableData
-            guard !data.isEmpty else { break }
-            lock.lock(); buffer.append(data); lock.unlock()
+            // POLLHUP without POLLIN is EOF with nothing left to read; with
+            // POLLIN the data is drained first and the read then returns 0.
+            guard pfd.revents & Int16(POLLIN) != 0 else { break }
+            let n = read(handle.fileDescriptor, &chunk, chunk.count)
+            if n < 0 && errno == EINTR { continue }
+            guard n > 0 else { break }
+            lock.lock(); buffer.append(contentsOf: chunk[..<n]); lock.unlock()
         }
         lock.lock()
         let data = buffer
@@ -1070,11 +1154,7 @@ enum HarnessConnector {
     private static func opencodeFamilyConnect(_ c: HarnessConnection,
                                               home: URL?, dir: String,
                                               base: String) throws -> String {
-        let result = opencodeFamilyProviders(home, dir: dir, base: base)
-        guard case .success(let parsed) = result else {
-            if case .failure(let error) = result { throw error }
-            fatalError("opencodeFamilyProviders: unexpected empty result")
-        }
+        let parsed = try opencodeFamilyProviders(home, dir: dir, base: base).get()
         let url = opencodeFamilyURL(home, dir: dir, base: base)
         let invalid = "Invalid \(base).json config: \(url.path)"
         var cfg = parsed.object!
@@ -1677,6 +1757,8 @@ final class HarnessModel: ObservableObject {
     @Published private(set) var note: String?
 
     private let connectionProvider: () -> HarnessConnection?
+    /// Counts status reads; only the newest one may publish its result.
+    private var statusGeneration = 0
 
     /// The selected harness's binary is on the PATH.
     var selectedIsInstalled: Bool {
@@ -1758,6 +1840,8 @@ final class HarnessModel: ObservableObject {
     }
 
     private func refreshStatus() {
+        statusGeneration += 1
+        let generation = statusGeneration
         let sel = selected
         let installed = sel.map { installedIDs.contains($0.id) } ?? false
         let conn = connectionProvider()
@@ -1774,12 +1858,11 @@ final class HarnessModel: ObservableObject {
             } else {
                 s = .notConfigured
             }
-            // A faster re-scan may have overtaken this one; drop the result
-            // so a slow read of the previous selection can't overwrite the
-            // status of the harness the user is now looking at.
+            // A newer read may have overtaken this one (another selection,
+            // or a connect's own refresh); drop the result so a slow, older
+            // read can't overwrite the newer status.
             DispatchQueue.main.async {
-                guard let self else { return }
-                if let sel, self.selectedID != sel.id { return }
+                guard let self, self.statusGeneration == generation else { return }
                 self.status = s
             }
         }

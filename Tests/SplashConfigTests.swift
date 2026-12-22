@@ -896,4 +896,132 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertFalse(bad.expertFileCache)
         XCTAssertNil(bad.draftModel)
     }
+
+    /// One wrong-typed optional setting reads as its default instead of
+    /// failing the whole decode (which load() would quarantine, discarding
+    /// every other setting with it); the settings around it survive.
+    func testWrongTypedOptionalFieldKeepsTheRestOfTheConfig() throws {
+        let json = #"{"model":"m","port":9,"maxMemory":4,"autoRestart":"yes","#
+            + #""refreshInterval":"fast","graphMinutes":10,"gaugeColors":[1],"#
+            + #""notifications":"all","theme":"dark"}"#
+        let c = try JSONDecoder().decode(SplashConfig.self, from: Data(json.utf8))
+        XCTAssertNil(c.maxMemory)
+        XCTAssertFalse(c.autoRestart)
+        XCTAssertEqual(c.refreshInterval, 2)
+        XCTAssertTrue(c.gaugeColors.isEmpty)
+        XCTAssertTrue(c.notifications.isEmpty)
+        XCTAssertEqual(c.graphMinutes, 10)
+        XCTAssertEqual(c.theme, .dark)
+        // model and port stay required: without them there is no config.
+        XCTAssertThrowsError(try JSONDecoder().decode(
+            SplashConfig.self, from: Data(#"{"model":7,"port":9}"#.utf8)))
+    }
+
+    /// The graph window must be computable for any stored interval — the
+    /// memberwise init and direct assignment skip load()'s sanitizing, and a
+    /// zero interval used to trap in `Int(+inf)`.
+    func testGraphSampleWindowIsTotal() {
+        var c = SplashConfig.default
+        c.graphMinutes = 5
+        c.refreshInterval = 0
+        XCTAssertEqual(c.graphSampleWindow, 600)        // clamped to 0.5 s
+        c.refreshInterval = -1
+        XCTAssertEqual(c.graphSampleWindow, 600)
+        c.refreshInterval = .infinity
+        XCTAssertEqual(c.graphSampleWindow, 30)         // clamped to 10 s
+        c.refreshInterval = .nan
+        XCTAssertEqual(c.graphSampleWindow, 150)        // the 2 s default
+        c.refreshInterval = 2
+        c.graphMinutes = Int.max
+        XCTAssertEqual(c.graphSampleWindow, 900)        // clamped to 30 min
+        c.graphMinutes = 0
+        XCTAssertEqual(c.graphSampleWindow, 30)         // clamped to 1 min
+    }
+
+    /// A hand-edited concurrency or drain is clamped when the arguments are
+    /// built, not only at load: the in-memory config can hold any number.
+    func testServeArgumentsClampConcurrencyAndShutdownTimeout() {
+        var c = SplashConfig.default
+        c.maxConcurrentRequests = 500
+        c.shutdownTimeout = 99
+        let args = c.serveArguments(launchVersion: "1.9.1")
+        XCTAssertEqual(args[args.firstIndex(of: "--max-concurrent-requests")! + 1], "64")
+        XCTAssertEqual(args[args.firstIndex(of: "--shutdown-timeout")! + 1], "15")
+        XCTAssertEqual(c.stopGraceSeconds, 17)
+        c.maxConcurrentRequests = 0
+        let low = c.serveArguments(launchVersion: "1.9.1")
+        XCTAssertEqual(low[low.firstIndex(of: "--max-concurrent-requests")! + 1], "1")
+        let old = c.serveArguments(launchVersion: "1.8.2")
+        XCTAssertEqual(old[old.firstIndex(of: "--max-concurrent-requests")! + 1], "1")
+        c.maxConcurrentRequests = 500
+        let older = c.serveArguments(launchVersion: "1.8.2")
+        XCTAssertEqual(older[older.firstIndex(of: "--max-concurrent-requests")! + 1], "8")
+    }
+
+    /// saveError is transient: a save after a failed one must not write the
+    /// earlier failure's message into the file.
+    func testSaveDoesNotPersistSaveError() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("splashmb-cfg-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        SplashConfig.configURLOverride = URL(fileURLWithPath: "/nonexistent-splashmb-dir/x.json")
+        defer { SplashConfig.configURLOverride = nil }
+        var c = SplashConfig.default
+        XCTAssertFalse(c.save())
+        XCTAssertNotNil(c.saveError)
+
+        SplashConfig.configURLOverride = dir.appendingPathComponent(".splashmenubar.json")
+        XCTAssertNotNil(c.saveError)
+        XCTAssertTrue(c.save())
+        XCTAssertNil(c.saveError)
+        let text = try String(contentsOf: SplashConfig.configURL, encoding: .utf8)
+        XCTAssertFalse(text.contains("saveError"))
+    }
+
+    /// No file is a first launch (no warning); a file that exists but can't
+    /// be read is not — the user is told, and the file is set aside.
+    func testLoadDistinguishesMissingFromUnreadable() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("splashmb-cfg-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        SplashConfig.configURLOverride = dir.appendingPathComponent(".splashmenubar.json")
+        defer { SplashConfig.configURLOverride = nil }
+
+        XCTAssertNil(SplashConfig.load().warning)
+
+        var c = SplashConfig.default
+        c.port = 8123
+        try JSONEncoder().encode(c).write(to: SplashConfig.configURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0],
+                                              ofItemAtPath: SplashConfig.configURL.path)
+        let loaded = SplashConfig.load()
+        XCTAssertEqual(loaded.config, .default)
+        XCTAssertNotNil(loaded.warning)
+        let bak = SplashConfig.configURL.deletingPathExtension()
+            .appendingPathExtension("json.bak")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: bak.path))
+    }
+
+    /// The warning must not claim the file was moved when the move failed.
+    func testLoadWarningIsTruthfulWhenQuarantineFails() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("splashmb-cfg-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755],
+                                                   ofItemAtPath: dir.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        SplashConfig.configURLOverride = dir.appendingPathComponent(".splashmenubar.json")
+        defer { SplashConfig.configURLOverride = nil }
+        try "{ not json".write(to: SplashConfig.configURL, atomically: true, encoding: .utf8)
+        // A read-only directory: the file stays readable but can't be moved.
+        try FileManager.default.setAttributes([.posixPermissions: 0o500],
+                                              ofItemAtPath: dir.path)
+        let warning = try XCTUnwrap(SplashConfig.load().warning)
+        XCTAssertFalse(warning.contains("was moved"), warning)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: SplashConfig.configURL.path))
+    }
 }

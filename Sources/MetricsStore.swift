@@ -627,16 +627,20 @@ final class MetricsStore: ObservableObject {
         // rate and the system gauges (GPU, CPU, RAM) on every poll.
         // Enough for the graph's longest span at the fastest refresh.
         let cap = SplashConfig.maxGraphSamples
-        if let liveTokensPerSecond {
-            tpsHistory.append(liveTokensPerSecond)
-            if tpsHistory.count > cap {
-                tpsHistory.removeFirst(tpsHistory.count - cap)
+        // All graph histories share the sampling gate: on a slow idle poll
+        // a point would stretch the graph's time span, so nothing appends.
+        if sampling {
+            if let liveTokensPerSecond {
+                tpsHistory.append(liveTokensPerSecond)
+                if tpsHistory.count > cap {
+                    tpsHistory.removeFirst(tpsHistory.count - cap)
+                }
             }
-        }
-        if prefillingNow, let livePrefillTokensPerSecond {
-            prefillTpsHistory.append(livePrefillTokensPerSecond)
-            if prefillTpsHistory.count > cap {
-                prefillTpsHistory.removeFirst(prefillTpsHistory.count - cap)
+            if prefillingNow, let livePrefillTokensPerSecond {
+                prefillTpsHistory.append(livePrefillTokensPerSecond)
+                if prefillTpsHistory.count > cap {
+                    prefillTpsHistory.removeFirst(prefillTpsHistory.count - cap)
+                }
             }
         }
 
@@ -754,8 +758,11 @@ final class MetricsStore: ObservableObject {
             let rate = doc.metrics?.current_prefill_batch
                 .flatMap { $0.valid == true ? $0.tokens_per_second : nil }
                 ?? doc.metrics?.prefill_tokens_per_second
-            if let rate, rate > 0, remaining > 0 {
-                prefillETASeconds = Double(remaining) / rate
+            // Finite rate and quotient: a subnormal rate can overflow the
+            // division to +Inf even though the rate itself is finite.
+            if let rate, rate.isFinite, rate > 0, remaining > 0 {
+                let eta = Double(remaining) / rate
+                prefillETASeconds = eta.isFinite ? eta : nil
             } else {
                 prefillETASeconds = nil
             }
@@ -1008,9 +1015,12 @@ enum Fmt {
         return (v / 1000).formatted(.number.precision(.fractionLength(1))) + " s"
     }
 
-    /// Compact time left: "8s", "1m 05s", "1h 02m".
+    /// Compact time left: "8s", "1m 05s", "1h 02m". Non-finite input has
+    /// no meaningful remaining time; use the placeholder other formatters
+    /// return for missing values rather than trap converting it to Int.
     static func eta(_ v: Double) -> String {
-        let s = max(Int(v.rounded()), 0)
+        guard v.isFinite else { return "—" }
+        let s = Int(min(max(v.rounded(), 0), Double(Int.max).nextDown))
         if s < 60 { return "\(s)s" }
         if s < 3600 { return String(format: "%dm %02ds", s / 60, s % 60) }
         return String(format: "%dh %02dm", s / 3600, (s % 3600) / 60)

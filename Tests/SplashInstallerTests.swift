@@ -394,6 +394,17 @@ final class SplashInstallerTests: XCTestCase {
         }
     }
 
+    /// DMG jobs have no brew commands; `start(brew:)` must fail the run
+    /// instead of indexing an empty command list.
+    func testStartWithDMGJobDoesNotTrap() {
+        let model = InstallModel()
+        model.job = .installSplashDmg
+        model.start(brew: "/bin/true")
+        guard case .failed = model.phase else {
+            return XCTFail("expected .failed, got \(model.phase)")
+        }
+    }
+
     func testAppBundleVersionOfPath() throws {
         let bundle = try makeBundle(at: root)
         let python = bundle

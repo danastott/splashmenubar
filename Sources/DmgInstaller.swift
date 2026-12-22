@@ -188,6 +188,16 @@ final class DmgInstall {
             return values?.volumeAvailableCapacityForImportantUsage
         }.value
         guard let free, free > total else { throw Failure.notEnoughSpace }
+        // The download, its mount point and the hash all live in the temp
+        // dir, which may be a different volume from the destination; the
+        // image itself has to fit there. The destination check above is
+        // the larger requirement when both share a volume.
+        let tempFree: Int64? = await Task.detached(priority: .utility) {
+            let values = try? FileManager.default.temporaryDirectory
+                .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            return values?.volumeAvailableCapacityForImportantUsage
+        }.value
+        guard let tempFree, tempFree > size else { throw Failure.notEnoughSpace }
     }
 
     /// The total size of regular files under `url` (0 when absent).
@@ -320,8 +330,13 @@ final class DmgInstall {
                                  bundleID: String) throws {
         let fm = FileManager.default
         var isDir: ObjCBool = false
-        guard fm.fileExists(atPath: payload.path, isDirectory: &isDir), isDir.boolValue,
-              (try? payload.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true else {
+        guard fm.fileExists(atPath: payload.path, isDirectory: &isDir), isDir.boolValue else {
+            throw Failure.payloadMissing
+        }
+        // Fail closed: an unreadable symlink flag must refuse the payload,
+        // not let a symlink through on the error path.
+        guard let linkValues = try? payload.resourceValues(forKeys: [.isSymbolicLinkKey]),
+              linkValues.isSymbolicLink != true else {
             throw Failure.payloadMissing
         }
         guard let plist = NSDictionary(contentsOf: payload
@@ -457,14 +472,17 @@ final class DmgInstall {
     }
 
     /// Whether the running macOS satisfies an LSMinimumSystemVersion
-    /// ("26.4").
+    /// ("26.4.1"), compared on all three components.
     nonisolated static func osSatisfies(_ floor: String) -> Bool {
-        let parts = floor.split(separator: ".").prefix(2).compactMap { Int($0) }
+        let parts = floor.split(separator: ".").prefix(3).compactMap { Int($0) }
         guard let major = parts.first else { return true }
         let minor = parts.count > 1 ? parts[1] : 0
+        let patch = parts.count > 2 ? parts[2] : 0
         let running = ProcessInfo.processInfo.operatingSystemVersion
         return running.majorVersion > major
-            || (running.majorVersion == major && running.minorVersion >= minor)
+            || (running.majorVersion == major && running.minorVersion > minor)
+            || (running.majorVersion == major && running.minorVersion == minor
+                && running.patchVersion >= patch)
     }
 
     nonisolated static func currentOSString() -> String {
