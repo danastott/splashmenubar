@@ -421,6 +421,126 @@ final class SplashProcessTests: XCTestCase {
         XCTAssertTrue(gone, "the stopped child must be reaped")
     }
 
+    /// A Stop (or app-side cancel) while a crashed server waits to
+    /// auto-restart and a Restart is also pending must leave nothing
+    /// behind: both tokens are cancelled, so no server starts afterwards.
+    /// (Restart cleared neither token, and Stop's early return for the
+    /// auto-restart left the external one live — it then spawned a server
+    /// the user had just stopped.)
+    func testStopCancelsPendingExternalRestartAfterCrash() throws {
+        try useCrashingFakeInstall()
+        defer {
+            SplashInstaller.searchPathOverride = nil
+            SplashInstaller.appBundleRoots = nil
+        }
+        var config = SplashConfig.default
+        config.autoRestart = true
+        config.port = 45_983        // nothing listens here
+
+        let proc = SplashProcess()
+        var states: [SplashState] = []
+        let crashed = expectation(description: ".crashed delivered")
+        proc.onState = { state in
+            states.append(state)
+            if case .crashed = state { crashed.fulfill() }
+        }
+        proc.start(config)
+        wait(for: [crashed], timeout: 10)
+        XCTAssertTrue(proc.autoRestartScheduled)
+
+        // Restart with no child of ours takes the external path (the port
+        // is unused, so there is nothing to stop); the user then Stops.
+        proc.restart(with: config)
+        proc.stop()
+        XCTAssertFalse(proc.autoRestartScheduled)
+        XCTAssertEqual(proc.state, .stopped)
+        let count = states.count
+
+        // Outlast the restart's lsof probes and the auto-restart's 2 s delay.
+        let deadline = Date().addingTimeInterval(3.5)
+        while Date() < deadline {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        XCTAssertEqual(states.count, count, "nothing may start after a Stop: \(states)")
+        XCTAssertEqual(proc.state, .stopped)
+    }
+
+    /// A Stop whose wrapper exits must still reach the engine it left
+    /// behind: the termination handler kills the recorded tree at once
+    /// instead of leaving it to the 5 s+ escalation (or, when the wrapper
+    /// exits during the stop's own sweep, to nothing at all).
+    func testIntentionalStopKillsRecordedEngineAfterWrapperExit() throws {
+        try useOrphaningFakeInstall()
+        defer {
+            SplashInstaller.searchPathOverride = nil
+            SplashInstaller.appBundleRoots = nil
+        }
+        var config = SplashConfig.default
+        config.autoRestart = false
+        config.port = 45_982         // nothing listens here
+
+        let proc = SplashProcess()
+        let stopped = expectation(description: ".stopped delivered")
+        proc.onState = { state in
+            if state == .stopped { stopped.fulfill() }
+        }
+        proc.start(config)
+
+        let wrapperPID = try waitForPIDFile("wrapper.pid")
+        var capturedEnginePID: pid_t?
+        var engineKids: [pid_t] = []
+        defer {
+            kill(wrapperPID, SIGKILL)
+            if let e = capturedEnginePID {
+                kill(e, SIGTERM)
+                for kid in engineKids { kill(kid, SIGTERM) }
+            }
+        }
+        capturedEnginePID = try waitForPIDFile("engine.pid")
+        let enginePID = capturedEnginePID!
+        proc.sweepEngineTree()
+        XCTAssertTrue(proc.recordedEngineTree.contains(enginePID))
+        engineKids = childPIDs(of: enginePID)
+
+        // The wrapper dies on the stop's SIGTERM and the engine is
+        // reparented; well inside the SIGKILL grace, the handler must have
+        // terminated it.
+        proc.stop()
+        wait(for: [stopped], timeout: 20)
+        var engineGone = false
+        let deadline = Date().addingTimeInterval(4)
+        while Date() < deadline {
+            if kill(enginePID, 0) != 0 { engineGone = true; break }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertTrue(engineGone, "the orphaned engine must be killed after the stop")
+    }
+
+    /// runCapture drains the pipe while the child runs: a reply larger
+    /// than the 64 KiB pipe buffer must not stall the child.
+    func testRunCaptureDrainsLargeOutput() {
+        let out = SplashProcess.runCapture(
+            "/bin/sh", ["-c", "head -c 400000 /dev/zero | tr '\\0' x"])
+        XCTAssertEqual(out?.count, 400_000)
+    }
+
+    /// A child that never exits is killed at the timeout and reports nil,
+    /// so a stuck lsof/ps can't hang discovery or a Stop.
+    func testRunCaptureTimesOutAStuckChild() {
+        let t0 = Date()
+        XCTAssertNil(SplashProcess.runCapture("/bin/sleep", ["60"], timeout: 0.5))
+        XCTAssertLessThan(Date().timeIntervalSince(t0), 5)
+    }
+
+    /// A grandchild that keeps the pipe open after the child exited must
+    /// not hold the caller until it exits too: the child's output comes back.
+    func testRunCaptureDoesNotWaitOnALingeringGrandchild() {
+        let t0 = Date()
+        let out = SplashProcess.runCapture("/bin/sh", ["-c", "sleep 5 & echo hi"])
+        XCTAssertEqual(out, "hi\n")
+        XCTAssertLessThan(Date().timeIntervalSince(t0), 4)
+    }
+
     func testServerVersionFromPrefix() {
         XCTAssertEqual(SplashProcess.serverVersion(pid: serverPID), "9.9.9")
     }

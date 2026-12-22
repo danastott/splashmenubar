@@ -32,6 +32,11 @@ final class DmgInstallerTests: XCTestCase {
         XCTAssertTrue(DmgInstall.osSatisfies("\(cur.majorVersion).\(cur.minorVersion)"))
         XCTAssertFalse(DmgInstall.osSatisfies("\(cur.majorVersion).\(cur.minorVersion + 1)"))
         XCTAssertTrue(DmgInstall.osSatisfies("nonsense")) // unparseable: don't block
+        // The patch component counts: same major.minor, higher patch fails.
+        XCTAssertTrue(DmgInstall.osSatisfies(
+            "\(cur.majorVersion).\(cur.minorVersion).\(cur.patchVersion)"))
+        XCTAssertFalse(DmgInstall.osSatisfies(
+            "\(cur.majorVersion).\(cur.minorVersion).\(cur.patchVersion + 1)"))
     }
 
     func testPayloadVersion() throws {
@@ -272,6 +277,27 @@ final class DmgInstallerTests: XCTestCase {
                                                           expectedVersion: "1.7.6"))
         XCTAssertTrue(FileManager.default.fileExists(
             atPath: target.appendingPathComponent("marker").path))
+    }
+
+    func testValidateRejectsSymlinkPayload() throws {
+        let real = try makePayload(bundleID: "ai.inco.splash", version: "1.7.6")
+        let link = root.appendingPathComponent("Link.app")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        XCTAssertThrowsError(try DmgInstall.validate(payload: link,
+                                                      expectedVersion: "1.7.6",
+                                                      bundleID: "ai.inco.splash")) { error in
+            guard case DmgInstall.Failure.payloadMissing = error else {
+                return XCTFail("expected .payloadMissing, got \(error)")
+            }
+        }
+    }
+
+    @MainActor
+    func testCheckSpaceAcceptsSmallImage() async throws {
+        let asset = DmgAsset(name: "Splash-1.7.6.dmg",
+                             url: URL(string: "https://example.com/Splash-1.7.6.dmg")!,
+                             size: 1, sha256: "deadbeef")
+        try await DmgInstall().checkSpace(for: asset, at: root, payloadApp: "Splash.app")
     }
 
     @MainActor

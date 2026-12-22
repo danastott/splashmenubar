@@ -456,7 +456,11 @@ final class InstallModel: ObservableObject {
         case .updateApp:
             commands = AppUpdater.updateCommands
         case .installSplashDmg, .updateSplashDmg, .updateAppDmg:
-            commands = []   // unreachable: DMG jobs run through startDmg.
+            commands = []   // DMG jobs run through startDmg, not here.
+        }
+        guard let first = commands.first else {
+            phase = .failed("This job does not run a Homebrew command.")
+            return
         }
         commandLine = commands.map { "brew " + $0.joined(separator: " ") }
             .joined(separator: " && ")
@@ -466,7 +470,7 @@ final class InstallModel: ObservableObject {
         stalled = false
         trustRefusal = false
         lastOutputAt = Date()
-        launch(brew: brew, args: commands[0])
+        launch(brew: brew, args: first)
     }
 
     /// Spawns one brew invocation; the termination handler starts the next

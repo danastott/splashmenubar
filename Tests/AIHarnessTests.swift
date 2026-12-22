@@ -161,6 +161,43 @@ final class AIHarnessTests: XCTestCase {
         }
     }
 
+    /// A quoted table header is the same table as the bare one: replaced in
+    /// place (a second `[model_providers.splash]` would be invalid TOML),
+    /// and followed by status.
+    func testCodexQuotedTableHeaders() throws {
+        try withHome { home in
+            let codex = AIHarnesses.all.first { $0.id == "codex" }!
+            try seed(Data("""
+            model_provider = "splash"
+
+            [ model_providers . "splash" ]  # quoted, spaced
+            name = "Splash"
+            base_url = "http://127.0.0.1:9000/v1"
+
+            [model_providers.'splash-9001']
+            base_url = "http://127.0.0.1:9001/v1"
+
+            [model_providers.other]
+            base_url = "http://other/v1"
+
+            """.utf8), home.appendingPathComponent(".codex/config.toml"))
+
+            XCTAssertEqual(
+                HarnessConnector.status(codex, connection: connection(), home: home),
+                .elsewhere("http://127.0.0.1:9000/v1"))
+
+            try HarnessConnector.connect(codex, connection: connection(), home: home)
+            let text = codexToml(home)
+            XCTAssertEqual(text.components(separatedBy: "[model_providers.splash]").count - 1, 1)
+            XCTAssertFalse(text.contains("\"splash\"]"), "the quoted header must be replaced")
+            XCTAssertFalse(text.contains("splash-9001"), "the stale quoted table must go")
+            XCTAssertFalse(text.contains("9000"))
+            XCTAssertTrue(text.contains("[model_providers.other]\nbase_url = \"http://other/v1\""))
+            XCTAssertEqual(
+                HarnessConnector.status(codex, connection: connection(), home: home), .connected)
+        }
+    }
+
     // MARK: - pi
 
     func testPi() throws {
@@ -347,6 +384,92 @@ final class AIHarnessTests: XCTestCase {
             XCTAssertTrue(text.contains("providers:"))
             XCTAssertTrue(text.contains("  splash:"))
             XCTAssertTrue(text.contains("shortcuts:"))
+            XCTAssertEqual(
+                HarnessConnector.status(omp, connection: connection(), home: home), .connected)
+        }
+    }
+
+    /// A provider block ends at the next entry (indent 2), not only at a
+    /// top-level key: replacing or dropping a splash block must leave every
+    /// provider defined after it — and the comment above it — untouched.
+    func testOmpReplacingBlocksKeepsLaterProviders() throws {
+        try withHome { home in
+            let omp = AIHarnesses.all.first { $0.id == "omp" }!
+            let models = home.appendingPathComponent(".omp/agent/models.yml")
+            let later = """
+              # my local omlx
+              omlx:
+                baseUrl: http://127.0.0.1:11434/v1
+                auth: none
+              other:
+                baseUrl: http://other/v1
+            """
+            let trailing = "\nshortcuts:\n  pi: pi --continue\n"
+            let fresh = """
+              splash:
+                baseUrl: http://127.0.0.1:8000/v1
+                api: openai-completions
+                auth: none
+                discovery:
+                  type: openai-models-list
+                modelOverrides:
+                  \(model):
+                    input: [text, image]
+                    contextWindow: 98304
+                    maxContextWindow: 98304
+            """
+
+            // A stale splash-9000 block, then the replaced splash block —
+            // both followed by other providers and a top-level section.
+            try seed(Data("""
+            providers:
+              splash-9000:
+                baseUrl: http://127.0.0.1:9000/v1
+                api: openai-completions
+
+              splash:
+                baseUrl: http://127.0.0.1:8001/v1
+                api: openai-completions
+            \(later)
+            \(trailing)
+            """.utf8), models)
+            XCTAssertEqual(
+                HarnessConnector.status(omp, connection: connection(), home: home),
+                .elsewhere("http://127.0.0.1:9000/v1"))
+
+            try HarnessConnector.connect(omp, connection: connection(), home: home)
+            XCTAssertEqual(ompYml(home), "providers:\n\n\(fresh)\n\(later)\n\(trailing)")
+            XCTAssertEqual(
+                HarnessConnector.status(omp, connection: connection(), home: home), .connected)
+        }
+    }
+
+    /// Quoted provider keys are the same provider as the bare key: replaced
+    /// or dropped, never duplicated beside it.
+    func testOmpQuotedProviderKeys() throws {
+        try withHome { home in
+            let omp = AIHarnesses.all.first { $0.id == "omp" }!
+            try seed(Data("""
+            providers:
+              "splash":
+                baseUrl: http://127.0.0.1:9000/v1
+              'splash-9001':
+                baseUrl: http://127.0.0.1:9001/v1
+              omlx:
+                baseUrl: http://127.0.0.1:11434/v1
+
+            """.utf8), home.appendingPathComponent(".omp/agent/models.yml"))
+            XCTAssertEqual(
+                HarnessConnector.status(omp, connection: connection(), home: home),
+                .elsewhere("http://127.0.0.1:9000/v1"))
+
+            try HarnessConnector.connect(omp, connection: connection(), home: home)
+            let text = ompYml(home)
+            XCTAssertEqual(text.components(separatedBy: "  splash:").count - 1, 1)
+            XCTAssertFalse(text.contains("\"splash\""))
+            XCTAssertFalse(text.contains("splash-9001"))
+            XCTAssertFalse(text.contains("9000"))
+            XCTAssertTrue(text.contains("  omlx:\n    baseUrl: http://127.0.0.1:11434/v1"))
             XCTAssertEqual(
                 HarnessConnector.status(omp, connection: connection(), home: home), .connected)
         }
@@ -1087,6 +1210,56 @@ final class AIHarnessTests: XCTestCase {
         }
     }
 
+    /// The whole link chain is followed: both links survive, the final
+    /// target is updated with its mode kept, and a dangling final target
+    /// is created in ITS directory (not the link's).
+    func testWriteThroughSymlinkChain() throws {
+        try withHome { home in
+            let claude = AIHarnesses.all.first { $0.id == "claude" }!
+            let codex = AIHarnesses.all.first { $0.id == "codex" }!
+            let fm = FileManager.default
+
+            // .claude/settings.json → (absolute) stow/mid.json →
+            // (relative) ../dotfiles/settings.json.
+            let real = home.appendingPathComponent("dotfiles/settings.json")
+            try seed(Data(#"{"modelOverrides": {"keep": 1}}"#.utf8), real)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: real.path)
+            let mid = home.appendingPathComponent("stow/mid.json")
+            try fm.createDirectory(at: mid.deletingLastPathComponent(),
+                                   withIntermediateDirectories: true)
+            XCTAssertEqual(symlink("../dotfiles/settings.json", mid.path), 0)
+            let link = home.appendingPathComponent(".claude/settings.json")
+            try fm.createDirectory(at: link.deletingLastPathComponent(),
+                                   withIntermediateDirectories: true)
+            try fm.createSymbolicLink(at: link, withDestinationURL: mid)
+
+            try HarnessConnector.connect(claude, connection: connection(), home: home)
+
+            XCTAssertNotNil(try? fm.destinationOfSymbolicLink(atPath: link.path))
+            XCTAssertNotNil(try? fm.destinationOfSymbolicLink(atPath: mid.path),
+                            "the intermediate link must not be replaced by a file")
+            let env = try XCTUnwrap(readJSON(real)["env"] as? [String: Any])
+            XCTAssertEqual(env["ANTHROPIC_BASE_URL"] as? String, "http://127.0.0.1:8000")
+            XCTAssertNotNil(try readJSON(real)["modelOverrides"])
+            let perms = try fm.attributesOfItem(atPath: real.path)[.posixPermissions]
+                as? NSNumber
+            XCTAssertEqual(perms?.int16Value, 0o600)
+
+            // A dangling link: the target's directory doesn't exist yet.
+            let target = home.appendingPathComponent("dotfiles/codex/config.toml")
+            let codexLink = home.appendingPathComponent(".codex/config.toml")
+            try fm.createDirectory(at: codexLink.deletingLastPathComponent(),
+                                   withIntermediateDirectories: true)
+            try fm.createSymbolicLink(at: codexLink, withDestinationURL: target)
+
+            try HarnessConnector.connect(codex, connection: connection(), home: home)
+
+            XCTAssertNotNil(try? fm.destinationOfSymbolicLink(atPath: codexLink.path))
+            XCTAssertTrue(try String(contentsOf: target, encoding: .utf8)
+                .contains("base_url = \"http://127.0.0.1:8000/v1\""))
+        }
+    }
+
     // MARK: - hermes profile create (the subprocess path)
 
     /// Writes an executable fake `hermes` into a fresh bin directory,
@@ -1187,6 +1360,31 @@ final class AIHarnessTests: XCTestCase {
                     XCTAssertTrue(message.contains("fake hermes exploded"),
                                   "the stderr tail must reach the error, got: \(message)")
                 }
+            }
+        }
+    }
+
+    /// A grandchild that outlives the failed child keeps the stderr pipe's
+    /// write end open; collecting the tail must still end at its deadline.
+    func testHermesCreateProfileFailureWithLingeringGrandchildDoesNotHang() throws {
+        try withHome { home in
+            let script = """
+            #!/bin/sh
+            echo "fake hermes exploded" >&2
+            /bin/sleep 4 &
+            exit 3
+            """
+            try withFakeHermes(script) {
+                let hermes = AIHarnesses.all.first { $0.id == "hermes" }!
+                let start = Date()
+                XCTAssertThrowsError(
+                    try HarnessConnector.connect(hermes,
+                                                 connection: connection(), home: home)
+                ) { error in
+                    XCTAssertTrue(error.localizedDescription.contains("fake hermes exploded"),
+                                  "got: \(error.localizedDescription)")
+                }
+                XCTAssertLessThan(Date().timeIntervalSince(start), 3)
             }
         }
     }

@@ -210,6 +210,32 @@ final class SplashParserTests: XCTestCase {
         XCTAssertFalse(SplashParser.decimalBytes(.infinity).isEmpty)
     }
 
+    /// Finite values at or above 2^63 must clamp, not trap converting
+    /// `Double(Int64.max)` (which rounds up to exactly 2^63).
+    func testDecimalBytesClampsAboveInt64Max() {
+        XCTAssertEqual(SplashParser.decimalBytes(1e19),
+                       SplashParser.decimalBytes(Double(Int64.max)))
+        XCTAssertEqual(SplashParser.decimalBytes(9.3e18),
+                       SplashParser.decimalBytes(Double(Int64.max)))
+    }
+
+    func testJsonDownloadLineHugeDoneDoesNotTrap() {
+        guard case let .progress(bar) = SplashParser.parse(
+            #"{"event": "download", "repo": "owner/repo", "done": 1e19, "total": 2e19}"#) else {
+            return XCTFail("expected .progress")
+        }
+        XCTAssertEqual(bar.fraction, 0.5, accuracy: 0.001)
+        XCTAssertEqual(bar.done, SplashParser.decimalBytes(Double(Int64.max)))
+    }
+
+    func testJsonDownloadLineNegativeDoneClampsFraction() {
+        guard case let .progress(bar) = SplashParser.parse(
+            #"{"event": "download", "repo": "owner/repo", "done": -100, "total": 20000}"#) else {
+            return XCTFail("expected .progress")
+        }
+        XCTAssertEqual(bar.fraction, 0)
+    }
+
     func testRetryLineWithoutAndWithTimestamp() {
         for line in [
             "Retry \u{B7} request 7 \u{B7} after the engine restart",

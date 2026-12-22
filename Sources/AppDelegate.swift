@@ -285,6 +285,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var announcedSplashUpdate = false
     private var announcedAppUpdate = false
     private var pollTask: Task<Void, Never>?
+    /// Bumped by Stop/Restart (and by a newer Start): a `startServer`
+    /// probe still in flight must not spawn or adopt after the user has
+    /// changed their mind.
+    private var startGeneration = 0
+    /// Bumped by Stop/Restart: a poll fetch begun before the stop must not
+    /// apply its pre-stop answer over the stopped state.
+    private var stopGeneration = 0
+    /// Until this instant, poll answers are dropped: a stopped server
+    /// keeps answering /status while it drains, and applying one would
+    /// revive `endpointAlive` over the stop.
+    private var pollSuppressUntil: Date?
     /// Scans for a splash started outside the app while none is connected.
     private var discoveryTask: Task<Void, Never>?
     /// Seconds between scans for an externally started splash.
@@ -622,7 +633,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return .terminateNow
             }
         }
-        let info = String(localized: "A splash server started outside the app keeps running.")
+        // Only claim an external server keeps running when one is:
+        // `isExternalServer` is the live-endpoint fact, not a default.
+        let info = store.isExternalServer
+            ? String(localized: "A splash server started outside the app keeps running.")
+            : ""
         return confirm(String(localized: "Quit Splash Menu Bar?"), info: info,
                        button: String(localized: "Quit"))
             ? .terminateNow : .terminateCancel
@@ -1185,7 +1200,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // scales with the wait, so an idle poll (10 s) is allowed a
                 // longer grace than a fast one.
                 let timeout = min(max(wait * 2, 2), 10)
-                if let doc = await StatusClient.fetch(port: port, timeout: timeout) {
+                let stopGen = stopGeneration
+                let doc = await StatusClient.fetch(port: port, timeout: timeout)
+                // A Stop/Restart since the fetch began, or a stop still
+                // draining, makes this answer stale: drop it instead of
+                // applying (which sets `endpointAlive`) or counting a
+                // failure against a server that is already gone.
+                let fresh = stopGen == stopGeneration
+                    && Date() >= (pollSuppressUntil ?? .distantPast)
+                if fresh, let doc {
                     self.store.apply(status: doc, sampling: fast)
                     // An adopted server that was still starting has answered.
                     // state tracks our child only, so it settles back to
@@ -1204,7 +1227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         serverPort: port
                     )
 
-                } else {
+                } else if fresh {
                     self.store.markPollFailed()
                 }
                 // Sleep after the pass, not before: the first fetch runs
@@ -1282,6 +1305,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                       info: String(localized: "In-flight requests finish within the stop grace (Settings), then the model is unloaded."),
                       button: String(localized: "Stop")) else { return }
         AppLog.shared.log(String(localized: "Stop requested"))
+        // Invalidate in-flight starts and polls, and drop poll answers
+        // until the drain (the stop grace) has run out.
+        startGeneration += 1
+        stopGeneration += 1
+        pollSuppressUntil = Date().addingTimeInterval(config.stopGraceSeconds)
         store.resetForRestart()
         if !proc.ownsRunningChild {
             // An adopted server has no termination handler to report its
@@ -1303,6 +1331,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                       info: "Requests in progress are cancelled and the model is reloaded with the current settings.",
                       button: String(localized: "Restart")) else { return }
         AppLog.shared.log(String(localized: "Restart requested"))
+        startGeneration += 1
+        stopGeneration += 1
+        pollSuppressUntil = nil
         store.resetForRestart()
         store.serverPort = nil   // ours restarts on the configured port
         // The restart brings the server up with the current config: a
@@ -1391,12 +1422,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             promptInstall(replacingPanel: replacingPanel)
             return
         }
+        // A Stop (or a newer Start) during the probe must cancel this
+        // attempt: without the generation check, the awaits below would
+        // resume and spawn a server the user just stopped.
+        startGeneration += 1
+        pollSuppressUntil = nil
+        let generation = startGeneration
         Task { @MainActor [weak self] in
             guard let self else { return }
             switch await StatusClient.probe(port: self.config.port, timeout: 1.5) {
             case .splash:
+                guard generation == self.startGeneration else { return }
                 self.adopt(port: self.config.port)   // external splash on our port
             case .other:
+                guard generation == self.startGeneration else { return }
                 // Something that isn't splash holds the port: spawning a
                 // child would just die with "address in use" — say so.
                 self.store.portOccupiedByOther = true
@@ -1407,6 +1446,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let recordPID: pid_t? = await Task.detached(priority: .utility) {
                     SplashProcess.serveRecordPID(port: port)
                 }.value
+                guard generation == self.startGeneration else { return }
                 if recordPID != nil {
                     // A splash for our port is starting (or is a leftover of
                     // a killed app): a new child would die on the serve
@@ -2082,6 +2122,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppLog.shared.log(String(localized: "Couldn't save the update-check setting."))
         }
         config = c
+        // The launch checks ran, and the recheck loop started, under the
+        // pre-answer default (on): "Check automatically" has nothing to
+        // add, while "Don't check" must stop the loop and clear the cards.
+        if !enabled {
+            store.latestVersion = nil
+            store.latestDmgAsset = nil
+            store.appLatestVersion = nil
+            store.appLatestDmg = nil
+            updateRecheckTask?.cancel()
+        }
     }
 
     /// The flyout's "Update App": branch on the install source — a Homebrew
@@ -2123,13 +2173,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The DMG update path for the app itself: when the running bundle is
     /// the canonical /Applications one, download and replace it in place;
     /// a copy elsewhere (or translocated, or a release without a DMG
-    /// asset) gets the download offer instead.
+    /// asset) gets the download offer instead. A DMG whose checksum only
+    /// the release's SHA256SUMS manifest vouches for goes through the
+    /// in-place path too: the install flow resolves the manifest digest
+    /// itself, so requiring a per-asset digest here would refuse such
+    /// releases outright.
     private func updateAppDmg(latest: String, current: String) {
         let bundleURL = Bundle.main.bundleURL
         let apps = URL(fileURLWithPath: "/Applications").standardizedFileURL
         let inApps = bundleURL.standardizedFileURL.resolvingSymlinksInPath()
             .deletingLastPathComponent().path == apps.path
-        guard inApps, let dmg = store.appLatestDmg, dmg.sha256 != nil else {
+        if !inApps {
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = String(localized: "Update Splash Menu Bar")
@@ -2141,6 +2195,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
             if alert.runModal() == .alertFirstButtonReturn {
                 NSWorkspace.shared.open(store.appLatestDmg?.url ?? AppUpdater.releasePage)
+            }
+            return
+        }
+        guard let dmg = store.appLatestDmg else {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = String(localized: "Update Splash Menu Bar")
+            alert.informativeText = String(localized: "This release has no DMG that Splash Menu Bar can install. Download it from the release page:")
+                + "\n" + AppUpdater.releasePage.absoluteString
+            alert.addButton(withTitle: String(localized: "Open Download"))
+            alert.addButton(withTitle: String(localized: "OK"))
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() == .alertFirstButtonReturn {
+                NSWorkspace.shared.open(AppUpdater.releasePage)
             }
             return
         }
@@ -2381,25 +2449,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         gatedRecheckToken = nil
     }
 
-    /// What Save does: validate the system-side change, then persist the
-    /// new config and restart splash if any serve option changed.
-    func applySettings(_ saved: SplashConfig) {
+    /// What Save does: persist the new config and restart splash if any
+    /// serve option changed. Returns whether the config was written (or
+    /// needed no write): the caller persists session-only choices, like
+    /// the UI language, only on success.
+    @discardableResult
+    func applySettings(_ saved: SplashConfig) -> Bool {
         var new = saved
-        // The login item is synced with the system before saving, so
-        // a failed change is never persisted as the preference.
-        if new.launchAtLogin != config.launchAtLogin,
-           let error = syncLaunchAtLogin(new.launchAtLogin) {
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            let message: String = new.launchAtLogin
-                ? String(localized: "Couldn't enable launch at login")
-                : String(localized: "Couldn't turn off launch at login")
-            alert.messageText = message
-            alert.informativeText = error.localizedDescription
-            NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
-            return   // the settings window stays open
-        }
         // The flyout's live pin state and position win over the
         // form's copy (the panel may have been moved while open),
         // and its gauge colors win over the form's (a right-click
@@ -2422,6 +2478,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Saving Settings is the step the setup tip asks for.
         store.showSetupTip = false
+        var writeSucceeded = true
         if new != config {
             // Only splash options restart the server; the refresh
             // interval is the app's own and applies on the next poll. The
@@ -2456,16 +2513,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store.serverExpanded = new.serverExpanded
             settingsModel.reload(from: new)
             // Turning the update check off clears what it last found and
-            // stops the 4-hour recheck; turning it on picks the cards up
-            // at the next check.
+            // stops the 4-hour recheck; turning it on checks now and
+            // resumes the recheck (the task was cancelled when it went
+            // off, or never ran).
             if !new.checkForUpdates {
                 store.latestVersion = nil
                 store.latestDmgAsset = nil
                 store.appLatestVersion = nil
                 store.appLatestDmg = nil
                 updateRecheckTask?.cancel()
+            } else if !previous.checkForUpdates {
+                checkAppUpdateOnce()
+                checkSplashUpdate()
+                scheduleUpdateRechecks()
             }
-            if !new.save() {
+            let saved = new.save()
+            if !saved {
                 let alert = NSAlert()
                 alert.alertStyle = .warning
                 alert.messageText = String(localized: "Couldn't save settings")
@@ -2473,7 +2536,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 alert.addButton(withTitle: String(localized: "OK"))
                 NSApp.activate(ignoringOtherApps: true)
                 alert.runModal()
+            } else if new.launchAtLogin != previous.launchAtLogin,
+                      let error = syncLaunchAtLogin(new.launchAtLogin) {
+                // The preference is persisted, and the login item only
+                // follows a successful save — so a failed save can't
+                // leave the system out of step with the file. A failed
+                // sync is retried at next launch (applicationDidFinishLaunching
+                // re-syncs), so it only needs reporting, not a return.
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = new.launchAtLogin
+                    ? String(localized: "Couldn't enable launch at login")
+                    : String(localized: "Couldn't turn off launch at login")
+                alert.informativeText = error.localizedDescription
+                NSApp.activate(ignoringOtherApps: true)
+                alert.runModal()
             }
+            writeSucceeded = saved
             if serverChanged {
                 store.resetForRestart()
                 store.serverPort = nil   // ours restarts on the configured port
@@ -2509,6 +2588,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settingsModel.reload(from: config)
         }
         dismissSettings()
+        return writeSucceeded
     }
 
     /// The flyout's Model menu: persist the new `--model`, and when a

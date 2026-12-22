@@ -377,6 +377,52 @@ final class StatusClientTests: XCTestCase {
         }
     }
 
+    /// A server that trickles a byte every 0.4 s for several seconds must
+    /// not stretch the probe past its timeout: the deadline is absolute,
+    /// not per read.
+    func testProbeDeadlineIsAbsoluteForTricklingServer() async throws {
+        let port = freePort()
+        let script = """
+        import socket, sys, time
+        srv = socket.socket()
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("127.0.0.1", int(sys.argv[1])))
+        srv.listen(5)
+        while True:
+            conn, _ = srv.accept()
+            conn.settimeout(2)
+            try:
+                data = conn.recv(4096)
+            except OSError:
+                data = b""
+            if not data.startswith(b"GET "):
+                conn.close()  # a bare readiness probe, not a request
+                continue
+            conn.sendall(b"HTTP/1.1 200 OK\\r\\nContent-Length: 100\\r\\n\\r\\n{")
+            for _ in range(12):
+                time.sleep(0.4)
+                try:
+                    conn.sendall(b" ")
+                except OSError:
+                    break
+            conn.close()
+        """
+        let server = Process()
+        server.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        server.arguments = ["-c", script, String(port)]
+        try server.run()
+        defer { server.terminate() }
+        guard waitUntilPortOpens(port) else {
+            return XCTFail("test server did not start")
+        }
+        let start = Date()
+        switch await StatusClient.probe(port: port, timeout: 1) {
+        case .nothing: break
+        default: XCTFail("expected .nothing for a trickling server past its deadline") }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3,
+                          "probe must stop at the absolute deadline, not after the trickle ends")
+    }
+
     /// A port nothing listens on classifies as "nothing".
     func testProbeClassifiesNothing() async {
         let port = freePort()   // closed again by freePort's `defer`

@@ -330,6 +330,15 @@ enum SplashModels {
         let (repo, variant) = parse(id)
         for snapshot in snapshotDirs(repo) {
             let all = files(in: snapshot)
+            func safetensorsSize() -> Int64? {
+                let names = Set(all.map(\.path))
+                let weights = all.filter { $0.path.hasSuffix(".safetensors") }
+                let shardsComplete =
+                    indexShards(snapshot).map { names.isSuperset(of: $0) } ?? true
+                return names.contains("config.json") && !weights.isEmpty
+                    && shardsComplete
+                    ? weights.reduce(0) { $0 + $1.size } : nil
+            }
             let size: Int64?
             if let variant {
                 let parts = all.filter {
@@ -338,22 +347,19 @@ enum SplashModels {
                 }
                 size = parts.isEmpty || !splitComplete(parts.map(\.path)) ? nil
                     : parts.reduce(0) { $0 + $1.size }
-            } else if repo.lowercased().hasSuffix("gguf"), !all.contains(where: { $0.path == "config.json" }) {
-                // A GGUF repository's only model, selected without a variant.
+            } else if repo.lowercased().hasSuffix("gguf") {
+                // A GGUF repository's only model, selected without a
+                // variant. GGUF files present drive completeness on their
+                // own, whether or not the repo also ships a config.json.
                 let parts = all.filter {
                     $0.path.lowercased().hasSuffix(".gguf")
                         && !$0.path.split(separator: "/").contains { isNonModelGGUF(String($0)) }
                 }
-                size = parts.isEmpty || !splitComplete(parts.map(\.path)) ? nil
-                    : parts.reduce(0) { $0 + $1.size }
+                size = parts.isEmpty ? safetensorsSize()
+                    : (splitComplete(parts.map(\.path))
+                        ? parts.reduce(0) { $0 + $1.size } : nil)
             } else {
-                let names = Set(all.map(\.path))
-                let weights = all.filter { $0.path.hasSuffix(".safetensors") }
-                let shardsComplete =
-                    indexShards(snapshot).map { names.isSuperset(of: $0) } ?? true
-                size = names.contains("config.json") && !weights.isEmpty
-                    && shardsComplete
-                    ? weights.reduce(0) { $0 + $1.size } : nil
+                size = safetensorsSize()
             }
             if let size { return (snapshot.lastPathComponent, size) }
         }
@@ -431,32 +437,50 @@ enum SplashModels {
               !parts.dropLast().contains(where: isNonModelGGUF),
               !isNonModelGGUF(file)
         else { return nil }
-        if parts.count > 1 { return parts[parts.count - 2] }
+        if parts.count > 1, isQuantTag(parts[parts.count - 2]) {
+            return parts[parts.count - 2]
+        }
         var stem = String(file.dropLast(".gguf".count))
         if let r = stem.range(of: #"-\d{5}-of-\d{5}$"#, options: .regularExpression) {
             stem.removeSubrange(r)
         }
-        let pattern = #"(UD-)?(I?Q\d[A-Za-z0-9_]*|PQ\d_\d|TQ\d_\d|BF16|F16|F32|MXFP4[A-Za-z0-9_]*|MXFP8[A-Za-z0-9_]*|NVFP4[A-Za-z0-9_]*)$"#
+        let pattern = "(UD-)?" + quantTagCore + "$"
         guard let r = stem.range(of: pattern, options: [.regularExpression, .caseInsensitive])
         else { return nil }
         return String(stem[r])
     }
 
+    /// The quant tag shapes (`Q4_K_M`, `IQ2_XS`, `BF16`, `MXFP4_MOE`, …).
+    private static let quantTagCore =
+        #"(I?Q\d[A-Za-z0-9_]*|PQ\d_\d|TQ\d_\d|BF16|F16|F32|MXFP4[A-Za-z0-9_]*|MXFP8[A-Za-z0-9_]*|NVFP4[A-Za-z0-9_]*)"#
+
+    /// Whether a folder name is itself a quant tag (the catalog's
+    /// `INT4-Q4_K` included), so a split file's parent folder names its
+    /// variant instead of any directory happening to contain the file.
+    private static func isQuantTag(_ name: String) -> Bool {
+        name.range(of: "^(UD-|INT\\d+-)?" + quantTagCore + "$",
+                   options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     /// True unless the paths are parts of a split GGUF with some missing.
+    /// Completeness is per (base name, total) pair: one complete set does
+    /// not cover a different total sharing the base name.
     static func splitComplete(_ paths: [String]) -> Bool {
-        var total: Int?
-        var seen = Set<Int>()
+        var groups: [String: (total: Int, seen: Set<Int>)] = [:]
         for p in paths {
             guard let r = p.range(of: #"-(\d{5})-of-(\d{5})\.gguf$"#, options: .regularExpression)
             else { continue }
             let nums = p[r].split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
-            guard nums.count == 2 else { continue }
-            seen.insert(nums[0])
-            total = nums[1]
+            guard nums.count == 2, nums[1] > 0 else { return false }
+            let key = "\(p[..<r.lowerBound])|\(nums[1])"
+            var group = groups[key] ?? (total: nums[1], seen: [])
+            group.seen.insert(nums[0])
+            groups[key] = group
         }
-        guard let total else { return true }
-        guard total > 0 else { return false }
-        return seen.count == total && seen.allSatisfy { (1...total).contains($0) }
+        return groups.values.allSatisfy { group in
+            group.seen.count == group.total
+                && group.seen.allSatisfy { (1...group.total).contains($0) }
+        }
     }
 
     /// Shard names from model.safetensors.index.json, if there is one.

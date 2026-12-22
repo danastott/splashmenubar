@@ -437,6 +437,9 @@ final class DirectLoopbackProtocol: URLProtocol {
         get { stateLock.withLock { _stopped } }
         set { stateLock.withLock { _stopped = newValue } }
     }
+    /// The connection's fd while `run` is using it, so `stopLoading` can
+    /// shut it down and unblock a read in progress.
+    private var activeFD: Int32 = -1
 
     override class func canInit(with request: URLRequest) -> Bool {
         request.url?.host() == "127.0.0.1"
@@ -447,7 +450,14 @@ final class DirectLoopbackProtocol: URLProtocol {
     }
 
     override func stopLoading() {
-        stopped = true
+        // Shutting the socket down unblocks a read/send in `run`; merely
+        // flipping `stopped` would leave it blocked until a timeout. Done
+        // under the lock `run` takes before it closes the fd, so the number
+        // can't have been reused by another socket by then.
+        stateLock.withLock {
+            _stopped = true
+            if activeFD >= 0 { shutdown(activeFD, SHUT_RDWR) }
+        }
     }
 
     override func startLoading() {
@@ -471,14 +481,28 @@ final class DirectLoopbackProtocol: URLProtocol {
         guard (1...65535).contains(port) else { return fail(client, .badURL) }
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return fail(client, .cannotConnectToHost) }
-        defer { close(fd) }
-
-        // Send and receive time out, so a stalled connection can't hang the
-        // poll (the caller probes with its own short timeout).
-        var tv = timeval(tv_sec: Int(timeout),
-                         tv_usec: Int32((timeout - floor(timeout)) * 1_000_000))
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        stateLock.withLock { activeFD = fd }
+        defer {
+            stateLock.withLock { activeFD = -1 }
+            close(fd)
+        }
+        // The timeout is a deadline for the whole request/response, not
+        // per read: a server trickling a byte at a time must not extend it.
+        // Re-arm both socket timeouts with the remaining time before each
+        // blocking call, so a stalled connection can't hang the poll past
+        // `timeout` (the caller probes with its own short timeout).
+        let deadline = Date().addingTimeInterval(timeout)
+        func armTimeouts() -> Bool {
+            let remaining = deadline.timeIntervalSinceNow
+            guard remaining > 0 else { return false }
+            var tv = timeval(tv_sec: Int(remaining),
+                             tv_usec: Int32((remaining - floor(remaining)) * 1_000_000))
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+            setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+            return true
+        }
+        guard armTimeouts() else { return fail(client, .timedOut) }
+        if stopped { shutdown(fd, SHUT_RDWR); return }
 
         var addr = sockaddr_in()
         addr.sin_family = sa_family_t(AF_INET)
@@ -492,20 +516,24 @@ final class DirectLoopbackProtocol: URLProtocol {
             }
         }
         guard rc == 0 else { return fail(client, .cannotConnectToHost) }
+        guard !stopped else { return }
 
         var bytes = Data(line.utf8)
         if let body { bytes.append(body) }
         var sent = 0
         while sent < bytes.count {
+            guard armTimeouts() else { return fail(client, .timedOut) }
             let n = bytes.withUnsafeBytes { send(fd, $0.baseAddress! + sent, bytes.count - sent, 0) }
             guard n > 0 else { return fail(client, .networkConnectionLost) }
             sent += n
         }
+        guard !stopped else { return }
 
         var data = Data()
         var buf = [UInt8](repeating: 0, count: 16_384)
         let chunk = buf.count
         while !stopped {
+            guard armTimeouts() else { return fail(client, .timedOut) }
             let n = buf.withUnsafeMutableBytes {
                 read(fd, $0.baseAddress, chunk)
             }

@@ -107,13 +107,17 @@ release: $(APP).app dmg
 	ditto -c -k --sequesterRsrc --keepParent $(APP).app $(ZIP)
 	@shasum -a 256 $(ZIP)
 
-# Set the app version in Info.plist (short version, build = digits only):
-#   make version VERSION=1.1.0   ->   1.1.0 (build 110)
+# Set the app version in Info.plist. The build number is
+# major*10000 + minor*100 + patch (1.1.0 -> 10100, 2.0.0 -> 20000):
+# fixed-width fields keep it monotonic in version order (minor and
+# patch each up to 99), and every build from 1.1.17 on exceeds the
+# largest build the old digits-only scheme ever shipped (1.1.16, 1116).
+#   make version VERSION=1.1.0   ->   1.1.0 (build 10100)
 version:
 	@test -n "$(VERSION)" || { echo "usage: make version VERSION=x.y.z"; exit 1; }
 	/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(VERSION)" Info.plist
-	/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(shell echo $(VERSION) | tr -d .)" Info.plist
-	@echo "Info.plist: $(VERSION) (build $(shell echo $(VERSION) | tr -d .))"
+	/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(shell echo $(VERSION) | awk -F. '{print $$1*10000 + $$2*100 + $$3}')" Info.plist
+	@echo "Info.plist: $(VERSION) (build $(shell echo $(VERSION) | awk -F. '{print $$1*10000 + $$2*100 + $$3}'))"
 
 # Verify localization files: every <lang>.lproj has the same key set as
 # en.lproj, and every simple (un-interpolated) UI literal in Sources/ has a
