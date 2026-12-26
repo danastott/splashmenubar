@@ -1,6 +1,7 @@
 import Foundation
 
-/// Subset of the `GET /status` JSON (schema_version 8) used by the UI.
+/// Subset of the `GET /status` JSON (schema_version 9) used by the UI.
+/// Older schemas decode too: every field is optional.
 struct StatusDoc: Decodable {
     let ready: Bool?
     let thermal_state: String?
@@ -103,6 +104,18 @@ struct StatusDoc: Decodable {
         let prefill_tokens_per_second: Double?
         let decode_tokens_per_second: Double?
         let decode_output_tokens: Int?
+        /// Wall time of decode commands since the engine started (ms;
+        /// splash 1.9.2+). Paired with `decode_output_tokens` it is the
+        /// denominator of the live decode rate derived once
+        /// `current_decode_batch` is gone.
+        let decode_wall_ms: Double?
+        /// Prompt tokens prefilled since the engine started (splash 1.9.2+).
+        /// Paired with `prefill_wall_ms` it is the numerator of the live
+        /// prefill rate derived once `current_prefill_batch` is gone.
+        let prefill_input_tokens: Int?
+        /// Wall time of prefill commands since the engine started (ms;
+        /// splash 1.9.2+).
+        let prefill_wall_ms: Double?
         /// Speculative decoding, since the server started: tokens the draft
         /// model proposed, of how many the main model accepted.
         let drafted_tokens: Int?

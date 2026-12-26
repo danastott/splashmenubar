@@ -220,6 +220,144 @@ final class MetricsStoreTests: XCTestCase {
         XCTAssertEqual(store.prefillTpsHistory, [310])
     }
 
+    // MARK: - splash 1.9.2 live rates from the cumulative counters
+
+    /// splash 1.9.2 dropped `current_decode_batch`: the live decode rate
+    /// comes from the cumulative counters instead. The first poll only
+    /// sets the baseline (no rate yet); the next poll's deltas give it —
+    /// +200 tokens over +1000 ms is exactly 200 tok/s.
+    func testLiveDecodeRateFromCounters() {
+        let store = makeStore()
+        func apply(_ json: String) {
+            store.apply(status: try! JSONDecoder().decode(StatusDoc.self,
+                                                           from: json.data(using: .utf8)!))
+        }
+        apply("""
+        {"ready": true,
+         "instance": {"model": "m"},
+         "scheduler": {"prefilling": 0, "decoding": 1, "queued": 0},
+         "metrics": {"decode_output_tokens": 500, "decode_wall_ms": 4000},
+         "active_requests": []}
+        """)
+        XCTAssertNil(store.liveTokensPerSecond, "the first poll only sets the baseline")
+        apply("""
+        {"ready": true,
+         "instance": {"model": "m"},
+         "scheduler": {"prefilling": 0, "decoding": 1, "queued": 0},
+         "metrics": {"decode_output_tokens": 700, "decode_wall_ms": 5000},
+         "active_requests": []}
+        """)
+        XCTAssertEqual(store.liveTokensPerSecond, 200)
+        XCTAssertEqual(store.tpsHistory, [200])
+    }
+
+    /// The prefill side of the same derivation: +3000 tokens over +500 ms
+    /// is 6000 tok/s, and the prefill ETA divides the remaining prompt
+    /// tokens by that derived rate (12000 / 6000 = 2 s).
+    func testLivePrefillRateFromCountersAndETA() {
+        let store = makeStore()
+        func apply(_ json: String) {
+            store.apply(status: try! JSONDecoder().decode(StatusDoc.self,
+                                                           from: json.data(using: .utf8)!))
+        }
+        apply("""
+        {"ready": true,
+         "instance": {"model": "m"},
+         "scheduler": {"prefilling": 1, "decoding": 0, "queued": 0},
+         "metrics": {"prefill_input_tokens": 1000, "prefill_wall_ms": 200},
+         "active_requests": [{"id": 1, "phase": "prefill",
+                              "prompt_tokens": 12000, "prompt_processed": 0}]}
+        """)
+        XCTAssertNil(store.livePrefillTokensPerSecond, "the first poll only sets the baseline")
+        apply("""
+        {"ready": true,
+         "instance": {"model": "m"},
+         "scheduler": {"prefilling": 1, "decoding": 0, "queued": 0},
+         "metrics": {"prefill_input_tokens": 4000, "prefill_wall_ms": 700},
+         "active_requests": [{"id": 1, "phase": "prefill",
+                              "prompt_tokens": 12000, "prompt_processed": 0}]}
+        """)
+        XCTAssertEqual(store.livePrefillTokensPerSecond, 6000)
+        XCTAssertEqual(store.prefillETASeconds, 2)
+    }
+
+    /// A counter that went DOWN means the server restarted: the rate is
+    /// nil on that poll, and the poll after it — counters advancing again
+    /// from the new baseline — yields a rate.
+    func testCounterRestartResetsBaseline() {
+        let store = makeStore()
+        func apply(_ tokens: Int, _ wallMs: Double) {
+            let json = """
+            {"ready": true,
+             "instance": {"model": "m"},
+             "scheduler": {"prefilling": 0, "decoding": 1, "queued": 0},
+             "metrics": {"decode_output_tokens": \(tokens), "decode_wall_ms": \(wallMs)},
+             "active_requests": []}
+            """
+            store.apply(status: try! JSONDecoder().decode(StatusDoc.self,
+                                                           from: json.data(using: .utf8)!))
+        }
+        apply(500, 4000)      // first poll: baseline only
+        apply(10, 100)        // restarted: the counters fell below it
+        XCTAssertNil(store.liveTokensPerSecond)
+        apply(110, 600)       // advancing from the new baseline: 100 tok / 0.5 s
+        XCTAssertEqual(store.liveTokensPerSecond, 200)
+    }
+
+    /// The counter-derived rate still obeys the scheduler gate: counters
+    /// advancing while nothing decodes give no live rate.
+    func testCounterRateObeysSchedulerGate() {
+        let store = makeStore()
+        func apply(_ json: String) {
+            store.apply(status: try! JSONDecoder().decode(StatusDoc.self,
+                                                           from: json.data(using: .utf8)!))
+        }
+        apply("""
+        {"ready": true,
+         "instance": {"model": "m"},
+         "scheduler": {"prefilling": 0, "decoding": 1, "queued": 0},
+         "metrics": {"decode_output_tokens": 500, "decode_wall_ms": 4000},
+         "active_requests": []}
+        """)
+        apply("""
+        {"ready": true,
+         "instance": {"model": "m"},
+         "scheduler": {"prefilling": 0, "decoding": 0, "queued": 0},
+         "metrics": {"decode_output_tokens": 700, "decode_wall_ms": 5000},
+         "active_requests": []}
+        """)
+        XCTAssertNil(store.liveTokensPerSecond)
+    }
+
+    /// A doc carrying BOTH the legacy batch and advancing counters: the
+    /// batch rate wins (splash 1.9.1 and older keep today's behavior).
+    func testLegacyBatchRateWinsOverCounters() {
+        let store = makeStore()
+        func apply(_ json: String) {
+            store.apply(status: try! JSONDecoder().decode(StatusDoc.self,
+                                                           from: json.data(using: .utf8)!))
+        }
+        // Counters first: the baseline a batch-less poll would derive from.
+        apply("""
+        {"ready": true,
+         "instance": {"model": "m"},
+         "scheduler": {"prefilling": 0, "decoding": 1, "queued": 0},
+         "metrics": {"decode_output_tokens": 500, "decode_wall_ms": 4000},
+         "active_requests": []}
+        """)
+        // Both sources present: the batch's 108 tok/s, not the counters'
+        // derived 200 tok/s.
+        apply("""
+        {"ready": true,
+         "instance": {"model": "m"},
+         "scheduler": {"prefilling": 0, "decoding": 1, "queued": 0},
+         "metrics": {"decode_output_tokens": 700, "decode_wall_ms": 5000,
+                     "current_decode_batch": {"valid": true, "tokens_per_second": 108}},
+         "active_requests": []}
+        """)
+        XCTAssertEqual(store.liveTokensPerSecond, 108)
+    }
+
     func testFmtEtaNonFiniteDoesNotTrap() {
         XCTAssertEqual(Fmt.eta(.infinity), "—")
         XCTAssertEqual(Fmt.eta(-.infinity), "—")

@@ -153,6 +153,25 @@ final class StatusClientTests: XCTestCase {
         XCTAssertNil(old.memory_plan?.budget)
     }
 
+    /// The splash 1.9.2 metrics: the cumulative counters the live decode
+    /// and prefill rates derive from, now that `current_*_batch` is gone.
+    /// All optional — a pre-1.9.2 server omits them (and keeps the batches).
+    func testDecodeSchema9CounterFields() throws {
+        let d = try decode("""
+        {"metrics": {"decode_output_tokens": 1854, "decode_wall_ms": 27500.5,
+                     "prefill_input_tokens": 9216, "prefill_wall_ms": 30.25}}
+        """)
+        XCTAssertEqual(d.metrics?.decode_output_tokens, 1854)
+        XCTAssertEqual(d.metrics?.decode_wall_ms, 27500.5)
+        XCTAssertEqual(d.metrics?.prefill_input_tokens, 9216)
+        XCTAssertEqual(d.metrics?.prefill_wall_ms, 30.25)
+        // A pre-1.9.2 metrics object leaves the new fields nil.
+        let old = try decode(#"{"metrics": {"decode_output_tokens": 5}}"#)
+        XCTAssertNil(old.metrics?.decode_wall_ms)
+        XCTAssertNil(old.metrics?.prefill_input_tokens)
+        XCTAssertNil(old.metrics?.prefill_wall_ms)
+    }
+
     func testFlexBoolAcceptsStringAndBool() throws {
         let yes = try decode(#"{"disk":{"writes_gated":"yes"}}"#)
         XCTAssertEqual(yes.disk?.writes_gated?.value, true)

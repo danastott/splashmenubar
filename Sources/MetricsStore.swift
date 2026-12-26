@@ -222,6 +222,15 @@ final class MetricsStore: ObservableObject {
     @Published var prefillTokensPerSecond: Double?
     /// Speed of the prefill batch running now (nil when nothing prefills).
     @Published var livePrefillTokensPerSecond: Double?
+    /// The previous applied poll's cumulative decode counters
+    /// (`decode_output_tokens` / `decode_wall_ms`): the baseline the live
+    /// decode rate is derived from, now that splash 1.9.2 dropped
+    /// `current_decode_batch`. nil when a poll lacked the counters or the
+    /// server went away.
+    private var decodeCounterBaseline: (tokens: Int, wallMs: Double)?
+    /// The same baseline for the prefill counters (`prefill_input_tokens` /
+    /// `prefill_wall_ms`).
+    private var prefillCounterBaseline: (tokens: Int, wallMs: Double)?
     /// The server's KV hit rate since startup (splash 1.7.4+ in tokens,
     /// older builds per request); the CACHED ring's only source.
     @Published var cacheHitRate: Double?
@@ -600,25 +609,54 @@ final class MetricsStore: ObservableObject {
                 d > 0 ? m?.accepted_draft_tokens.map { Double($0) / Double(d) } : nil
             }
         totalOutputTokens = m?.decode_output_tokens
+        // splash 1.9.2 dropped the live batch rates from /status; the
+        // cumulative counters beside them give the same speeds. Derive both
+        // once per poll — on every applied poll, independent of the
+        // sampling gate — so the live gauges and the prefill ETA below
+        // share one computation, and refresh the baselines with this
+        // poll's readings (a doc without the counters drops them).
+        let decodeReading = Self.counterReading(m?.decode_output_tokens, m?.decode_wall_ms)
+        let prefillReading = Self.counterReading(m?.prefill_input_tokens, m?.prefill_wall_ms)
+        let decodeRate = Self.counterRate(previous: decodeCounterBaseline, current: decodeReading)
+        let prefillRate = Self.counterRate(previous: prefillCounterBaseline, current: prefillReading)
+        decodeCounterBaseline = decodeReading
+        prefillCounterBaseline = prefillReading
         // current_decode_batch is the most recent batch and stays "valid"
         // after decoding stops, so it is live only while this poll's
-        // scheduler reports a decoding request.
+        // scheduler reports a decoding request. splash 1.9.2 removed it:
+        // when the doc carries none, the counter-derived rate (finite and
+        // positive by construction) stands in under the same gate.
         let batch = m?.current_decode_batch
         let decodingNow = doc.scheduler?.decoding.map { $0 > 0 } ?? true
-        // Finite as well as positive: a ±∞/NaN tps would poison the graph
-        // history and the axis math downstream.
-        if decodingNow, let batch, batch.valid == true, let tps = batch.tokens_per_second,
-           tps.isFinite, tps > 0 {
-            liveTokensPerSecond = tps
+        if decodingNow, let batch {
+            // Finite as well as positive: a ±∞/NaN tps would poison the
+            // graph history and the axis math downstream.
+            if batch.valid == true, let tps = batch.tokens_per_second,
+               tps.isFinite, tps > 0 {
+                liveTokensPerSecond = tps
+            } else {
+                liveTokensPerSecond = nil
+            }
+        } else if decodingNow, let rate = decodeRate {
+            liveTokensPerSecond = rate
         } else {
             liveTokensPerSecond = nil
         }
         // Like the decode batch, the last prefill batch stays "valid" after
         // prefill ends: live only while the scheduler reports prefilling.
+        // The counter-derived prefill rate stands in when the doc carries
+        // no batch (splash 1.9.2+), under the same gate.
+        let prefillBatch = m?.current_prefill_batch
         let prefillingNow = doc.scheduler?.prefilling.map { $0 > 0 } ?? false
-        if prefillingNow, let b = m?.current_prefill_batch, b.valid == true,
-           let tps = b.tokens_per_second, tps.isFinite, tps > 0 {
-            livePrefillTokensPerSecond = tps
+        if prefillingNow, let prefillBatch {
+            if prefillBatch.valid == true, let tps = prefillBatch.tokens_per_second,
+               tps.isFinite, tps > 0 {
+                livePrefillTokensPerSecond = tps
+            } else {
+                livePrefillTokensPerSecond = nil
+            }
+        } else if prefillingNow, let rate = prefillRate {
+            livePrefillTokensPerSecond = rate
         } else {
             livePrefillTokensPerSecond = nil
         }
@@ -755,8 +793,12 @@ final class MetricsStore: ObservableObject {
             let remaining = total - processed
             prefillFraction = Double(processed) / Double(total)
             prefillRemainingTokens = remaining
+            // The batch's rate when the doc carries one, else the
+            // counter-derived rate (splash 1.9.2+), else the lifetime
+            // average.
             let rate = doc.metrics?.current_prefill_batch
                 .flatMap { $0.valid == true ? $0.tokens_per_second : nil }
+                ?? prefillRate
                 ?? doc.metrics?.prefill_tokens_per_second
             // Finite rate and quotient: a subnormal rate can overflow the
             // division to +Inf even though the rate itself is finite.
@@ -857,6 +899,8 @@ final class MetricsStore: ObservableObject {
         // new server's startup/download progress.
         endpointReady = false
         livePrefillTokensPerSecond = nil
+        decodeCounterBaseline = nil
+        prefillCounterBaseline = nil
         prefillFraction = nil
         prefillRemainingTokens = nil
         prefillETASeconds = nil
@@ -899,6 +943,8 @@ final class MetricsStore: ObservableObject {
         lifetimeTokensPerSecond = nil
         prefillTokensPerSecond = nil
         livePrefillTokensPerSecond = nil
+        decodeCounterBaseline = nil
+        prefillCounterBaseline = nil
         cacheHitRate = nil
         ttftP50 = nil
         ttftP95 = nil
@@ -965,6 +1011,29 @@ final class MetricsStore: ObservableObject {
         requestStuck = false
         stuckLastProgress = nil
         stuckLastProgressAt = nil
+    }
+
+    /// One poll's cumulative counter reading: both halves present, or nil
+    /// (an older server, or a metrics block without the counters).
+    private static func counterReading(_ tokens: Int?,
+                                       _ wallMs: Double?) -> (tokens: Int, wallMs: Double)? {
+        guard let tokens, let wallMs else { return nil }
+        return (tokens, wallMs)
+    }
+
+    /// The live tokens/s between two cumulative-counter readings: the
+    /// token delta over the wall-time delta, in seconds. Nil unless both
+    /// readings exist, the counters advanced, and the quotient is finite
+    /// and positive — a counter that went DOWN means the server restarted:
+    /// nil for that poll, and the new reading becomes the baseline.
+    static func counterRate(previous: (tokens: Int, wallMs: Double)?,
+                            current: (tokens: Int, wallMs: Double)?) -> Double? {
+        guard let previous, let current else { return nil }
+        let dTokens = current.tokens - previous.tokens
+        let dWallMs = current.wallMs - previous.wallMs
+        guard dTokens > 0, dWallMs > 0 else { return nil }
+        let rate = Double(dTokens) / (dWallMs / 1000)
+        return rate.isFinite && rate > 0 ? rate : nil
     }
 
     /// Derive the "Memory fits" row from /status's `memory_plan.budget`
