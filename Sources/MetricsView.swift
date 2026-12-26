@@ -1691,8 +1691,6 @@ struct Sparkline: View {
     /// Right-click opens the line's color panel; nil disables the menu.
     var onOpenColorPanel: (() -> Void)? = nil
 
-    /// Width reserved left of the plot for the Y-axis labels.
-    private let gutter: CGFloat = 26
     private let topPad: CGFloat = 6
     private let bottomPad: CGFloat = 4
 
@@ -1700,6 +1698,7 @@ struct Sparkline: View {
         let vals = Array(values.suffix(window))
         let axis = fixedAxisMax.map { (max: $0, ticks: [0.0, 25, 50, 75, 100]) } ?? Self.axis(for: vals.max() ?? 0)
         let avg = vals.isEmpty ? nil : vals.reduce(0, +) / Double(vals.count)
+        let gutter = Self.gutter(forLabels: axis.ticks.map(Self.label))
         GeometryReader { geo in
             let plot = CGRect(
                 x: gutter, y: topPad,
@@ -1723,6 +1722,8 @@ struct Sparkline: View {
                         Text(Self.label(t))
                             .font(.system(size: 9, weight: .medium).monospacedDigit())
                             .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                             .frame(width: gutter - 4, alignment: .trailing)
                             .position(x: (gutter - 4) / 2, y: yFor(t))
                     }
@@ -1805,5 +1806,15 @@ struct Sparkline: View {
 
     static func label(_ v: Double) -> String {
         v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
+    }
+
+    /// Width reserved left of the plot for the Y-axis labels: room for the
+    /// widest tick label at 9 pt (about 6 pt a character with padding), and
+    /// never under 26 pt, which fits three digits. A fixed 26 pt wrapped
+    /// "2000" onto two lines on the prefill graph, whose speeds run into the
+    /// thousands.
+    static func gutter(forLabels labels: [String]) -> CGFloat {
+        let widest = labels.map(\.count).max() ?? 0
+        return max(26, CGFloat(widest) * 6 + 8)
     }
 }
