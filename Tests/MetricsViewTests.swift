@@ -141,6 +141,21 @@ final class MetricsViewTests: XCTestCase {
         XCTAssertEqual(axis.ticks, [0, 50, 100, 150, 200])
     }
 
+    /// The prefill graph's ticks run into the thousands ("2000"); a gutter
+    /// fixed at three digits' width wrapped them onto two lines. The gutter
+    /// grows with the widest tick label and keeps its old width for the
+    /// three-digit axes.
+    func testSparklineGutterFitsTheWidestTickLabel() {
+        func gutter(forPeak peak: Double) -> CGFloat {
+            Sparkline.gutter(forLabels: Sparkline.axis(for: peak).ticks.map(Sparkline.label))
+        }
+        XCTAssertEqual(gutter(forPeak: 180), 26, "three digits keep today's width")
+        XCTAssertEqual(gutter(forPeak: 0), 26, "the default 0 / 0.5 / 1 axis too")
+        XCTAssertGreaterThan(gutter(forPeak: 1_900), gutter(forPeak: 180))
+        XCTAssertGreaterThan(gutter(forPeak: 19_000), gutter(forPeak: 1_900))
+        XCTAssertEqual(Sparkline.gutter(forLabels: []), 26)
+    }
+
     func testAppUpdateAvailableOnlyForNewerReleases() {
         let store = makeStore()
         store.appInstalledVersion = "1.0.3"

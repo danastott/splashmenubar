@@ -60,6 +60,10 @@ struct HarnessConnection: Equatable {
     /// harness that reads it, mapping each effort into its
     /// `thinkingLevelMap`.
     var reasoningEfforts: [String] = []
+    /// The running splash's version as the app resolved it (the last
+    /// `/status` said), nil when unknown. Gates config the harness should
+    /// only get when the server can actually understand it.
+    var serverVersion: String? = nil
 
     var baseUrl: String { "http://127.0.0.1:\(port)" }
     var endpoint: String { baseUrl + "/v1" }
@@ -67,6 +71,15 @@ struct HarnessConnection: Equatable {
     /// default port, "splash-<port>" on another, so one client can hold a
     /// provider per server.
     var providerName: String { port == 8000 ? "splash" : "splash-\(port)" }
+    /// Whether Codex should be told to compact remotely: mirrors splash
+    /// 1.9.2's own launcher `CODEX_COMPACTION_CONTEXT` gate — a
+    /// 200,000-token-or-more context on a server that is 1.9.2 or later.
+    /// A session compacted that way can only be resumed on Splash 1.9.2
+    /// or later, and older servers don't understand the compaction
+    /// request, so the capability is never written for them.
+    var codexRemoteCompaction: Bool {
+        context >= 200_000 && SplashVersion.isAtLeast(serverVersion, "1.9.2")
+    }
 }
 
 /// Reads and writes the persistent configuration of one installed harness,
@@ -584,17 +597,22 @@ enum HarnessConnector {
         stale.sort { $0.lowerBound > $1.lowerBound }
         for r in stale { lines.removeSubrange(r) }
 
-        // Replace or append the provider table.
-        let block = [table,
+        // Replace or append the provider table, built once for both.
+        var block = [table,
                      "name = \"Splash\"",
                      "base_url = \(tomlString(c.endpoint))",
                      "wire_api = \"responses\""]
+        // splash 1.9.2's launcher advertises remote compaction on 200k+
+        // context servers (see `codexRemoteCompaction`), so Codex compacts
+        // from the cached conversation instead of the server re-reading it.
+        if c.codexRemoteCompaction {
+            block.append("capabilities = { remote_compaction = \"v2\" }")
+        }
         if let range = codexTableRange(c.providerName, in: lines) {
             lines.replaceSubrange(range, with: block)
         } else {
-            lines += ["", table, "name = \"Splash\"",
-                      "base_url = \(tomlString(c.endpoint))",
-                      "wire_api = \"responses\""]
+            lines += [""]
+            lines += block
         }
         try writeAtomic(url, lines.joined(separator: "\n") + "\n")
         return "config.toml → model_provider \(c.providerName), \(c.endpoint)"

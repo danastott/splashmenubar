@@ -392,7 +392,7 @@ edits the full `splash serve` command line, persisted to
 | Prompt step time | `--decode-gap` | milliseconds, `1`–`30000`, the longest a prompt's prefill step runs while other requests generate, and the longest a generation step beside it may take (splash 1.9.0+; blank = the server's 500 ms default, which omits the flag; an older or unknown version omits it too). Lower keeps other answers' output smoother and slows prompts; higher the reverse |
 | Energy mode | `--gpu-share` | the share of the time the engine keeps the GPU at work (splash 1.8.1+): Server default and High Performance (100%) omit the flag — the server's default is 100 — Balanced (75%) and Power Saver (50%) pass `--gpu-share`; below 100% the GPU draws less power while answers come slower |
 | Sampling defaults | `--sampling-default` | `NAME=VALUE` pairs for requests that set none, e.g. `temperature=0.7 top_p=0.9` (blank = the model's published sampling) |
-| Activations | `--activations` | the model's own default (`auto`, omits the flag) or `bf16`; on splash 1.7.4+ Inkling-2 models default to `bf16`, and other models round activations to 8 bits where the GPU multiplies them twice as fast (M5 and later) |
+| Activations | `--activations` | the model's own default (`auto`, omits the flag) or `bf16`; on splash 1.7.4+ Inkling-2 models default to `bf16`, and other models round activations to 8 bits where the GPU multiplies them twice as fast (M5 and later) — while reading prompts and, for some Muse Glimmer files, while writing. splash 1.9.2+ does this for Qwen4-35B-A3B and Muse Glimmer 1.5 too (1.9.1 kept them on `bf16`) and rounds more than 1.9.1 did; `bf16` turns it off and takes back the larger Max context that 1.9.2 can refuse at the very limit of what the Mac holds |
 | Verify rows | `--verify-rows` | `auto` (default, omits the flag) or `all` |
 | Cached states | `--cached-states` | `int8` (default, omits the flag) or `exact` |
 | Weights | `--weights` | `original` (default, omits the flag) or `auto` (reduces memory use for supported weights; splash 1.7.4+, and changing it starts the persistent SSD cache cold once) |
@@ -435,7 +435,12 @@ gets the provider name splash's own launcher uses (`splash` on port 8000,
 `splash-<port>` otherwise) and a reconnect replaces the stale entry, so a
 harness points at one server. Hermes gets one profile per server (created
 with `hermes profile create` when missing). Start the harness in a new
-session after connecting. (Harnesses with no persistent custom-provider
+session after connecting. For Codex on splash 1.9.2+ with a context of
+200,000 tokens or more, Auto Connect also writes
+`capabilities = { remote_compaction = "v2" }` in the provider table, as
+splash's own `splash codex` launcher does, so Codex compacts from the
+cached conversation instead of the server reading it again; reconnect after
+a downgrade to splash 1.9.1 or older removes it. (Harnesses with no persistent custom-provider
 config — Cursor Agent CLI, Devin, Qoder, Antigravity — aren't supported:
 their models run through the vendor's cloud or a wizard-managed catalog.)
 

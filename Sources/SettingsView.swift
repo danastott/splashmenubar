@@ -772,7 +772,7 @@ struct SettingsView: View {
                     Text("Model's default (auto)").tag("auto")
                     Text("bf16").tag("bf16")
                 }
-                .help("--activations: the model's own default (auto) — Inkling-2 models run bf16 on splash 1.7.4+; other models round activations to 8 bits where the GPU multiplies them twice as fast (M5 and later) — faster, but outputs can differ at near ties. bf16 keeps every activation exact, for evaluations and parity.")
+                .help("--activations: the model's own default (auto) — Inkling-2 models run bf16 on splash 1.7.4+; other models round activations to 8 bits where the GPU multiplies them twice as fast (M5 and later), while reading prompts and, for some Muse Glimmer files, while writing — faster, but outputs can differ at near ties. splash 1.9.2+ does this for Qwen4-35B-A3B and Muse Glimmer 1.5 too (1.9.1 kept them on bf16) and rounds more than 1.9.1 did. bf16 keeps every activation exact, for evaluations, parity and beside a LoRA adapter on Muse Glimmer's attention; it also takes back the larger --max-context that splash 1.9.2 can refuse at the very limit of what the Mac holds.")
                 Picker("Verify rows", selection: $settings.verifyRows) {
                     Text("auto (default)").tag("auto")
                     Text("all").tag("all")

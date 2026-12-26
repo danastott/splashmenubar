@@ -268,7 +268,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return HarnessConnection(port: self.config.port,
                                       model: model,
                                       context: context,
-                                      modalities: self.store.inputModalities)
+                                      modalities: self.store.inputModalities,
+                                      serverVersion: self.store.serverVersion)
         })
         _harnesses = m
         return m

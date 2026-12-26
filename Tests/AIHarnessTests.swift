@@ -7,9 +7,12 @@ final class AIHarnessTests: XCTestCase {
     private let context = 98304
     private let modalities = ["text", "image"]
 
-    private func connection(_ port: Int = 8000) -> HarnessConnection {
-        HarnessConnection(port: port, model: model, context: context,
-                          modalities: modalities)
+    private func connection(_ port: Int = 8000,
+                            context: Int? = nil,
+                            serverVersion: String? = nil) -> HarnessConnection {
+        HarnessConnection(port: port, model: model,
+                          context: context ?? self.context,
+                          modalities: modalities, serverVersion: serverVersion)
     }
 
     /// A fresh fake home; removed afterwards.
@@ -195,6 +198,54 @@ final class AIHarnessTests: XCTestCase {
             XCTAssertTrue(text.contains("[model_providers.other]\nbase_url = \"http://other/v1\""))
             XCTAssertEqual(
                 HarnessConnector.status(codex, connection: connection(), home: home), .connected)
+        }
+    }
+
+    /// splash 1.9.2's launcher advertises remote compaction
+    /// (`capabilities = { remote_compaction = "v2" }`) for servers with a
+    /// 200k+ context running 1.9.2+, so Codex compacts from the cached
+    /// conversation instead of the server re-reading it; Auto Connect
+    /// mirrors that gate.
+    func testCodexRemoteCompaction() throws {
+        try withHome { home in
+            let codex = AIHarnesses.all.first { $0.id == "codex" }!
+
+            // A 1.9.2 server with a 200k+ context: the provider table
+            // carries the capability line, and the harness is connected.
+            let big = connection(context: 1_048_576, serverVersion: "1.9.2")
+            try HarnessConnector.connect(codex, connection: big, home: home)
+            let lines = codexToml(home).components(separatedBy: "\n")
+            let start = try XCTUnwrap(lines.firstIndex(of: "[model_providers.splash]"))
+            var end = start + 1
+            while end < lines.count, !lines[end].hasPrefix("[") { end += 1 }
+            XCTAssertTrue(lines[start..<end].contains(
+                "capabilities = { remote_compaction = \"v2\" }"))
+            XCTAssertEqual(
+                HarnessConnector.status(codex, connection: big, home: home), .connected)
+
+            // Reconnect with a 1.9.1 server: the table is replaced, not
+            // appended to, so the line goes away and exactly one header
+            // remains.
+            try HarnessConnector.connect(codex,
+                                         connection: connection(context: 1_048_576,
+                                                                serverVersion: "1.9.1"),
+                                         home: home)
+            XCTAssertFalse(codexToml(home).contains("capabilities"))
+            XCTAssertEqual(codexToml(home).components(separatedBy: "[model_providers.splash]").count
+                           - 1, 1)
+
+            // An unknown server version: never advertised, even with a
+            // 200k+ context.
+            try HarnessConnector.connect(codex, connection: big, home: home)
+            try HarnessConnector.connect(codex, connection: connection(context: 1_048_576),
+                                         home: home)
+            XCTAssertFalse(codexToml(home).contains("capabilities"))
+
+            // Below CODEX_COMPACTION_CONTEXT: not advertised on 1.9.2.
+            try HarnessConnector.connect(codex, connection: big, home: home)
+            try HarnessConnector.connect(codex, connection: connection(serverVersion: "1.9.2"),
+                                         home: home)
+            XCTAssertFalse(codexToml(home).contains("capabilities"))
         }
     }
 
