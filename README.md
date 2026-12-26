@@ -435,7 +435,12 @@ gets the provider name splash's own launcher uses (`splash` on port 8000,
 `splash-<port>` otherwise) and a reconnect replaces the stale entry, so a
 harness points at one server. Hermes gets one profile per server (created
 with `hermes profile create` when missing). Start the harness in a new
-session after connecting. (Harnesses with no persistent custom-provider
+session after connecting. For Codex on splash 1.9.2+ with a context of
+200,000 tokens or more, Auto Connect also writes
+`capabilities = { remote_compaction = "v2" }` in the provider table, as
+splash's own `splash codex` launcher does, so Codex compacts from the
+cached conversation instead of the server reading it again; reconnect after
+a downgrade to splash 1.9.1 or older removes it. (Harnesses with no persistent custom-provider
 config — Cursor Agent CLI, Devin, Qoder, Antigravity — aren't supported:
 their models run through the vendor's cloud or a wizard-managed catalog.)
 
