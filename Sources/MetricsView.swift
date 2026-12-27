@@ -1805,7 +1805,11 @@ struct Sparkline: View {
     }
 
     static func label(_ v: Double) -> String {
-        v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
+        // `Int(v)` traps for an integral value beyond Int's range (a finite
+        // but absurd /status rate, e.g. 1e20, reaches here as an axis
+        // tick); `Int(exactly:)` is nil for those, and they print in full.
+        if let whole = Int(exactly: v) { return String(whole) }
+        return String(format: v == v.rounded() ? "%.0f" : "%.1f", v)
     }
 
     /// Width reserved left of the plot for the Y-axis labels: room for the

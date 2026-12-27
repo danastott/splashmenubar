@@ -141,6 +141,27 @@ final class MetricsViewTests: XCTestCase {
         XCTAssertEqual(axis.ticks, [0, 50, 100, 150, 200])
     }
 
+    /// A finite but absurd `/status` rate (1e20 tok/s passes the store's
+    /// `isFinite, > 0` gate) reaches the axis as integral ticks beyond
+    /// Int's range; `String(Int(tick))` trapped on them and crashed the
+    /// app.
+    func testSparklineLabelsSurviveTicksBeyondIntRange() {
+        for peak in [1e19, 1e20, 1e300] {
+            let labels = Sparkline.axis(for: peak).ticks.map(Sparkline.label)
+            XCTAssertFalse(labels.isEmpty, "peak \(peak)")
+            XCTAssertEqual(labels.first, "0", "peak \(peak)")
+            XCTAssertTrue(labels.allSatisfy { Double($0) != nil }, "\(labels)")
+        }
+        XCTAssertEqual(Sparkline.label(1e20), "100000000000000000000")
+        XCTAssertEqual(Sparkline.label(-1e20), "-100000000000000000000")
+        // 2^63 is the first integral Double Int cannot hold.
+        XCTAssertEqual(Sparkline.label(9_223_372_036_854_775_808), "9223372036854775808")
+        // Ordinary values keep their formatting.
+        XCTAssertEqual(Sparkline.label(180), "180")
+        XCTAssertEqual(Sparkline.label(2.5), "2.5")
+        XCTAssertEqual(Sparkline.label(0), "0")
+    }
+
     /// The prefill graph's ticks run into the thousands ("2000"); a gutter
     /// fixed at three digits' width wrapped them onto two lines. The gutter
     /// grows with the widest tick label and keeps its old width for the
