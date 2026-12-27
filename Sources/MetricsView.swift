@@ -169,7 +169,7 @@ struct MetricsView: View {
 
     /// The flyout graph's tabs: one sparkline per metric.
     private enum GraphTab: String, CaseIterable {
-        case decode, prefill, cache, gpu, cpu, ram
+        case decode, prefill, cache, gpu, cpu, ram, ttft, itl
 
         var title: LocalizedStringKey {
             switch self {
@@ -179,6 +179,8 @@ struct MetricsView: View {
             case .gpu: return "GPU"
             case .cpu: return "CPU"
             case .ram: return "RAM"
+            case .ttft: return "TTFT"
+            case .itl: return "ITL"
             }
         }
     }
@@ -192,10 +194,116 @@ struct MetricsView: View {
 
     @ObservedObject private var graphTab = GraphTabSelection.shared
 
+    /// The graph tab strip: one row while it fits the flyout's width,
+    /// wrapping onto a second row when a locale's tab titles (e.g.
+    /// Polish "Pamięć podręczna") make the eight tabs too wide for one.
+    struct TabStripLayout: Layout {
+        static let itemSpacing: CGFloat = 12
+        static let rowSpacing: CGFloat = 6
+
+        /// Greedy row breaks for `widths` within `available`: consecutive
+        /// items fill a row while `rowWidth + spacing + next <= available`,
+        /// otherwise a new row starts. An item wider than `available`
+        /// sits alone on its row. Order is always preserved.
+        static func rows(widths: [CGFloat], available: CGFloat,
+                         spacing: CGFloat) -> [Range<Int>] {
+            guard let first = widths.first else { return [] }
+            var result: [Range<Int>] = []
+            var start = 0
+            var rowWidth = first
+            for index in widths.indices.dropFirst() {
+                if rowWidth + spacing + widths[index] <= available {
+                    rowWidth += spacing + widths[index]
+                } else {
+                    result.append(start..<index)
+                    start = index
+                    rowWidth = widths[index]
+                }
+            }
+            result.append(start..<widths.count)
+            return result
+        }
+
+        /// One top-left origin per item, in item order. `x` resets to
+        /// `rect.minX` at the start of every row; each row's `y` is the
+        /// previous row's `y` plus the previous row's tallest height
+        /// plus `rowSpacing`.
+        static func origins(sizes: [CGSize], rows: [Range<Int>],
+                            itemSpacing: CGFloat, rowSpacing: CGFloat,
+                            in rect: CGRect) -> [CGPoint] {
+            var result: [CGPoint] = []
+            result.reserveCapacity(sizes.count)
+            var y = rect.minY
+            for range in rows {
+                var x = rect.minX
+                var rowHeight: CGFloat = 0
+                for index in range {
+                    result.append(CGPoint(x: x, y: y))
+                    x += sizes[index].width + itemSpacing
+                    rowHeight = max(rowHeight, sizes[index].height)
+                }
+                y += rowHeight + rowSpacing
+            }
+            return result
+        }
+
+        private func sizes(in subviews: LayoutSubviews) -> [CGSize] {
+            subviews.map { $0.sizeThatFits(.unspecified) }
+        }
+
+        private func idealWidth(_ widths: [CGFloat]) -> CGFloat {
+            guard !widths.isEmpty else { return 0 }
+            return widths.reduce(0, +) + Self.itemSpacing * CGFloat(widths.count - 1)
+        }
+
+        private func rowRanges(widths: [CGFloat], proposal: ProposedViewSize) -> [Range<Int>] {
+            Self.rows(widths: widths,
+                      available: proposal.width ?? idealWidth(widths),
+                      spacing: Self.itemSpacing)
+        }
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: LayoutSubviews,
+                          cache: inout ()) -> CGSize {
+            let sizes = self.sizes(in: subviews)
+            guard !sizes.isEmpty else { return .zero }
+            let ranges = rowRanges(widths: sizes.map(\.width), proposal: proposal)
+            var width: CGFloat = 0
+            var height: CGFloat = 0
+            for range in ranges {
+                var rowWidth: CGFloat = 0
+                var rowHeight: CGFloat = 0
+                for index in range {
+                    rowWidth += sizes[index].width
+                    rowHeight = max(rowHeight, sizes[index].height)
+                }
+                rowWidth += Self.itemSpacing * CGFloat(max(0, range.count - 1))
+                width = max(width, rowWidth)
+                height += rowHeight
+            }
+            height += Self.rowSpacing * CGFloat(max(0, ranges.count - 1))
+            return CGSize(width: width, height: height)
+        }
+
+        func placeSubviews(in rect: CGRect, proposal: ProposedViewSize,
+                           subviews: LayoutSubviews, cache: inout ()) {
+            let sizes = self.sizes(in: subviews)
+            let ranges = rowRanges(widths: sizes.map(\.width), proposal: proposal)
+            let origins = Self.origins(sizes: sizes, rows: ranges,
+                                       itemSpacing: Self.itemSpacing,
+                                       rowSpacing: Self.rowSpacing, in: rect)
+            for (index, origin) in origins.enumerated() {
+                subviews[index].place(at: origin,
+                                      anchor: .topLeading,
+                                      proposal: ProposedViewSize(width: sizes[index].width,
+                                                                 height: sizes[index].height))
+            }
+        }
+    }
+
     /// The tab strip, the selected metric's section label and sparkline.
     private var graphSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
+            TabStripLayout {
                 ForEach(GraphTab.allCases, id: \.self) { tab in
                     Button {
                         graphTab.tab = tab
@@ -228,6 +336,8 @@ struct MetricsView: View {
         case .gpu: return "GPU · %"
         case .cpu: return "CPU · %"
         case .ram: return "RAM · %"
+        case .ttft: return "TTFT P50 · MS"
+        case .itl: return "ITL P50 · MS"
         }
     }
 
@@ -239,6 +349,8 @@ struct MetricsView: View {
         case .gpu: return "gpu"
         case .cpu: return "cpu"
         case .ram: return "mem"
+        case .ttft: return "ttft"
+        case .itl: return "itl"
         }
     }
 
@@ -251,6 +363,8 @@ struct MetricsView: View {
         case .gpu: return .green
         case .cpu: return .cyan
         case .ram: return .green
+        case .ttft: return .pink
+        case .itl: return .yellow
         }
     }
 
@@ -262,14 +376,16 @@ struct MetricsView: View {
         case .gpu: return store.gpuHistory
         case .cpu: return store.cpuHistory
         case .ram: return store.ramHistory
+        case .ttft: return store.ttftHistory
+        case .itl: return store.itlHistory
         }
     }
 
-    /// The tok/s tabs autoscale to their peak; the percentage tabs are
-    /// fixed 0–100.
+    /// The tok/s and latency tabs autoscale to their peak; the percentage
+    /// tabs are fixed 0–100.
     private var graphFixedAxisMax: Double? {
         switch graphTab.tab {
-        case .decode, .prefill: return nil
+        case .decode, .prefill, .ttft, .itl: return nil
         case .cache, .gpu, .cpu, .ram: return 100
         }
     }
@@ -282,6 +398,8 @@ struct MetricsView: View {
         case .gpu: return "no gpu samples yet"
         case .cpu: return "no cpu samples yet"
         case .ram: return "no ram samples yet"
+        case .ttft: return "no ttft samples yet"
+        case .itl: return "no itl samples yet"
         }
     }
 
@@ -299,6 +417,10 @@ struct MetricsView: View {
             return "CPU utilization over the last \(config.graphSampleWindow) polls, one sample every \(refreshText). The sample count is set by the graph span and UI refresh in Settings."
         case .ram:
             return "RAM in use over the last \(config.graphSampleWindow) polls, one sample every \(refreshText). The sample count is set by the graph span and UI refresh in Settings."
+        case .ttft:
+            return "TTFT (p50) in ms over the last \(config.graphSampleWindow) polls, one sample every \(refreshText): the server's median time to first token across its recent requests, not a per-request figure. The sample count is set by the graph span and UI refresh in Settings."
+        case .itl:
+            return "ITL (p50) in ms over the last \(config.graphSampleWindow) polls, one sample every \(refreshText): the server's median per-token step time across its recent requests, not a per-request figure. The sample count is set by the graph span and UI refresh in Settings."
         }
     }
 
@@ -317,6 +439,10 @@ struct MetricsView: View {
             return "CPU utilization (%): the last \(config.graphSampleWindow) polls, one sample every \(refreshText).\(tail)"
         case .ram:
             return "RAM in use (%): the last \(config.graphSampleWindow) polls, one sample every \(refreshText).\(tail)"
+        case .ttft:
+            return "TTFT (p50) (ms): the last \(config.graphSampleWindow) polls, one sample every \(refreshText) — the server's median time to first token across its recent requests.\(tail)"
+        case .itl:
+            return "ITL (p50) (ms): the last \(config.graphSampleWindow) polls, one sample every \(refreshText) — the server's median per-token step time across its recent requests.\(tail)"
         }
     }
 
@@ -1805,7 +1931,11 @@ struct Sparkline: View {
     }
 
     static func label(_ v: Double) -> String {
-        v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
+        // `Int(v)` traps for an integral value beyond Int's range (a finite
+        // but absurd /status rate, e.g. 1e20, reaches here as an axis
+        // tick); `Int(exactly:)` is nil for those, and they print in full.
+        if let whole = Int(exactly: v) { return String(whole) }
+        return String(format: v == v.rounded() ? "%.0f" : "%.1f", v)
     }
 
     /// Width reserved left of the plot for the Y-axis labels: room for the

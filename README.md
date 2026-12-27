@@ -75,8 +75,9 @@ from source: [`make`](#build).
 ## Screenshots
 
 The flyout while a request is decoding: the tok/s, prefill and cache-hit
-gauges, the GPU/CPU/RAM bars, the speed-over-time graph, the last request,
-today's stats and the served model.
+gauges, the GPU/CPU/RAM bars, the history graph with its tabs (decode and
+prefill speed, cache hit, GPU, CPU, RAM, and the TTFT and ITL medians), the
+last request, today's stats and the served model.
 
 ![The flyout while a request is decoding](screenshots/screenshot-flyout.png)
 
@@ -176,8 +177,15 @@ UI refresh, speed graph span, auto-restart, launch options and appearance;
     500 tok/s) and a **cache-hit gauge**: the lifetime KV hit rate —
     the share of prompt tokens served from the cache instead of being
     prefilled again (the per-request figure is LAST REQUEST → "Input / cached")
-  - **tok/s line graph over time** (sampled from the polled status), with a
-    0-based Y axis labeled at round steps and a dotted average line
+  - **history graph** (sampled from the polled status) with a tab per
+    metric: **Decode** and **Prefill** speed in tok/s (sampled only while a
+    request is generating or prefilling), **Cache** hit rate, **GPU**,
+    **CPU** and **RAM** in percent (one sample per poll, fixed 0–100 axis),
+    and the server's **TTFT** and **ITL** medians (p50) in ms (one sample
+    per poll). The tok/s and latency tabs autoscale their 0-based Y axis to
+    round steps; every tab has a dotted average line, the span is the
+    Speed graph span setting, and the selected tab is remembered while the
+    app runs
   - load: completed/cancelled/failed requests, TTFT p50/p95, prefill and
     decode speed, total output, active requests (decode/prefill/queued),
     the whole Mac's memory (the "RAM" bar), the splash server's own
@@ -447,9 +455,13 @@ their models run through the vendor's cloud or a wizard-managed catalog.)
 Below the splash options, **UI refresh** sets how often the app polls
 `/status` to update the flyout and menu bar: 500 ms, 1 s, 2 s (default), 5 s
 or 10 s. It is stored in the same file as `refreshInterval`; changing only
-this does not restart the server. **Speed graph span** sets how many minutes
-of generation the tok/s graph shows: 1, 3, 5 (default), 10, 15 or 30 min,
-stored as `graphMinutes`; it also does not restart the server. **Auto-restart**
+this does not restart the server. **Speed graph span** sets how much history
+the graph tabs show: 1, 3, 5 (default), 10, 15 or 30 min, stored as
+`graphMinutes`. The samples kept are the span divided by the UI refresh
+interval: the Decode and Prefill tabs only sample while a request is
+generating or prefilling, so for them it is minutes of generation, and the
+other tabs take a sample every poll. It also does not restart the server.
+**Auto-restart**
 (stored as `autoRestart`) restarts the server automatically if it exits on its
 own — up to 3 consecutive crashes before giving up; changing only this does
 not restart the server. **Start 'splash' server on launch** (stored as
@@ -475,7 +487,8 @@ back to its default (blank = splash's own default for that flag); nothing is
 saved until you press Save.
 
 **Gauge colors**: right-click any ring (tok/s, prefill, cache-hit), any load
-bar (GPU, CPU, RAM) or the DECODE SPEED graph and choose **Color…** to
+bar (GPU, CPU, RAM) or any graph tab (Decode, Prefill, Cache, GPU, CPU,
+RAM, TTFT, ITL) and choose **Color…** to
 open the system color panel for that element — it updates the gauge as you
 pick, and the choice persists in the same file (`gaugeColors`). (A color
 well cannot sit inside a context menu on macOS, hence the panel.) The Mac

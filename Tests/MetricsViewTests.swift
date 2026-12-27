@@ -141,6 +141,27 @@ final class MetricsViewTests: XCTestCase {
         XCTAssertEqual(axis.ticks, [0, 50, 100, 150, 200])
     }
 
+    /// A finite but absurd `/status` rate (1e20 tok/s passes the store's
+    /// `isFinite, > 0` gate) reaches the axis as integral ticks beyond
+    /// Int's range; `String(Int(tick))` trapped on them and crashed the
+    /// app.
+    func testSparklineLabelsSurviveTicksBeyondIntRange() {
+        for peak in [1e19, 1e20, 1e300] {
+            let labels = Sparkline.axis(for: peak).ticks.map(Sparkline.label)
+            XCTAssertFalse(labels.isEmpty, "peak \(peak)")
+            XCTAssertEqual(labels.first, "0", "peak \(peak)")
+            XCTAssertTrue(labels.allSatisfy { Double($0) != nil }, "\(labels)")
+        }
+        XCTAssertEqual(Sparkline.label(1e20), "100000000000000000000")
+        XCTAssertEqual(Sparkline.label(-1e20), "-100000000000000000000")
+        // 2^63 is the first integral Double Int cannot hold.
+        XCTAssertEqual(Sparkline.label(9_223_372_036_854_775_808), "9223372036854775808")
+        // Ordinary values keep their formatting.
+        XCTAssertEqual(Sparkline.label(180), "180")
+        XCTAssertEqual(Sparkline.label(2.5), "2.5")
+        XCTAssertEqual(Sparkline.label(0), "0")
+    }
+
     /// The prefill graph's ticks run into the thousands ("2000"); a gutter
     /// fixed at three digits' width wrapped them onto two lines. The gutter
     /// grows with the widest tick label and keeps its old width for the
@@ -210,5 +231,94 @@ final class MetricsViewTests: XCTestCase {
         XCTAssertTrue(seconds.hasSuffix(" s"))
         XCTAssertEqual(MetricsView.pausedText(75_000), "1m 15s")
         XCTAssertEqual(MetricsView.pausedText(7_300_000), "2h 1m")
+    }
+
+    // MARK: - TabStripLayout.rows
+
+    /// The eight tab titles measured at 10pt semibold fit the flyout's
+    /// 296pt strip width on one row (207.8pt of text + 7 × 12pt spacing).
+    func testTabStripRowsKeepEnglishTabsOnOneRow() {
+        let widths: [CGFloat] = [38.1, 29.6, 31.5, 22.0, 21.8, 23.2, 25.9, 15.7]
+        XCTAssertEqual(MetricsView.TabStripLayout.rows(widths: widths, available: 296, spacing: 12),
+                       [0..<8])
+    }
+
+    /// Polish's "Pamięć podręczna" (96pt) pushes the same eight tabs
+    /// onto two rows: the first six (Decode … RAM) fit (290.7pt), the
+    /// last two (TTFT, ITL) wrap.
+    func testTabStripRowsWrapPolishTabs() {
+        let widths: [CGFloat] = [38.1, 29.6, 96, 22.0, 21.8, 23.2, 25.9, 15.7]
+        let rows = MetricsView.TabStripLayout.rows(widths: widths, available: 296, spacing: 12)
+        XCTAssertEqual(rows, [0..<6, 6..<8])
+        for range in rows {
+            let rowWidth = range.reduce(CGFloat(0)) { $0 + widths[$1] }
+                + 12 * CGFloat(range.count - 1)
+            XCTAssertLessThanOrEqual(rowWidth, 296)
+        }
+        XCTAssertEqual(rows.flatMap { $0 }, Array(0..<8))
+    }
+
+    /// An item wider than the available width gets its own row; the
+    /// rows before and after it still pack greedily.
+    func testTabStripRowsIsolateOversizedItem() {
+        XCTAssertEqual(MetricsView.TabStripLayout.rows(widths: [10, 300, 10, 10],
+                                           available: 296, spacing: 12),
+                       [0..<1, 1..<2, 2..<4])
+        XCTAssertEqual(MetricsView.TabStripLayout.rows(widths: [400, 10],
+                                           available: 296, spacing: 12),
+                       [0..<1, 1..<2])
+    }
+
+    func testTabStripRowsEmpty() {
+        XCTAssertEqual(MetricsView.TabStripLayout.rows(widths: [], available: 296, spacing: 12), [])
+    }
+
+    // MARK: - TabStripLayout.origins
+
+    func testTabStripOriginsOneRow() {
+        let sizes = [CGSize(width: 20, height: 12),
+                     CGSize(width: 30, height: 12),
+                     CGSize(width: 40, height: 12)]
+        let origins = MetricsView.TabStripLayout.origins(
+            sizes: sizes, rows: [0..<3], itemSpacing: 12, rowSpacing: 6,
+            in: CGRect(origin: CGPoint(x: 10, y: 5), size: .zero))
+        XCTAssertEqual(origins, [CGPoint(x: 10, y: 5),
+                                 CGPoint(x: 42, y: 5),
+                                 CGPoint(x: 84, y: 5)])
+    }
+
+    /// The Polish wrap: row 2 starts back at the left edge (x == 10),
+    /// one row-height plus row spacing below row 1 (y == 5 + 12 + 6).
+    /// The x assertion is the one that catches a missing x reset: an
+    /// x carried over from row 1 would put row 2 at x ≈ 312.7.
+    func testTabStripOriginsSecondRowResetsX() {
+        let widths: [CGFloat] = [38.1, 29.6, 96, 22.0, 21.8, 23.2, 25.9, 15.7]
+        let sizes = widths.map { CGSize(width: $0, height: 12) }
+        let origins = MetricsView.TabStripLayout.origins(
+            sizes: sizes, rows: [0..<6, 6..<8], itemSpacing: 12, rowSpacing: 6,
+            in: CGRect(origin: CGPoint(x: 10, y: 5), size: .zero))
+        XCTAssertEqual(origins.count, 8)
+        XCTAssertEqual(origins[6], CGPoint(x: 10, y: 23))
+        XCTAssertEqual(origins[7].x, 10 + widths[6] + 12, accuracy: 0.001)
+        XCTAssertEqual(origins[7].y, 23)
+    }
+
+    /// Row 2 is offset by the previous row's tallest item, not by a
+    /// uniform height: a tallest height of 14 puts row 2 at y == 20.
+    func testTabStripOriginsUseTallestHeightForNextRow() {
+        let sizes = [CGSize(width: 20, height: 12),
+                     CGSize(width: 30, height: 14),
+                     CGSize(width: 40, height: 12)]
+        let origins = MetricsView.TabStripLayout.origins(
+            sizes: sizes, rows: [0..<2, 2..<3], itemSpacing: 12, rowSpacing: 6,
+            in: CGRect(origin: .zero, size: .zero))
+        XCTAssertEqual(origins[1], CGPoint(x: 32, y: 0))
+        XCTAssertEqual(origins[2], CGPoint(x: 0, y: 20))
+    }
+
+    func testTabStripOriginsEmpty() {
+        XCTAssertEqual(MetricsView.TabStripLayout.origins(
+            sizes: [], rows: [], itemSpacing: 12, rowSpacing: 6,
+            in: CGRect(origin: .zero, size: .zero)), [])
     }
 }
