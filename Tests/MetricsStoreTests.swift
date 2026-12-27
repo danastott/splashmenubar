@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import SplashMenuBar
 
 /// The no-progress (stuck) detection in MetricsStore: driven by
@@ -218,6 +219,163 @@ final class MetricsStoreTests: XCTestCase {
         store.apply(status: doc, sampling: true)
         XCTAssertEqual(store.tpsHistory, [108])
         XCTAssertEqual(store.prefillTpsHistory, [310])
+    }
+
+    // MARK: - TTFT / ITL graph histories
+
+    /// A `/status` doc carrying only latency percentiles. A nil p50 is
+    /// encoded as an explicit JSON null; `includeTTFT` / `includeITL`
+    /// drop the whole percentile block.
+    private func latencyDoc(ttftP50: Double? = nil, itlP50: Double? = nil,
+                            includeTTFT: Bool = true, includeITL: Bool = true,
+                            includeMetrics: Bool = true) -> StatusDoc {
+        func percentile(_ value: Double?) -> String {
+            "\"p50\": \(value.map { String($0) } ?? "null")"
+        }
+        var parts: [String] = []
+        if includeTTFT { parts.append("\"ttft_ms\": {\(percentile(ttftP50))}") }
+        if includeITL { parts.append("\"itl_ms\": {\(percentile(itlP50))}") }
+        let metrics = includeMetrics ? ", \"metrics\": {\(parts.joined(separator: ", "))}" : ""
+        let json = """
+        {"ready": true,
+         "instance": {"model": "m"},
+         "scheduler": {"prefilling": 0, "decoding": 0, "queued": 0}\(metrics),
+         "active_requests": []}
+        """
+        return try! JSONDecoder().decode(StatusDoc.self, from: json.data(using: .utf8)!)
+    }
+
+    /// A doc built programmatically, for percentile values JSON cannot
+    /// carry: a non-finite p50 (1e999 is not representable JSON).
+    private func nonFiniteLatencyDoc(ttftP50: Double, itlP50: Double) -> StatusDoc {
+        func percentiles(_ p50: Double) -> StatusDoc.Metrics.Percentiles {
+            StatusDoc.Metrics.Percentiles(p50: p50, p95: nil)
+        }
+        let metrics = StatusDoc.Metrics(
+            ttft_ms: percentiles(ttftP50), itl_ms: percentiles(itlP50),
+            decode_gap_ms: nil, prefill_tokens_per_second: nil,
+            decode_tokens_per_second: nil, decode_output_tokens: nil,
+            decode_wall_ms: nil, prefill_input_tokens: nil,
+            prefill_wall_ms: nil, drafted_tokens: nil,
+            accepted_draft_tokens: nil, draft_acceptance_rate: nil,
+            current_decode_batch: nil, current_prefill_batch: nil,
+            metal_failures: nil, capacity_failures: nil)
+        return StatusDoc(
+            ready: true, thermal_state: nil, maximum_context_tokens: nil,
+            memory_pressure: nil, requests: nil, metrics: metrics,
+            cache: nil, scheduler: nil, instance: nil, transport: nil,
+            memory_current_bytes: nil, memory_actual: nil, metal: nil,
+            weights: nil, active_requests: nil, admission: nil, kv: nil,
+            disk: nil, loop: nil, ane_ffn: nil, input_modalities: nil,
+            memory_plan: nil, memory_governor: nil, state: nil,
+            gpu_share: nil, strict_thinking: nil)
+    }
+
+    /// The latency tabs plot the server's p50 in milliseconds, as
+    /// reported — not the seconds-converted `ttftP50` the gauges use.
+    func testLatencyHistoriesAppendP50InMilliseconds() {
+        let store = makeStore()
+        store.apply(status: latencyDoc(ttftP50: 310, itlP50: 42.5), sampling: true)
+        XCTAssertEqual(store.ttftHistory, [310])
+        XCTAssertEqual(store.itlHistory, [42.5])
+    }
+
+    /// TTFT/ITL share the sampling gate with the other always-on tabs:
+    /// a slow idle poll updates the live percentiles but appends no
+    /// graph point.
+    func testSamplingGateCoversLatencyHistories() {
+        let store = makeStore()
+        let doc = latencyDoc(ttftP50: 310, itlP50: 42.5)
+        store.apply(status: doc, sampling: false)
+        XCTAssertEqual(store.ttftP50, 0.31)
+        XCTAssertTrue(store.ttftHistory.isEmpty)
+        XCTAssertTrue(store.itlHistory.isEmpty)
+        store.apply(status: doc, sampling: true)
+        XCTAssertEqual(store.ttftHistory, [310])
+        XCTAssertEqual(store.itlHistory, [42.5])
+    }
+
+    /// A missing percentile block, a null p50, a negative p50 and a
+    /// non-finite p50 append nothing for that tab and leave existing
+    /// history alone; one bad percentile does not block the other tab.
+    func testLatencyHistoriesSkipMissingNullNegativeAndNonFinite() {
+        let store = makeStore()
+        store.apply(status: latencyDoc(ttftP50: 310, itlP50: 42.5), sampling: true)
+        // No metrics block at all.
+        store.apply(status: idleDoc(), sampling: true)
+        XCTAssertEqual(store.ttftHistory, [310])
+        XCTAssertEqual(store.itlHistory, [42.5])
+        store.apply(status: latencyDoc(ttftP50: 310, itlP50: 42.5, includeMetrics: false),
+                    sampling: true)
+        XCTAssertEqual(store.ttftHistory, [310])
+        XCTAssertEqual(store.itlHistory, [42.5])
+        // A dropped block appends nothing for its tab; the other tab
+        // still samples its (valid) percentile.
+        store.apply(status: latencyDoc(ttftP50: 310, itlP50: 42.5, includeTTFT: false),
+                    sampling: true)
+        XCTAssertEqual(store.ttftHistory, [310])
+        XCTAssertEqual(store.itlHistory, [42.5, 42.5])
+        store.apply(status: latencyDoc(ttftP50: 310, itlP50: 42.5, includeITL: false),
+                    sampling: true)
+        XCTAssertEqual(store.ttftHistory, [310, 310])
+        XCTAssertEqual(store.itlHistory, [42.5, 42.5])
+        // Explicit null p50s, negatives and non-finite values append
+        // nothing for either tab.
+        for doc in [latencyDoc(ttftP50: nil, itlP50: nil),
+                    latencyDoc(ttftP50: -5, itlP50: -1),
+                    nonFiniteLatencyDoc(ttftP50: .infinity, itlP50: .nan)] {
+            store.apply(status: doc, sampling: true)
+            XCTAssertEqual(store.ttftHistory, [310, 310])
+            XCTAssertEqual(store.itlHistory, [42.5, 42.5])
+        }
+        // A valid TTFT with an invalid ITL still appends the TTFT point.
+        store.apply(status: latencyDoc(ttftP50: 200, itlP50: -1), sampling: true)
+        XCTAssertEqual(store.ttftHistory, [310, 310, 200])
+        XCTAssertEqual(store.itlHistory, [42.5, 42.5])
+    }
+
+    /// Both latency histories are capped at `SplashConfig.maxGraphSamples`,
+    /// dropping the oldest points first.
+    func testLatencyHistoriesAreCapped() {
+        let store = makeStore()
+        let base = latencyDoc(ttftP50: 310, itlP50: 42.5)
+        for _ in 0..<SplashConfig.maxGraphSamples {
+            store.apply(status: base, sampling: true)
+        }
+        store.apply(status: latencyDoc(ttftP50: 999, itlP50: 88), sampling: true)
+        XCTAssertEqual(store.ttftHistory.count, SplashConfig.maxGraphSamples)
+        XCTAssertEqual(store.itlHistory.count, SplashConfig.maxGraphSamples)
+        XCTAssertEqual(store.ttftHistory.last, 999)
+        XCTAssertEqual(store.itlHistory.last, 88)
+        // Only the newest point differs from the base poll: the oldest
+        // base point was trimmed to make room for it.
+        XCTAssertEqual(store.ttftHistory.filter { $0 == 310 }.count,
+                       SplashConfig.maxGraphSamples - 1)
+        XCTAssertEqual(store.itlHistory.filter { $0 == 42.5 }.count,
+                       SplashConfig.maxGraphSamples - 1)
+    }
+
+    /// The restart reset that clears the other graph histories clears
+    /// the latency histories too.
+    func testResetClearsLatencyHistories() {
+        let store = makeStore()
+        store.apply(status: latencyDoc(ttftP50: 310, itlP50: 42.5), sampling: true)
+        XCTAssertEqual(store.ttftHistory, [310])
+        XCTAssertEqual(store.itlHistory, [42.5])
+        store.resetForRestart()
+        XCTAssertTrue(store.ttftHistory.isEmpty)
+        XCTAssertTrue(store.itlHistory.isEmpty)
+    }
+
+    /// The latency graph tabs' color-panel defaults: pink for TTFT,
+    /// yellow for ITL — not the green fallback for an unregistered id —
+    /// and a user pick still wins.
+    func testLatencyGaugeColorDefaults() {
+        let store = makeStore()
+        XCTAssertEqual(store.currentGaugeColor(id: "ttft"), .pink)
+        XCTAssertEqual(store.currentGaugeColor(id: "itl"), .yellow)
+        store.gaugeColors["ttft"] = "#FF0000"
+        XCTAssertEqual(store.gaugeColor(id: "ttft", default: .pink), Color(hex: "#FF0000"))
     }
 
     // MARK: - splash 1.9.2 live rates from the cumulative counters

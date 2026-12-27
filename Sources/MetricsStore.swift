@@ -195,8 +195,9 @@ final class MetricsStore: ObservableObject {
     /// repeat), so one running server costs one lookup.
     private var versionCheckedPID: Int?
     /// User-picked gauge colors by gauge id ("tok", "prefill", "cached",
-    /// "gpu", "cpu", "mem", "graph"), as "#RRGGBB" hex — the live copy the
-    /// flyout renders from; the app persists it on every change.
+    /// "gpu", "cpu", "mem", "graph", "ttft", "itl"), as "#RRGGBB" hex —
+    /// the live copy the flyout renders from; the app persists it on
+    /// every change.
     @Published var gaugeColors: [String: String] = [:]
     /// The flyout's collapsible sections: the user's show/hide choice for
     /// the gauge, graph, last request, load, today and server blocks (UI
@@ -312,8 +313,11 @@ final class MetricsStore: ObservableObject {
     @Published var maxTickMs: Double?
     @Published var tpsHistory: [Double] = []
     // Graph-tab history: one buffer per flyout graph tab (prefill tok/s,
-    // cache hit rate %, GPU %, CPU %, RAM %), same span cap as the decode graph.
+    // TTFT p50 ms, ITL p50 ms, cache hit rate %, GPU %, CPU %, RAM %),
+    // same span cap as the decode graph.
     @Published var prefillTpsHistory: [Double] = []
+    @Published var ttftHistory: [Double] = []
+    @Published var itlHistory: [Double] = []
     @Published var cacheHitHistory: [Double] = []
     @Published var gpuHistory: [Double] = []
     @Published var cpuHistory: [Double] = []
@@ -413,6 +417,8 @@ final class MetricsStore: ObservableObject {
         case "prefill":         def = .purple
         case "cached":          def = .orange
         case "cpu":             def = .cyan
+        case "ttft":            def = .pink
+        case "itl":             def = .yellow
         case "tok", "graph":    def = .blue
         default:                def = .green   // gpu, mem
         }
@@ -661,8 +667,9 @@ final class MetricsStore: ObservableObject {
             livePrefillTokensPerSecond = nil
         }
         // Sample the graph tabs so history tracks the server. Decode and
-        // prefill only while the scheduler reports the phase; cache hit
-        // rate and the system gauges (GPU, CPU, RAM) on every poll.
+        // prefill only while the scheduler reports the phase; the latency
+        // percentiles, cache hit rate and the system gauges (GPU, CPU,
+        // RAM) on every poll.
         // Enough for the graph's longest span at the fastest refresh.
         let cap = SplashConfig.maxGraphSamples
         // All graph histories share the sampling gate: on a slow idle poll
@@ -696,6 +703,22 @@ final class MetricsStore: ObservableObject {
                 cacheHitHistory.append(cacheHitRate * 100)
                 if cacheHitHistory.count > cap {
                     cacheHitHistory.removeFirst(cacheHitHistory.count - cap)
+                }
+            }
+            // The latency tabs plot the server's reported p50 in
+            // milliseconds, as reported (not the seconds-converted
+            // ttftP50): a missing, negative or non-finite percentile
+            // appends nothing rather than poisoning the axis.
+            if let ttft = m?.ttft_ms?.p50, ttft.isFinite, ttft >= 0 {
+                ttftHistory.append(ttft)
+                if ttftHistory.count > cap {
+                    ttftHistory.removeFirst(ttftHistory.count - cap)
+                }
+            }
+            if let itl = m?.itl_ms?.p50, itl.isFinite, itl >= 0 {
+                itlHistory.append(itl)
+                if itlHistory.count > cap {
+                    itlHistory.removeFirst(itlHistory.count - cap)
                 }
             }
             if let gpu = system.gpu {
@@ -993,6 +1016,8 @@ final class MetricsStore: ObservableObject {
         maxTickMs = nil
         tpsHistory.removeAll()
         prefillTpsHistory.removeAll()
+        ttftHistory.removeAll()
+        itlHistory.removeAll()
         cacheHitHistory.removeAll()
         gpuHistory.removeAll()
         cpuHistory.removeAll()

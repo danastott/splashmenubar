@@ -234,7 +234,7 @@ struct SplashConfig: Codable, Equatable {
     /// settings; the other cases override it.
     var temperatureUnit: TemperatureUnit = .system
     /// App setting, not a splash flag: user-picked colors for the flyout's
-    /// gauges, by gauge id (tok/prefill/cached/gpu/cpu/mem/graph) as
+    /// gauges, by gauge id (tok/prefill/cached/gpu/cpu/mem/graph/ttft/itl) as
     /// "#RRGGBB" hex — nil for a gauge = its default color.
     var gaugeColors: [String: String] = [:]
     /// App setting, not a splash flag: whether the flyout's gauge section
