@@ -77,9 +77,9 @@ from source: [`make`](#build).
 The flyout while a request is decoding: the tok/s, prefill and cache-hit
 gauges, the GPU/CPU/RAM bars, the history graph with its tabs (decode and
 prefill speed, cache hit, GPU, CPU, RAM, and the TTFT and ITL medians), the
-last request, today's stats, and the Server section: the served model with
-the quick controls under it (Energy mode, Loop adapter, Thinking budget, Free
-memory now), then the server's own read-outs.
+last request, today's stats, the Quick settings section (the served model with
+Energy mode, Loop adapter, Thinking budget and Free memory now under it) and
+the Server section's read-outs.
 
 ![The flyout while a request is decoding](screenshots/screenshot-flyout.png)
 
@@ -209,11 +209,12 @@ UI refresh, speed graph span, auto-restart, launch options and appearance;
     (spilled prompt context and streamed model weights; splash 1.7.1+),
     shown only while the server is actually reading from the SSD — e.g. a
     model whose experts stream from disk on a low-memory Mac
-  - **Server controls**: the Server section keeps its controls together
-    under the **Model** row — Energy mode, Loop adapter, Thinking budget
-    and Free memory now — above a divider; the read-only rows (input
+  - **Quick settings**: a section of its own, above Server, with the
+    **Model** menu and the controls that change how the server runs —
+    Energy mode, Loop adapter, Thinking budget and Free memory now.
+    Collapse it with its chevron, or hide it in Settings → App → Flyout
+    sections; the Server section below keeps the read-only rows (input
     types, ANE, strict thinking, memory fits, SSD cache, health, weights)
-    follow below it
   - **Energy mode**: the share of the time the engine keeps the GPU at
     work, as the server reports it, and a menu that changes it live —
     High Performance (100%), Balanced (75%) or Power Saver (50%), the

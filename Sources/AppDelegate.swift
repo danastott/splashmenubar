@@ -341,6 +341,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.loadExpanded = config.loadExpanded
         store.todayExpanded = config.todayExpanded
         store.serverExpanded = config.serverExpanded
+        store.quickSettingsExpanded = config.quickSettingsExpanded
         if let warning = configLoadWarning {
             let alert = NSAlert()
             alert.alertStyle = .warning
@@ -501,7 +502,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for section in [store.$gaugesExpanded, store.$graphExpanded,
                         store.$lastRequestExpanded,
                         store.$loadExpanded, store.$todayExpanded,
-                        store.$serverExpanded] {
+                        store.$serverExpanded, store.$quickSettingsExpanded] {
             section
                 .dropFirst()
                 .sink { [weak self] _ in self?.persistSectionState() }
@@ -1071,13 +1072,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               config.lastRequestExpanded != store.lastRequestExpanded ||
               config.loadExpanded != store.loadExpanded ||
               config.todayExpanded != store.todayExpanded ||
-              config.serverExpanded != store.serverExpanded else { return }
+              config.serverExpanded != store.serverExpanded ||
+              config.quickSettingsExpanded != store.quickSettingsExpanded else { return }
         config.gaugesExpanded = store.gaugesExpanded
         config.graphExpanded = store.graphExpanded
         config.lastRequestExpanded = store.lastRequestExpanded
         config.loadExpanded = store.loadExpanded
         config.todayExpanded = store.todayExpanded
         config.serverExpanded = store.serverExpanded
+        config.quickSettingsExpanded = store.quickSettingsExpanded
         config.save()
     }
 
@@ -2488,6 +2491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             new.loadExpanded = store.loadExpanded
             new.todayExpanded = store.todayExpanded
             new.serverExpanded = store.serverExpanded
+            new.quickSettingsExpanded = store.quickSettingsExpanded
         }
         // Saving Settings is the step the setup tip asks for.
         store.showSetupTip = false
@@ -2524,6 +2528,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store.loadExpanded = new.loadExpanded
             store.todayExpanded = new.todayExpanded
             store.serverExpanded = new.serverExpanded
+            store.quickSettingsExpanded = new.quickSettingsExpanded
             settingsModel.reload(from: new)
             // Turning the update check off clears what it last found and
             // stops the 4-hour recheck; turning it on checks now and

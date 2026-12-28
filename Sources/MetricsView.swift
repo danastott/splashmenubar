@@ -157,6 +157,17 @@ struct MetricsView: View {
                     todayStats
                 }
             }
+            // The model and the controls that change how the server runs,
+            // apart from the server's own read-outs below.
+            if config.quickSettingsShown {
+                sectionHeader("QUICK SETTINGS", expanded: store.quickSettingsExpanded,
+                              help: "Hide or show the quick settings section — the model and the controls that change how the server runs. Your choice is remembered between launches.") {
+                    store.quickSettingsExpanded.toggle()
+                }
+                if store.quickSettingsExpanded {
+                    quickSettings
+                }
+            }
             if config.serverShown {
                 sectionHeader("SERVER", expanded: store.serverExpanded,
                               help: "Hide or show the server section — what splash is serving and where. Your choice is remembered between launches.") {
@@ -1231,7 +1242,11 @@ struct MetricsView: View {
         return "How long loading the model weights took at startup, plus their lifecycle. splash can release the weights and the prefix cache from memory after idleness to give the RAM back, so the next request restores the weights (\"reloading\") and is slower, reading the prefix back from the SSD cache where it holds it."
     }
 
-    private var serverInfo: some View {
+    /// The quick settings section: the Model menu and the controls that
+    /// change how the server runs, in one group — Energy mode as the server
+    /// reports it (splash 1.8.1+; applied live), the two that restart the
+    /// server, and the memory release.
+    private var quickSettings: some View {
         VStack(spacing: 4) {
             HStack(spacing: 6) {
                 Text("Model")
@@ -1239,10 +1254,6 @@ struct MetricsView: View {
                 Spacer()
                 modelMenu
             }
-            // The quick controls, grouped under the Model menu: Energy mode
-            // as the server reports it (splash 1.8.1+; applied live), the
-            // two that restart the server, and the memory release. The
-            // read-only facts follow below the divider.
             if let g = Self.energyModeRow(percent: store.gpuSharePercent,
                                           pausedMs: store.gpuSharePausedMs) {
                 energyModeRow(value: g.value, help: g.help)
@@ -1260,8 +1271,13 @@ struct MetricsView: View {
                                        weightsRestoring: store.weightsRestoring) {
                 releaseMemoryRow
             }
-            Divider()
-                .padding(.vertical, 2)
+        }
+    }
+
+    /// The server section: what splash reports about itself — inputs, ANE,
+    /// strict thinking, memory, cache, health and weights.
+    private var serverInfo: some View {
+        VStack(spacing: 4) {
             if !store.inputModalities.isEmpty {
                 row("Input", store.inputModalities.joined(separator: " · "),
                     help: "Input types this server accepts in prompts.")

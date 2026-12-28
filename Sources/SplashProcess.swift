@@ -262,8 +262,12 @@ struct SplashConfig: Codable, Equatable {
     /// (aggregates since midnight) is expanded.
     var todayExpanded: Bool = true
     /// App setting, not a splash flag: whether the flyout's SERVER section
-    /// (model, cache, health and weights) is expanded.
+    /// (what splash reports: inputs, cache, health and weights) is expanded.
     var serverExpanded: Bool = true
+    /// App setting, not a splash flag: whether the flyout's QUICK SETTINGS
+    /// section (the model and the controls that change how the server runs)
+    /// is expanded.
+    var quickSettingsExpanded: Bool = true
     /// App setting, not a splash flag: whether the flyout's gauge section is
     /// shown at all — the Settings toggle; false hides the section entirely
     /// (header included), independent of the chevron's expanded state.
@@ -283,6 +287,9 @@ struct SplashConfig: Codable, Equatable {
     /// App setting, not a splash flag: whether the flyout's SERVER section
     /// is shown at all (Settings toggle).
     var serverShown: Bool = true
+    /// App setting, not a splash flag: whether the flyout's QUICK SETTINGS
+    /// section is shown at all (Settings toggle).
+    var quickSettingsShown: Bool = true
 
     /// A persisted top-left screen corner.
     struct PanelTopLeft: Codable, Equatable {
@@ -393,7 +400,9 @@ struct SplashConfig: Codable, Equatable {
          lastRequestShown: Bool = true,
          loadShown: Bool = true,
          todayShown: Bool = true,
-         serverShown: Bool = true) {
+         serverShown: Bool = true,
+         quickSettingsExpanded: Bool = true,
+         quickSettingsShown: Bool = true) {
         self.model = model
         self.port = port
         self.maxMemory = maxMemory
@@ -450,6 +459,8 @@ struct SplashConfig: Codable, Equatable {
         self.loadShown = loadShown
         self.todayShown = todayShown
         self.serverShown = serverShown
+        self.quickSettingsExpanded = quickSettingsExpanded
+        self.quickSettingsShown = quickSettingsShown
     }
 
     /// Tolerates older/minimal config files: every field beyond model and
@@ -576,6 +587,8 @@ struct SplashConfig: Codable, Equatable {
         loadShown = c.decodeLenient(Bool.self, forKey: .loadShown) ?? true
         todayShown = c.decodeLenient(Bool.self, forKey: .todayShown) ?? true
         serverShown = c.decodeLenient(Bool.self, forKey: .serverShown) ?? true
+        quickSettingsExpanded = c.decodeLenient(Bool.self, forKey: .quickSettingsExpanded) ?? true
+        quickSettingsShown = c.decodeLenient(Bool.self, forKey: .quickSettingsShown) ?? true
     }
 
     /// The user-picked color for a gauge, parsed from its stored hex; nil =

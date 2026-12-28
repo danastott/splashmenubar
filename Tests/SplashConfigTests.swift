@@ -26,11 +26,13 @@ final class SplashConfigTests: XCTestCase {
         c.loadExpanded = false
         c.todayExpanded = false
         c.serverExpanded = false
+        c.quickSettingsExpanded = false
         c.gaugesShown = false
         c.graphShown = false
         c.loadShown = false
         c.todayShown = false
         c.serverShown = false
+        c.quickSettingsShown = false
         c.adaptivePolling = false
         c.menuBarDisplay = .lastTokens
         // Toggle away from the default so a field missing from the encoded
@@ -130,6 +132,7 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertTrue(c.loadExpanded)
         XCTAssertTrue(c.todayExpanded)
         XCTAssertTrue(c.serverExpanded)
+        XCTAssertTrue(c.quickSettingsExpanded)
         // No `notifications` map: the kind defaults apply (request-finished
         // off, the rest on).
         XCTAssertFalse(c.notificationsEnabled(.requestFinished))
@@ -152,10 +155,12 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertTrue(c.loadShown)
         XCTAssertTrue(c.todayShown)
         XCTAssertTrue(c.serverShown)
+        XCTAssertTrue(c.quickSettingsShown)
         XCTAssertTrue(c.gaugesExpanded)
         XCTAssertTrue(c.loadExpanded)
         XCTAssertTrue(c.todayExpanded)
         XCTAssertTrue(c.serverExpanded)
+        XCTAssertTrue(c.quickSettingsExpanded)
     }
 
     /// Appearance and gauge colors persist, and a file written before they
@@ -292,6 +297,7 @@ final class SplashConfigTests: XCTestCase {
         // applySettings applies the flyout's live state on a normal Save.
         XCTAssertFalse(m.asConfig.gaugesShown)
         XCTAssertTrue(m.asConfig.serverShown)
+        XCTAssertTrue(m.asConfig.quickSettingsShown)
         XCTAssertTrue(m.asConfig.gaugesExpanded)
         m.model = "custom/model:V"
         m.customModel = true
@@ -339,11 +345,13 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertTrue(m.asConfig.loadShown)
         XCTAssertTrue(m.asConfig.todayShown)
         XCTAssertTrue(m.asConfig.serverShown)
+        XCTAssertTrue(m.asConfig.quickSettingsShown)
         XCTAssertTrue(m.asConfig.gaugesExpanded)
         XCTAssertTrue(m.asConfig.graphExpanded)
         XCTAssertTrue(m.asConfig.loadExpanded)
         XCTAssertTrue(m.asConfig.todayExpanded)
         XCTAssertTrue(m.asConfig.serverExpanded)
+        XCTAssertTrue(m.asConfig.quickSettingsExpanded)
 
         // Reloading from a saved config clears resetToDefaultsApplied and discards unsaved edits.
         m.reload(from: c)
@@ -1096,5 +1104,35 @@ final class SplashConfigTests: XCTestCase {
         let warning = try XCTUnwrap(SplashConfig.load().warning)
         XCTAssertFalse(warning.contains("was moved"), warning)
         XCTAssertTrue(FileManager.default.fileExists(atPath: SplashConfig.configURL.path))
+    }
+
+    /// The flyout's QUICK SETTINGS section has its own show/hide and chevron
+    /// flags: they round-trip, a config saved before they existed opens with
+    /// the section shown and expanded, and the Settings form carries the
+    /// visibility both ways.
+    func testQuickSettingsSectionFlagsRoundTripAndReachTheSettingsForm() throws {
+        var c = SplashConfig.default
+        XCTAssertTrue(c.quickSettingsShown)
+        XCTAssertTrue(c.quickSettingsExpanded)
+        c.quickSettingsShown = false
+        c.quickSettingsExpanded = false
+        let data = try JSONEncoder().encode(c)
+        let back = try JSONDecoder().decode(SplashConfig.self, from: data)
+        XCTAssertFalse(back.quickSettingsShown)
+        XCTAssertFalse(back.quickSettingsExpanded)
+
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        json.removeValue(forKey: "quickSettingsShown")
+        json.removeValue(forKey: "quickSettingsExpanded")
+        let older = try JSONDecoder().decode(
+            SplashConfig.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertTrue(older.quickSettingsShown)
+        XCTAssertTrue(older.quickSettingsExpanded)
+
+        let form = SettingsModel(config: back)
+        XCTAssertFalse(form.quickSettingsShown)
+        XCTAssertFalse(form.asConfig.quickSettingsShown)
+        form.quickSettingsShown = true
+        XCTAssertTrue(form.asConfig.quickSettingsShown)
     }
 }

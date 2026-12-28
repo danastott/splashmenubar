@@ -215,6 +215,7 @@ final class MetricsStore: ObservableObject {
     @Published var loadExpanded = true
     @Published var todayExpanded = true
     @Published var serverExpanded = true
+    @Published var quickSettingsExpanded = true
     /// Consecutive failed /status polls: the ready/alive flip waits for two,
     /// so one slow poll can't blip the menu bar's dot to yellow.
     private var pollFailureStreak = 0
