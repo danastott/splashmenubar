@@ -682,6 +682,18 @@
 "Prompt step time %@" = "Prompt step time %@";
 "--decode-gap (splash 1.9.0+): prompt step time in milliseconds (default 500, 1 to 30,000) — how long each step of a new prompt takes while other answers generate, and the longest each generation step between them may take, so their output pauses for about one of each. Lower keeps the output of other answers smoother but slows prompt processing; higher the reverse. Blank = the server's 500 ms default; an older splash omits the flag." = "--decode-gap (splash 1.9.0+): prompt step time in milliseconds (default 500, 1 to 30,000) — how long each step of a new prompt takes while other answers generate, and the longest each generation step between them may take, so their output pauses for about one of each. Lower keeps the output of other answers smoother but slows prompt processing; higher the reverse. Blank = the server's 500 ms default; an older splash omits the flag.";
 "Memory fits (splash 1.9.0+): how many requests the model's memory runs at once at each of those typical prompt contexts — fewer than the %lld the concurrency limit allows, so the rest wait for memory. To fit more at once, use State format bf16, a smaller Max context, or Language only (Settings)." = "Memory fits (splash 1.9.0+): how many requests the model's memory runs at once at each of those typical prompt contexts — fewer than the %lld the concurrency limit allows, so the rest wait for memory. To fit more at once, use State format bf16, a smaller Max context, or Language only (Settings).";
+"Free memory now" = "Free memory now";
+"Released the weights from memory." = "Released the weights from memory.";
+"A request is running; the weights stay in memory." = "A request is running; the weights stay in memory.";
+"Couldn't release the weights." = "Couldn't release the weights.";
+"The server refused the new Energy mode." = "The server refused the new Energy mode.";
+"Set the Loop adapter to %@?" = "Set the Loop adapter to %@?";
+"Loop adapter set to %@" = "Loop adapter set to %@";
+"Set the Thinking budget to %@?" = "Set the Thinking budget to %@?";
+"Thinking budget set to %@" = "Thinking budget set to %@";
+"--loop-adapter: runs Qwen4-35B-A3B looped, its middle layers running again for each token. Click to change it — the server restarts with the pick; Custom… opens Settings." = "--loop-adapter: runs Qwen4-35B-A3B looped, its middle layers running again for each token. Click to change it — the server restarts with the pick; Custom… opens Settings.";
+"--thinking-token-budget (splash 1.7.2+): the most thinking tokens a request may spend before splash closes its thinking. Click to change it — the server restarts with the pick; Custom… opens Settings." = "--thinking-token-budget (splash 1.7.2+): the most thinking tokens a request may spend before splash closes its thinking. Click to change it — the server restarts with the pick; Custom… opens Settings.";
+"Release the model weights from memory now, to give the RAM back. The next request restores them and is slower, reading the prefix back from the SSD cache where it holds it. splash releases them on its own after a while of idleness." = "Release the model weights from memory now, to give the RAM back. The next request restores them and is slower, reading the prefix back from the SSD cache where it holds it. splash releases them on its own after a while of idleness.";
 "Two passes" = "Two passes";
 "Three passes" = "Three passes";
 "No cap (default)" = "No cap (default)";

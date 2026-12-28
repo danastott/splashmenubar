@@ -207,10 +207,33 @@ UI refresh, speed graph span, auto-restart, launch options and appearance;
     (spilled prompt context and streamed model weights; splash 1.7.1+),
     shown only while the server is actually reading from the SSD — e.g. a
     model whose experts stream from disk on a low-memory Mac
-  - **GPU share**: the share of the time the engine keeps the GPU at work,
-    as the server reports it — shown below 100%, and the tooltip adds the
-    paused time since start; Settings → Energy mode changes it (saving
-    restarts the server; splash 1.8.1+)
+  - **Server controls**: the Server section keeps its controls together
+    under the **Model** row — Energy mode, Loop adapter, Thinking budget
+    and Free memory now — above a divider; the read-only rows (input
+    types, ANE, strict thinking, memory fits, SSD cache, health, weights)
+    follow below it
+  - **Energy mode**: the share of the time the engine keeps the GPU at
+    work, as the server reports it, and a menu that changes it live —
+    High Performance (100%), Balanced (75%) or Power Saver (50%), the
+    share that is none of those reading as its own percentage. The pick
+    goes to the server straight away (`POST /v1/gpu-share`), no restart,
+    and is saved so the next start keeps it; a share the server refuses
+    leaves the settings alone (splash 1.8.1+, and only while the server
+    reports a share — an older one shows nothing here). Settings →
+    Energy mode is the start-time value
+  - **Free memory now**: asks the server to release the model weights
+    from memory straight away, instead of waiting for its idle release,
+    and says inline what happened — released, or that a request is
+    running so the weights stay. Shown only while the server is up and
+    its weights are loaded
+  - **Loop adapter**: Off, Two passes, Three passes or Custom… — the
+    looped Qwen4-35B-A3B the server runs (Settings → Loop adapter).
+    Picking one restarts the server with it, after asking first; shown
+    only for a Qwen4-35B-A3B model, the only family that takes one
+  - **Thinking budget**: No cap, 1,024, 4,096, 16,384 tokens or
+    Custom… — the cap on a request's thinking (Settings → Thinking
+    budget). Picking one restarts the server with it, after asking
+    first; shown only on splash 1.7.2+, which knows the flag
   - **Strict thinking**: the strict-thinking mode the server reports in
     effect — auto (holds only the requests that offer tools, an agent's
     turns) or on (holds every thinking request); shown only while the

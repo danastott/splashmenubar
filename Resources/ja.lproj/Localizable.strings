@@ -679,6 +679,18 @@
 "Prompt step time %@" = "プロンプトステップ時間 %@";
 "--decode-gap (splash 1.9.0+): prompt step time in milliseconds (default 500, 1 to 30,000) — how long each step of a new prompt takes while other answers generate, and the longest each generation step between them may take, so their output pauses for about one of each. Lower keeps the output of other answers smoother but slows prompt processing; higher the reverse. Blank = the server's 500 ms default; an older splash omits the flag." = "--decode-gap (splash 1.9.0+): プロンプトステップ時間 (ミリ秒、既定 500、1〜30,000) — 他の応答が生成されている間、新しいプロンプトの各ステップにかかる時間であり、その合間の各生成ステップがとれる最大の長さでもあります。そのため、他の応答の出力はそれぞれのおよそ 1 ステップ分ずつ一時停止します。低い値では他の応答の出力はより滑らかになりますが、プロンプト処理は遅くなり、高い値ではその逆です。空白 = サーバー既定の 500 ms。古い splash ではこのフラグは省略されます。";
 "Memory fits (splash 1.9.0+): how many requests the model's memory runs at once at each of those typical prompt contexts — fewer than the %lld the concurrency limit allows, so the rest wait for memory. To fit more at once, use State format bf16, a smaller Max context, or Language only (Settings)." = "メモリに収まる数 (splash 1.9.0+):それぞれの代表的なプロンプトコンテキストで、モデルのメモリが一度に何件のリクエストを処理できるか — 同時リクエスト上限が許可する %lld 件より少なく、残りはメモリを待つことになります。同時に多くのリクエストを収めたいなら、状態フォーマットを bf16 にするか、コンテキスト上限を小さくするか、「言語のみ」を設定してください (設定)。";
+"Free memory now" = "今すぐメモリを解放";
+"Released the weights from memory." = "ウェイトをメモリから解放しました。";
+"A request is running; the weights stay in memory." = "リクエスト実行中のため、ウェイトはメモリに残ります。";
+"Couldn't release the weights." = "ウェイトを解放できませんでした。";
+"The server refused the new Energy mode." = "サーバーが新しい省エネモードを拒否しました。";
+"Set the Loop adapter to %@?" = "ループアダプタを %@ にしますか？";
+"Loop adapter set to %@" = "ループアダプタを %@ に設定しました";
+"Set the Thinking budget to %@?" = "思考トークン数を %@ にしますか？";
+"Thinking budget set to %@" = "思考トークン数を %@ に設定しました";
+"--loop-adapter: runs Qwen4-35B-A3B looped, its middle layers running again for each token. Click to change it — the server restarts with the pick; Custom… opens Settings." = "--loop-adapter: Qwen4-35B-A3B をループ実行し、中間層をトークンごとに再実行します。クリックで変更 — 選択した内容でサーバーが再起動します。カスタム…は設定を開きます。";
+"--thinking-token-budget (splash 1.7.2+): the most thinking tokens a request may spend before splash closes its thinking. Click to change it — the server restarts with the pick; Custom… opens Settings." = "--thinking-token-budget（splash 1.7.2+）：splash が思考を閉じるまでに、リクエストが使用できる思考トークンの上限です。クリックで変更 — 選択した内容でサーバーが再起動します。カスタム…は設定を開きます。";
+"Release the model weights from memory now, to give the RAM back. The next request restores them and is slower, reading the prefix back from the SSD cache where it holds it. splash releases them on its own after a while of idleness." = "今すぐモデルのウェイトをメモリから解放し、RAM を返します。次のリクエストはウェイトを復元するため遅くなり、プレフィックスは SSD キャッシュから読み戻します。splash は一定時間使われないと自前で解放します。";
 "Two passes" = "2 パス";
 "Three passes" = "3 パス";
 "No cap (default)" = "上限なし (既定)";

@@ -271,6 +271,12 @@ final class MetricsStore: ObservableObject {
     @Published var serverStartedAt: Date?
     @Published var weightsReleased = false
     @Published var weightsRestoring = false
+    /// The flyout's "Free memory now" outcome, shown inline in its row for
+    /// a few seconds and then cleared (AppDelegate sets and clears it):
+    /// "released", "busy" or "couldn't release", nil for no line.
+    @Published var releaseOutcome: String?
+    /// True while that request is in flight: its button is disabled.
+    @Published var releaseMemoryInFlight = false
     @Published var weightsRestores = 0
     @Published var weightsRestoreFailures = 0
     /// Idle seconds after which the server releases its weights and the
@@ -1002,6 +1008,8 @@ final class MetricsStore: ObservableObject {
         weightsRestoring = false
         weightsRestores = 0
         weightsRestoreFailures = 0
+        releaseOutcome = nil
+        releaseMemoryInFlight = false
         weightsIdleReleaseSeconds = nil
         inputModalities = []
         aneState = nil

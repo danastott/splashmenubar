@@ -679,6 +679,18 @@
 "Prompt step time %@" = "프롬프트 스텝 시간 %@";
 "--decode-gap (splash 1.9.0+): prompt step time in milliseconds (default 500, 1 to 30,000) — how long each step of a new prompt takes while other answers generate, and the longest each generation step between them may take, so their output pauses for about one of each. Lower keeps the output of other answers smoother but slows prompt processing; higher the reverse. Blank = the server's 500 ms default; an older splash omits the flag." = "--decode-gap (splash 1.9.0+): 프롬프트 스텝 시간 (밀리초, 기본 500, 1~30,000) — 다른 응답이 생성되는 동안 새 프롬프트의 각 스텝이 걸리는 시간이며, 그 사이의 각 생성 스텝이 가질 수 있는 최장 시간입니다. 그래서 다른 응답의 출력은 각각 대략 한 스텝분씩 멈춥니다. 낮추면 다른 응답의 출력이 더 매끄러워지지만 프롬프트 처리는 느려지고, 높이면 그 반대입니다. 공백 = 서버 기본 500 ms; 오래된 splash는 이 플래그를 생략합니다.";
 "Memory fits (splash 1.9.0+): how many requests the model's memory runs at once at each of those typical prompt contexts — fewer than the %lld the concurrency limit allows, so the rest wait for memory. To fit more at once, use State format bf16, a smaller Max context, or Language only (Settings)." = "메모리 수용 수 (splash 1.9.0+): 각각의 대표적인 프롬프트 컨텍스트에서 모델의 메모리가 한 번에 몇 개의 요청을 처리할 수 있는지 — 동시 요청 제한이 허용하는 %lld개보다 적어, 나머지는 메모리를 기다립니다. 한 번에 더 많이 수용하려면 상태 형식을 bf16으로 하거나, 최대 컨텍스트를 줄이거나, 언어만으로 설정하세요 (설정).";
+"Free memory now" = "지금 메모리 해제";
+"Released the weights from memory." = "가중치를 메모리에서 해제했습니다.";
+"A request is running; the weights stay in memory." = "요청이 실행 중이라 가중치는 메모리에 남습니다.";
+"Couldn't release the weights." = "가중치를 해제할 수 없습니다.";
+"The server refused the new Energy mode." = "서버가 새 에너지 모드를 거부했습니다.";
+"Set the Loop adapter to %@?" = "루프 어댑터를 %@(으)로 설정할까요?";
+"Loop adapter set to %@" = "루프 어댑터를 %@(으)로 설정함";
+"Set the Thinking budget to %@?" = "생각 토큰 예산을 %@(으)로 설정할까요?";
+"Thinking budget set to %@" = "생각 토큰 예산을 %@(으)로 설정함";
+"--loop-adapter: runs Qwen4-35B-A3B looped, its middle layers running again for each token. Click to change it — the server restarts with the pick; Custom… opens Settings." = "--loop-adapter: Qwen4-35B-A3B를 루프로 실행해 중간 계층을 토큰마다 다시 돌립니다. 클릭해 변경 — 선택한 값으로 서버가 재시작합니다. 사용자 지정…은 설정을 엽니다.";
+"--thinking-token-budget (splash 1.7.2+): the most thinking tokens a request may spend before splash closes its thinking. Click to change it — the server restarts with the pick; Custom… opens Settings." = "--thinking-token-budget (splash 1.7.2+): splash가 생각을 닫기 전에 요청이 쓸 수 있는 생각 토큰의 최댓값입니다. 클릭해 변경 — 선택한 값으로 서버가 재시작합니다. 사용자 지정…은 설정을 엽니다.";
+"Release the model weights from memory now, to give the RAM back. The next request restores them and is slower, reading the prefix back from the SSD cache where it holds it. splash releases them on its own after a while of idleness." = "지금 모델 가중치를 메모리에서 해제해 RAM을 돌려줍니다. 다음 요청은 가중치를 복원하므로 느려지며, 접두사는 SSD 캐시에서 다시 읽습니다. splash는 일정 시간 유휴 상태면 스스로 해제합니다.";
 "Two passes" = "2회 패스";
 "Three passes" = "3회 패스";
 "No cap (default)" = "상한 없음(기본값)";

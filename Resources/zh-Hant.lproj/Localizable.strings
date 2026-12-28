@@ -680,6 +680,18 @@
 "Prompt step time %@" = "提示詞步長時間 %@";
 "--decode-gap (splash 1.9.0+): prompt step time in milliseconds (default 500, 1 to 30,000) — how long each step of a new prompt takes while other answers generate, and the longest each generation step between them may take, so their output pauses for about one of each. Lower keeps the output of other answers smoother but slows prompt processing; higher the reverse. Blank = the server's 500 ms default; an older splash omits the flag." = "--decode-gap (splash 1.9.0+)：提示詞步長時間（毫秒，預設 500，1 到 30,000）——其他回覆生成期間，新提示詞的每個步驟所花的時間，也是其間的每個生成步驟允許的最長時間，因此其他回覆的輸出會各暫停大約一個步驟的時長。調低能讓其他回覆的輸出更流暢，但會拖慢提示詞處理；調高則相反。留空 = 伺服器的 500 ms 預設值；較舊的 splash 會省略這個旗標。";
 "Memory fits (splash 1.9.0+): how many requests the model's memory runs at once at each of those typical prompt contexts — fewer than the %lld the concurrency limit allows, so the rest wait for memory. To fit more at once, use State format bf16, a smaller Max context, or Language only (Settings)." = "記憶體可容納數（splash 1.9.0+）：在各個典型提示詞上下文下，模型記憶體一次能處理多少個請求——少於併發上限允許的 %lld 個，其餘的等待記憶體。要讓更多請求同時容納，請使用狀態格式 bf16、較小的最大上下文，或僅語言（設定）。";
+"Free memory now" = "立即釋放記憶體";
+"Released the weights from memory." = "權重已從記憶體中釋放。";
+"A request is running; the weights stay in memory." = "有請求進行中；權重仍留在記憶體中。";
+"Couldn't release the weights." = "無法釋放權重。";
+"The server refused the new Energy mode." = "伺服器拒絕了新的省電模式。";
+"Set the Loop adapter to %@?" = "將迴路轉接器設為 %@？";
+"Loop adapter set to %@" = "迴路轉接器已設為 %@";
+"Set the Thinking budget to %@?" = "將思考預算設為 %@？";
+"Thinking budget set to %@" = "思考預算已設為 %@";
+"--loop-adapter: runs Qwen4-35B-A3B looped, its middle layers running again for each token. Click to change it — the server restarts with the pick; Custom… opens Settings." = "--loop-adapter：以迴路方式執行 Qwen4-35B-A3B，其中間層每個 token 都會重新執行。點擊即可變更 — 伺服器將依所選重啟；自定義…開啟設定。";
+"--thinking-token-budget (splash 1.7.2+): the most thinking tokens a request may spend before splash closes its thinking. Click to change it — the server restarts with the pick; Custom… opens Settings." = "--thinking-token-budget（splash 1.7.2+）：請求在 splash 關閉其思考之前可花費的思考 token 上限。點擊即可變更 — 伺服器將依所選重啟；自定義…開啟設定。";
+"Release the model weights from memory now, to give the RAM back. The next request restores them and is slower, reading the prefix back from the SSD cache where it holds it. splash releases them on its own after a while of idleness." = "立即釋放模型權重，把 RAM 還給系統。下一次請求會恢復權重，因此更慢——它要從 SSD 快取裡把它保存的字首讀回來。splash 閒置一段時間後也會自行釋放。";
 "Two passes" = "兩遍";
 "Three passes" = "三遍";
 "No cap (default)" = "無上限（預設）";

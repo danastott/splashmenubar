@@ -680,6 +680,18 @@
 "Prompt step time %@" = "Prompt adım süresi %@";
 "--decode-gap (splash 1.9.0+): prompt step time in milliseconds (default 500, 1 to 30,000) — how long each step of a new prompt takes while other answers generate, and the longest each generation step between them may take, so their output pauses for about one of each. Lower keeps the output of other answers smoother but slows prompt processing; higher the reverse. Blank = the server's 500 ms default; an older splash omits the flag." = "--decode-gap (splash 1.9.0+): milisaniye cinsinden prompt adım süresi (varsayılan 500, 1 ile 30.000 arası) — diğer yanıtlar üretilirken her prompt adımı ne kadar sürer ve aralarındaki her üretim adımının alabileceği en uzun süre nedir, bu yüzden onların çıktısı yaklaşık bir prompt adımı ve bir üretim adımı kadar duraklar. Düşük değer diğer yanıtların çıktısını daha akıcı tutar ama prompt işleme yavaşlar; yüksek, tersi. Boş = sunucunun 500 ms varsayılanı; eski bir splash bu bayrağı atlar.";
 "Memory fits (splash 1.9.0+): how many requests the model's memory runs at once at each of those typical prompt contexts — fewer than the %lld the concurrency limit allows, so the rest wait for memory. To fit more at once, use State format bf16, a smaller Max context, or Language only (Settings)." = "Bellek sığar (splash 1.9.0+): modelin belleği her bir tipik prompt bağlamında aynı anda kaç istek çalıştırır — Eşzamanlılık sınırının izin verdiği %lld'den az, bu yüzden gerisi belleği bekler. Aynı anda daha fazlasını sığdırmak için Durum biçimi bf16, daha küçük bir Maks. bağlam veya Yalnız dil (Ayarlar) kullanın.";
+"Free memory now" = "Belleği şimdi serbest bırak";
+"Released the weights from memory." = "Ağırlıklar bellekten serbest bırakıldı.";
+"A request is running; the weights stay in memory." = "Bir istek çalışıyor; ağırlıklar bellekte kalır.";
+"Couldn't release the weights." = "Ağırlıklar serbest bırakılamadı.";
+"The server refused the new Energy mode." = "Sunucu yeni güç modunu reddetti.";
+"Set the Loop adapter to %@?" = "Döngü adaptörü %@ olarak ayarlansın mı?";
+"Loop adapter set to %@" = "Döngü adaptörü %@ olarak ayarlandı";
+"Set the Thinking budget to %@?" = "Düşünme bütçesi %@ olarak ayarlansın mı?";
+"Thinking budget set to %@" = "Düşünme bütçesi %@ olarak ayarlandı";
+"--loop-adapter: runs Qwen4-35B-A3B looped, its middle layers running again for each token. Click to change it — the server restarts with the pick; Custom… opens Settings." = "--loop-adapter: Qwen4-35B-A3B'yi döngüsel çalıştırır, orta katmanları her token'da yeniden işler. Değiştirmek için tıklayın — sunucu seçimle yeniden başlatılır; Özel… ayarları açar.";
+"--thinking-token-budget (splash 1.7.2+): the most thinking tokens a request may spend before splash closes its thinking. Click to change it — the server restarts with the pick; Custom… opens Settings." = "--thinking-token-budget (splash 1.7.2+): splash düşünmesini kapatmadan önce bir isteğin harcayabileceği en çok düşünme token'i. Değiştirmek için tıklayın — sunucu seçimle yeniden başlatılır; Özel… ayarları açar.";
+"Release the model weights from memory now, to give the RAM back. The next request restores them and is slower, reading the prefix back from the SSD cache where it holds it. splash releases them on its own after a while of idleness." = "Model ağırlıklarını bellekten şimdi serbest bırakır ve RAM'i geri verir. Sonraki istek onları geri yükler ve daha yavaş çalışır, öneki tuttuğu SSD önbelleğinden yeniden okur. splash bir süre hareketsiz kalmanın ardından bunları kendiliğinden serbest bırakır.";
 "Two passes" = "İki geçiş";
 "Three passes" = "Üç geçiş";
 "No cap (default)" = "Sınır yok (varsayılan)";

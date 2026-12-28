@@ -199,4 +199,104 @@ final class StatusClientReleaseTests: XCTestCase {
         let result = await StatusClient.releaseMemory(port: port, timeout: 2)
         XCTAssertEqual(result, .error)
     }
+
+    // MARK: - setGpuShare (POST /v1/gpu-share, through the direct
+    //          loopback connection)
+
+    /// 200 → applied, 202 → deferred (the engine takes it after its
+    /// current command), and every refusal — 400 a share outside 50–100,
+    /// 401 unauthorized, 415 a wrong content type, 503 an engine that
+    /// isn't ready — → error.
+    func testSetGpuShareMapsStatusCodes() async throws {
+        let expectations: [(Int, StatusClient.GpuShareResult)] = [
+            (200, .applied),
+            (202, .deferred),
+            (400, .error),
+            (401, .error),
+            (415, .error),
+            (503, .error),
+        ]
+        for (code, expected) in expectations {
+            let port = freePort()
+            let server = try startTestServer(port: port, code: code)
+            guard waitUntilPortOpens(port) else {
+                server.terminate()
+                return XCTFail("test server did not start")
+            }
+            defer { server.terminate() }
+            let result = await StatusClient.setGpuShare(port: port, percent: 75, timeout: 3)
+            XCTAssertEqual(result, expected, "HTTP \(code) should map to \(expected)")
+        }
+    }
+
+    /// A port nothing listens on maps to error, not a hang.
+    func testSetGpuShareConnectionRefusedIsError() async {
+        let port = freePort()   // closed again by freePort's `defer`
+        let result = await StatusClient.setGpuShare(port: port, percent: 75, timeout: 2)
+        XCTAssertEqual(result, .error)
+    }
+
+    /// The request's shape: POST to /v1/gpu-share with a JSON body
+    /// carrying the share and an `application/json` content type — the
+    /// contract splash 1.8.1+ reads (a wrong content type is a 415).
+    func testSetGpuShareSendsAPostWithAJsonPercentBody() async throws {
+        let port = freePort()
+        let received = FileManager.default.temporaryDirectory
+            .appendingPathComponent("splashmb-gpushare-\(UUID().uuidString)")
+        let server = try startRecordingServer(port: port, record: received)
+        guard waitUntilPortOpens(port) else {
+            server.terminate()
+            return XCTFail("test server did not start")
+        }
+        defer {
+            server.terminate()
+            try? FileManager.default.removeItem(at: received)
+        }
+        let result = await StatusClient.setGpuShare(port: port, percent: 75, timeout: 3)
+        XCTAssertEqual(result, .applied, "the recording server answers 200")
+        let raw = try String(contentsOf: received, encoding: .utf8)
+        XCTAssertTrue(raw.hasPrefix("POST /v1/gpu-share HTTP/1.1"), raw)
+        // The content type is what splash 1.8.1+ reads (a wrong one is a
+        // 415); the recording server echoes the header's own casing, so
+        // the check is case-insensitive.
+        XCTAssertTrue(raw.lowercased().contains("content-type: application/json"), raw)
+        let body = raw.components(separatedBy: "\r\n\r\n").last ?? ""
+        // The body is JSON with exactly the share: no extra keys, and the
+        // number unquoted (splash reads it as an integer).
+        let parsed = try JSONSerialization.jsonObject(with: Data(body.utf8))
+        let dict = parsed as? [String: Any]
+        XCTAssertEqual(dict?.keys.sorted(), ["percent"])
+        XCTAssertEqual(dict?["percent"] as? Int, 75)
+    }
+
+    /// A loopback HTTP server answering every POST with 200 and writing
+    /// the request's raw bytes — request line, headers and body — to
+    /// `record`, so a test can assert what the client actually sent.
+    private func startRecordingServer(port: Int, record: URL) throws -> Process {
+        let script = """
+        import http.server, sys
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(n) if n else b""
+                with open(sys.argv[2], "wb") as f:
+                    f.write(self.requestline.encode() + b"\\r\\n")
+                    for k, v in self.headers.items():
+                        f.write(("%s: %s\\r\\n" % (k, v)).encode())
+                    f.write(b"\\r\\n")
+                    f.write(body)
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"ok")
+            def log_message(self, *args): pass
+        http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+        """
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        p.arguments = ["-c", script, String(port), record.path]
+        p.environment = ProcessInfo.processInfo.environment
+        try p.run()
+        return p
+    }
 }

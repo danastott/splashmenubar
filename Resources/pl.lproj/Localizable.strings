@@ -680,6 +680,18 @@
 "Prompt step time %@" = "Czas kroku promptu %@";
 "--decode-gap (splash 1.9.0+): prompt step time in milliseconds (default 500, 1 to 30,000) — how long each step of a new prompt takes while other answers generate, and the longest each generation step between them may take, so their output pauses for about one of each. Lower keeps the output of other answers smoother but slows prompt processing; higher the reverse. Blank = the server's 500 ms default; an older splash omits the flag." = "--decode-gap (splash 1.9.0+): czas kroku promptu w milisekundach (domyślnie 500, od 1 do 30 000) — jak długo trwa każdy krok nowego promptu, gdy inne odpowiedzi są generowane, i najdłuższy czas, jaki może trwać krok generowania między nimi, więc wyjście tych odpowiedzi pauzuje na mniej więcej jeden krok promptu i jeden krok generowania. Niższa wartość sprawia, że wyjście innych odpowiedzi jest płynniejsze, ale spowalnia przetwarzanie promptów; wyższa — odwrotnie. Puste = domyślne 500 ms serwera; starsza wersja splash pomija flagę.";
 "Memory fits (splash 1.9.0+): how many requests the model's memory runs at once at each of those typical prompt contexts — fewer than the %lld the concurrency limit allows, so the rest wait for memory. To fit more at once, use State format bf16, a smaller Max context, or Language only (Settings)." = "Pamięć mieści (splash 1.9.0+): ile żądań pamięć modelu obsługuje naraz przy każdym z tych typowych kontekstów promptu — mniej niż %lld, ile pozwala limit współbieżności, więc reszta czeka na pamięć. Aby zmieścić więcej naraz, użyj Format stanu bf16, mniejszego Maks. kontekstu lub Tylko język (Ustawienia).";
+"Free memory now" = "Zwolnij pamięć teraz";
+"Released the weights from memory." = "Wagi zwolniono z pamięci.";
+"A request is running; the weights stay in memory." = "Trwa żądanie; wagi zostają w pamięci.";
+"Couldn't release the weights." = "Nie udało się zwolnić wag.";
+"The server refused the new Energy mode." = "Serwer odrzucił nowy tryb energetyczny.";
+"Set the Loop adapter to %@?" = "Ustawić adapter pętli na %@?";
+"Loop adapter set to %@" = "Adapter pętli ustawiony na %@";
+"Set the Thinking budget to %@?" = "Ustawić budget myślenia na %@?";
+"Thinking budget set to %@" = "Budget myślenia ustawiony na %@";
+"--loop-adapter: runs Qwen4-35B-A3B looped, its middle layers running again for each token. Click to change it — the server restarts with the pick; Custom… opens Settings." = "--loop-adapter: uruchamia Qwen4-35B-A3B w pętli, a jego warstwy środkowe wykonują się ponownie przy każdym tokenie. Kliknij, aby zmienić — serwer uruchomi się ponownie z wyborem; Własny… otwiera ustawienia.";
+"--thinking-token-budget (splash 1.7.2+): the most thinking tokens a request may spend before splash closes its thinking. Click to change it — the server restarts with the pick; Custom… opens Settings." = "--thinking-token-budget (splash 1.7.2+): największa liczba tokenów myślenia, jakie żądanie może wydać, zanim splash zamknie swoje myślenie. Kliknij, aby zmienić — serwer uruchomi się ponownie z wyborem; Własny… otwiera ustawienia.";
+"Release the model weights from memory now, to give the RAM back. The next request restores them and is slower, reading the prefix back from the SSD cache where it holds it. splash releases them on its own after a while of idleness." = "Zwalnia wagi modelu z pamięci teraz, aby oddać RAM. Następne żądanie przywraca je i jest wolniejsze, bo odczytuje prefiks ponownie z pamięci podręcznej SSD, gdzie jest zachowany. splash zwalnia je samo po chwili bezczynności.";
 "Two passes" = "Dwa przejścia";
 "Three passes" = "Trzy przejścia";
 "No cap (default)" = "Bez limitu (domyślnie)";

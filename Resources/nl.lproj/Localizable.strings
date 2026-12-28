@@ -680,6 +680,18 @@
 "Prompt step time %@" = "Promptstaptijd %@";
 "--decode-gap (splash 1.9.0+): prompt step time in milliseconds (default 500, 1 to 30,000) — how long each step of a new prompt takes while other answers generate, and the longest each generation step between them may take, so their output pauses for about one of each. Lower keeps the output of other answers smoother but slows prompt processing; higher the reverse. Blank = the server's 500 ms default; an older splash omits the flag." = "--decode-gap (splash 1.9.0+): promptstaptijd in milliseconden (standaard 500, van 1 tot 30.000) — hoe lang elke stap van een nieuwe prompt duurt terwijl andere antwoorden worden gegenereerd, en hoe lang elke generatiestap ertussen maximaal mag duren, zodat hun output een pauze van ongeveer één van elk houdt. Lager houdt de output van andere antwoorden soepeler, maar vertraagt promptverwerking; hoger het omgekeerde. Leeg = de serverstandaard van 500 ms; een oudere splash laat de flag weg.";
 "Memory fits (splash 1.9.0+): how many requests the model's memory runs at once at each of those typical prompt contexts — fewer than the %lld the concurrency limit allows, so the rest wait for memory. To fit more at once, use State format bf16, a smaller Max context, or Language only (Settings)." = "Past in het geheugen (splash 1.9.0+): hoeveel verzoeken tegelijk in het geheugen van het model passen bij elk van deze typische promptcontexten — minder dan de %lld die de concurrentielimiet toestaat, dus wacht de rest op geheugen. Om er meer tegelijk te laten passen, gebruik Staatformaat bf16, een kleinere Max. context of Alleen taal (Instellingen).";
+"Free memory now" = "Geheugen nu vrijgeven";
+"Released the weights from memory." = "Gewichten uit het geheugen vrijgegeven.";
+"A request is running; the weights stay in memory." = "Er draait een aanvraag; de gewichten blijven in het geheugen.";
+"Couldn't release the weights." = "Gewichten konden niet worden vrijgegeven.";
+"The server refused the new Energy mode." = "De server wees de nieuwe energiemodus af.";
+"Set the Loop adapter to %@?" = "Loop-adapter instellen op %@?";
+"Loop adapter set to %@" = "Loop-adapter ingesteld op %@";
+"Set the Thinking budget to %@?" = "Denkbudget instellen op %@?";
+"Thinking budget set to %@" = "Denkbudget ingesteld op %@";
+"--loop-adapter: runs Qwen4-35B-A3B looped, its middle layers running again for each token. Click to change it — the server restarts with the pick; Custom… opens Settings." = "--loop-adapter: voert Qwen4-35B-A3B in een lus uit, waarbij de middelste lagen per token opnieuw draaien. Klik om te wijzigen — de server start met de keuze opnieuw op; Eigen… opent de instellingen.";
+"--thinking-token-budget (splash 1.7.2+): the most thinking tokens a request may spend before splash closes its thinking. Click to change it — the server restarts with the pick; Custom… opens Settings." = "--thinking-token-budget (splash 1.7.2+): het hoogste aantal denktokens dat een aanvraag mag besteden voordat splash haar denken sluit. Klik om te wijzigen — de server start met de keuze opnieuw op; Eigen… opent de instellingen.";
+"Release the model weights from memory now, to give the RAM back. The next request restores them and is slower, reading the prefix back from the SSD cache where it holds it. splash releases them on its own after a while of idleness." = "Geeft de modelgewichten nu uit het geheugen vrij, om de RAM terug te geven. De volgende aanvraag stelt ze weer in en is langzamer, omdat de prefix uit de SSD-cache wordt teruggelezen waar ze ligt. splash geeft ze na een tijdje inactiviteit vanzelf vrij.";
 "Two passes" = "Twee doorgangen";
 "Three passes" = "Drie doorgangen";
 "No cap (default)" = "Geen limiet (standaard)";

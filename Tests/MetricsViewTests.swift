@@ -190,28 +190,223 @@ final class MetricsViewTests: XCTestCase {
         XCTAssertFalse(store.appUpdateAvailable, "already newer")
     }
 
-    // MARK: - Server-reported diagnostics (splash 1.8.1+)
+    // MARK: - Flyout quick changes (Energy mode, Free memory, Loop
+    //          adapter, Thinking budget)
 
-    func testGpuShareRowOnlyWhileTheServerReportsAShareBelow100() {
+    /// The Energy mode row is a control now, so it shows at 100% too —
+    /// only a server that reports no share at all hides it. The value is
+    /// the server's share read the way Settings' picker reads it.
+    func testEnergyModeRowShowsWheneverTheServerReportsAShare() {
         // No report: splash older than 1.8.1, or a poll that omits the block.
-        XCTAssertNil(MetricsView.gpuShareRow(percent: nil, pausedMs: nil))
-        XCTAssertNil(MetricsView.gpuShareRow(percent: nil, pausedMs: 5000))
-        // 100 is the server's default — full tilt, nothing to report.
-        XCTAssertNil(MetricsView.gpuShareRow(percent: 100, pausedMs: nil))
-        XCTAssertNil(MetricsView.gpuShareRow(percent: 100, pausedMs: 5000))
-        XCTAssertEqual(MetricsView.gpuShareRow(percent: 75, pausedMs: nil)?.value, "75%")
-        XCTAssertEqual(MetricsView.gpuShareRow(percent: 50, pausedMs: nil)?.value, "50%")
+        XCTAssertNil(MetricsView.energyModeRow(percent: nil, pausedMs: nil))
+        XCTAssertNil(MetricsView.energyModeRow(percent: nil, pausedMs: 5000))
+        // 100 is the server's default, and a share the row can offer.
+        XCTAssertEqual(MetricsView.energyModeRow(percent: 100, pausedMs: nil)?.value,
+                       MetricsView.energyModeLabel(100))
+        XCTAssertEqual(MetricsView.energyModeLabel(100), "High Performance (100%)")
+        XCTAssertEqual(MetricsView.energyModeLabel(75), "Balanced (75%)")
+        XCTAssertEqual(MetricsView.energyModeLabel(50), "Power Saver (50%)")
+        // A share the picker doesn't offer reads as its own percentage.
+        XCTAssertEqual(MetricsView.energyModeRow(percent: 60, pausedMs: nil)?.value, "60%")
+        XCTAssertEqual(MetricsView.energyModeLabel(60), "60%")
     }
 
-    func testGpuShareTooltipAddsTheHumanizedPausedTime() {
-        let plain = MetricsView.gpuShareRow(percent: 75, pausedMs: nil)!
-        let paused = MetricsView.gpuShareRow(percent: 75, pausedMs: 75_000)!
-        XCTAssertEqual(paused.value, "75%")
+    /// The row keeps the old GPU share row's tooltip: the base sentence,
+    /// plus the humanized paused time when the server is below 100% and
+    /// reports the paused time.
+    func testEnergyModeTooltipAddsTheHumanizedPausedTime() {
+        let plain = MetricsView.energyModeRow(percent: 75, pausedMs: nil)!
+        let paused = MetricsView.energyModeRow(percent: 75, pausedMs: 75_000)!
+        XCTAssertEqual(paused.value, MetricsView.energyModeLabel(75))
         // The base sentence, then the paused time as its own sentence —
         // 75 s formats as "1m 15s", locale-independent.
         XCTAssertTrue(paused.help.hasPrefix(plain.help))
         XCTAssertTrue(paused.help.hasSuffix(" Paused 1m 15s since start."))
+        // At full tilt there is nothing paused to owe: no extra sentence.
+        let full = MetricsView.energyModeRow(percent: 100, pausedMs: 75_000)!
+        XCTAssertEqual(full.help, plain.help)
     }
+
+    /// The Energy mode menu's rows: the three presets Settings offers, in
+    /// the picker's order. A share that is none of them gets a row of its
+    /// own (so the checkmark lands somewhere true); a nil share — a
+    /// server reporting no block — gets no checkmark anywhere.
+    func testEnergyModeChoicesCheckTheCurrentShare() {
+        func labels(_ current: Int?) -> [String] {
+            MetricsView.energyModeChoices(current: current).map(\.label)
+        }
+        let presets = labels(100)
+        XCTAssertEqual(presets.count, 3)
+        XCTAssertEqual(presets, [MetricsView.energyModeLabel(100),
+                                 MetricsView.energyModeLabel(75),
+                                 MetricsView.energyModeLabel(50)])
+        // A non-preset share is offered as its own row, first.
+        let odd = MetricsView.energyModeChoices(current: 60)
+        XCTAssertEqual(odd.count, 4)
+        XCTAssertEqual(odd.first?.percent, 60)
+        XCTAssertEqual(odd.first?.label, "60%")
+        // Percentages, so the checkmark can be matched on a value.
+        XCTAssertEqual(MetricsView.energyModeChoices(current: 75).map(\.percent), [100, 75, 50])
+        // A nil share offers the presets with no row standing for it.
+        XCTAssertEqual(MetricsView.energyModeChoices(current: nil).map(\.percent), [100, 75, 50])
+    }
+
+    /// Picking the share the server already runs changes nothing; picking
+    /// any other — including the config's own value while the server runs
+    /// something else — must be sent.
+    func testEnergyModeIsCurrentFollowsTheServerWhileItRuns() {
+        // Server up at 75 while the config says default (an adopted or
+        // hand-started server): 100 is a real change, 75 is not.
+        XCTAssertFalse(MetricsView.energyModeIsCurrent(100, serverShare: 75, configShare: nil, running: true))
+        XCTAssertTrue(MetricsView.energyModeIsCurrent(75, serverShare: 75, configShare: nil, running: true))
+        // The server reports nothing: fall back to the config's share.
+        XCTAssertTrue(MetricsView.energyModeIsCurrent(100, serverShare: nil, configShare: nil, running: true))
+        XCTAssertFalse(MetricsView.energyModeIsCurrent(50, serverShare: nil, configShare: 75, running: true))
+        // No server: only what the next Start would use counts.
+        XCTAssertTrue(MetricsView.energyModeIsCurrent(100, serverShare: 75, configShare: nil, running: false))
+        XCTAssertFalse(MetricsView.energyModeIsCurrent(50, serverShare: 100, configShare: 75, running: false))
+        XCTAssertTrue(MetricsView.energyModeIsCurrent(75, serverShare: nil, configShare: 75, running: false))
+    }
+
+    /// The persisted Energy mode: the picked share lands on `gpuShare`,
+    /// and 100 — the server's own default — clears it, which is what
+    /// Settings' "Server default" writes and what the start then omits.
+    func testConfigWithEnergyModeSetsOrClearsGpuShare() {
+        let base = SplashConfig.default
+        XCTAssertNil(base.gpuShare)
+        XCTAssertEqual(MetricsView.configWithEnergyMode(base, percent: 75).gpuShare, 75)
+        XCTAssertEqual(MetricsView.configWithEnergyMode(base, percent: 50).gpuShare, 50)
+        XCTAssertNil(MetricsView.configWithEnergyMode(base, percent: 100).gpuShare)
+        // A config already holding a share is overwritten, not added to.
+        var preset = base
+        preset.gpuShare = 50
+        XCTAssertNil(MetricsView.configWithEnergyMode(preset, percent: 100).gpuShare)
+        XCTAssertEqual(MetricsView.configWithEnergyMode(preset, percent: 75).gpuShare, 75)
+    }
+
+    /// The Loop adapter menu's rows: Off and the two published adapters,
+    /// plus "Custom…" only when the stored value is neither.
+    func testLoopAdapterChoicesOfferCustomOnlyForACustomValue() {
+        func choices(_ stored: String?) -> [SettingsModel.LoopAdapterChoice] {
+            MetricsView.loopAdapterChoices(current: stored).map(\.choice)
+        }
+        XCTAssertEqual(choices(nil), [.off, .two, .three])
+        XCTAssertEqual(choices(""), [.off, .two, .three])
+        XCTAssertEqual(choices(SettingsModel.LoopAdapterChoice.twoPasses), [.off, .two, .three])
+        XCTAssertEqual(choices(SettingsModel.LoopAdapterChoice.threePasses), [.off, .two, .three])
+        XCTAssertEqual(choices("/tmp/my-adapter"), [.off, .two, .three, .custom])
+        // The labels are the picker's own strings.
+        XCTAssertEqual(MetricsView.loopAdapterChoices(current: nil).map(\.label),
+                       ["Off (default)", "Two passes", "Three passes"])
+    }
+
+    /// The Thinking budget menu's rows: No cap and the three presets,
+    /// plus "Custom…" only when the stored budget is another count. The
+    /// preset rows carry the "%@ tokens" key with the count grouped.
+    func testThinkingBudgetChoicesOfferCustomOnlyForANonPresetBudget() {
+        func choices(_ stored: Int?) -> [SettingsModel.ThinkingBudgetChoice] {
+            MetricsView.thinkingBudgetChoices(current: stored).map(\.choice)
+        }
+        XCTAssertEqual(choices(nil), [.noCap, .k1024, .k4096, .k16384])
+        XCTAssertEqual(choices(4096), [.noCap, .k1024, .k4096, .k16384])
+        XCTAssertEqual(choices(8192), [.noCap, .k1024, .k4096, .k16384, .custom])
+        // The first row is No cap; the preset rows read "1,024 tokens" and
+        // friends — the grouped count in this locale's digits, then the
+        // translated word.
+        let rows = MetricsView.thinkingBudgetChoices(current: nil)
+        XCTAssertEqual(rows.count, 4)
+        XCTAssertEqual(rows.first?.label, "No cap (default)")
+        for (row, choice) in zip(rows.dropFirst(), SettingsModel.ThinkingBudgetChoice.offered) {
+            let count = SettingsModel.ThinkingBudgetChoice.budget(of: choice)
+            let grouped = NumberFormatter.localizedString(from: NSNumber(value: count),
+                                                          number: .decimal)
+            XCTAssertEqual(row.label, String(format: String(localized: "%@ tokens"), grouped))
+        }
+    }
+
+    /// The persisted Loop adapter and Thinking budget: the picked preset
+    /// writes its stored value, Off / No cap clear the field.
+    func testConfigWithLoopAdapterAndThinkingBudget() {
+        let base = SplashConfig.default
+        XCTAssertNil(base.loopAdapter)
+        XCTAssertNil(base.thinkingTokenBudget)
+        XCTAssertEqual(MetricsView.configWithLoopAdapter(base, choice: .two)
+            .loopAdapter, SettingsModel.LoopAdapterChoice.twoPasses)
+        XCTAssertEqual(MetricsView.configWithLoopAdapter(base, choice: .three)
+            .loopAdapter, SettingsModel.LoopAdapterChoice.threePasses)
+        XCTAssertNil(MetricsView.configWithLoopAdapter(base, choice: .off).loopAdapter)
+        XCTAssertEqual(MetricsView.configWithThinkingBudget(base, choice: .k4096)
+            .thinkingTokenBudget, 4096)
+        XCTAssertNil(MetricsView.configWithThinkingBudget(base, choice: .noCap)
+            .thinkingTokenBudget)
+        // A config already holding a value is overwritten, not added to.
+        var preset = base
+        preset.loopAdapter = SettingsModel.LoopAdapterChoice.threePasses
+        XCTAssertNil(MetricsView.configWithLoopAdapter(preset, choice: .off).loopAdapter)
+    }
+
+    /// The Loop adapter row belongs to Qwen4-35B-A3B only — the same rule
+    /// Settings' picker is disabled by, and the rule splash's own start
+    /// enforces. Any other model, and no model at all, hides it.
+    func testLoopAdapterRowIsQwen4Only() {
+        XCTAssertTrue(MetricsView.showsLoopAdapter(model: "incoai/Qwen4-35B-A3B-4bit"))
+        XCTAssertTrue(MetricsView.showsLoopAdapter(model: "QWEN4-35B-A3B-GGUF"))
+        XCTAssertFalse(MetricsView.showsLoopAdapter(model: "incoai/Qwen3.8-Flash-Next"))
+        XCTAssertFalse(MetricsView.showsLoopAdapter(model: "meta-models/Muse-Glimmer-1.5-30B"))
+        XCTAssertFalse(MetricsView.showsLoopAdapter(model: nil))
+        XCTAssertFalse(MetricsView.showsLoopAdapter(model: ""))
+    }
+
+    /// The Thinking budget row needs a server that knows the flag:
+    /// `SplashConfig.thinkingTokenBudgetGate` or newer. Nil (not yet
+    /// resolved) and older versions hide it rather than offer a change
+    /// the start would drop.
+    func testThinkingBudgetRowIsVersionGated() {
+        XCTAssertTrue(MetricsView.showsThinkingBudget(serverVersion: "1.7.2"))
+        XCTAssertTrue(MetricsView.showsThinkingBudget(serverVersion: "1.8.1"))
+        XCTAssertTrue(MetricsView.showsThinkingBudget(serverVersion: "1.10.0"))
+        XCTAssertFalse(MetricsView.showsThinkingBudget(serverVersion: "1.7.1"))
+        XCTAssertFalse(MetricsView.showsThinkingBudget(serverVersion: "1.6.9"))
+        XCTAssertFalse(MetricsView.showsThinkingBudget(serverVersion: nil))
+        XCTAssertFalse(MetricsView.showsThinkingBudget(serverVersion: "unknown"))
+    }
+
+    /// The "Free memory now" button shows only while the server is up and
+    /// answering and its weights are loaded: already released or on their
+    /// way back, there is nothing to release.
+    func testReleaseMemoryRowOnlyWhileReadyAndLoaded() {
+        XCTAssertTrue(MetricsView.showsReleaseMemory(running: true, endpointReady: true,
+                                                     weightsReleased: false,
+                                                     weightsRestoring: false))
+        XCTAssertFalse(MetricsView.showsReleaseMemory(running: false, endpointReady: true,
+                                                      weightsReleased: false,
+                                                      weightsRestoring: false))
+        XCTAssertFalse(MetricsView.showsReleaseMemory(running: true, endpointReady: false,
+                                                      weightsReleased: false,
+                                                      weightsRestoring: false))
+        XCTAssertFalse(MetricsView.showsReleaseMemory(running: true, endpointReady: true,
+                                                      weightsReleased: true,
+                                                      weightsRestoring: false))
+        XCTAssertFalse(MetricsView.showsReleaseMemory(running: true, endpointReady: true,
+                                                      weightsReleased: false,
+                                                      weightsRestoring: true))
+    }
+
+    /// The release outcome's inline text: released, busy (a request is
+    /// running) and couldn't release each say their own thing.
+    func testReleaseOutcomeText() {
+        let released = MetricsView.releaseOutcomeText(.released)
+        let busy = MetricsView.releaseOutcomeText(.busy)
+        let error = MetricsView.releaseOutcomeText(.error)
+        XCTAssertNotNil(released)
+        XCTAssertNotNil(busy)
+        XCTAssertNotNil(error)
+        XCTAssertNotEqual(released, busy)
+        XCTAssertNotEqual(busy, error)
+        XCTAssertNotEqual(released, error)
+    }
+
+    // MARK: - Server-reported diagnostics (splash 1.8.1+)
 
     func testStrictThinkingRowOnlyForReportedAutoAndOn() {
         XCTAssertNil(MetricsView.strictThinkingRow(mode: nil))
