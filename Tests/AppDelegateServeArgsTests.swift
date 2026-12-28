@@ -121,6 +121,31 @@ final class AppDelegateServeArgsTests: XCTestCase {
         XCTAssertFalse(AppDelegate.serveArgumentsChangedBeyondRevision(
             lora.serveArguments(launchVersion: nil),
             base.serveArguments(launchVersion: nil)))
+
+        // --thinking-token-budget (splash 1.7.2+): the flag only passes on
+        // the versions that know it, so a change reads as one there and as
+        // nothing on an older or unknown version.
+        var budget = base
+        budget.thinkingTokenBudget = 8192
+        XCTAssertTrue(AppDelegate.serveArgumentsChangedBeyondRevision(
+            budget.serveArguments(launchVersion: "1.7.2"),
+            base.serveArguments(launchVersion: "1.7.2")))
+        XCTAssertTrue(AppDelegate.serveArgumentsChangedBeyondRevision(
+            budget.serveArguments(launchVersion: "1.9.3"),
+            base.serveArguments(launchVersion: "1.9.3")))
+        XCTAssertFalse(AppDelegate.serveArgumentsChangedBeyondRevision(
+            budget.serveArguments(launchVersion: "1.7.1"),
+            base.serveArguments(launchVersion: "1.7.1")))
+        XCTAssertFalse(AppDelegate.serveArgumentsChangedBeyondRevision(
+            budget.serveArguments(launchVersion: nil),
+            base.serveArguments(launchVersion: nil)))
+        // 0 and a negative mean no cap, which nil already says: no flag, so
+        // no change either.
+        var zero = base
+        zero.thinkingTokenBudget = 0
+        XCTAssertFalse(AppDelegate.serveArgumentsChangedBeyondRevision(
+            zero.serveArguments(launchVersion: "1.9.3"),
+            base.serveArguments(launchVersion: "1.9.3")))
     }
 
     // MARK: - Deferred gated-flag re-evaluation

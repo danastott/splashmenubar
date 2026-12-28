@@ -70,6 +70,41 @@ final class SplashParserTests: XCTestCase {
         XCTAssertEqual(tps, 47.7, accuracy: 0.001)
     }
 
+    /// splash 1.9.3 prefixes lines with "YYYY-MM-DD HH:MM:SS " instead of
+    /// "HH:MM:SS ". The parser strips either, so the event an old-format
+    /// line yields is the event a new-format one yields. A request's own
+    /// timestamp comes from the prefix's clock, so it stays out of the
+    /// comparison — the testDoneLineParsesTimestamp cases cover the clock.
+    func test193TimestampedLinesMatchTheOldFormat() {
+        // splash 1.9.3's own test fake prints these two strings; the last
+        // two are kinds the parser matches by prefix.
+        let pairs: [(old: String, new: String)] = [
+            ("23:59:59 Started \u{B7} request 1 \u{B7} input 13 \u{B7} cached 0",
+             "2026-12-25 23:59:59 Started \u{B7} request 1 \u{B7} input 13 \u{B7} cached 0"),
+            ("23:59:59 Done \u{B7} request 1 \u{B7} input 13 \u{B7} cached 0 \u{B7} output 1"
+                + " \u{B7} TTFT 0.4s \u{B7} 2.5 tok/s",
+             "2026-12-25 23:59:59 Done \u{B7} request 1 \u{B7} input 13 \u{B7} cached 0"
+                + " \u{B7} output 1 \u{B7} TTFT 0.4s \u{B7} 2.5 tok/s"),
+            ("12:00:00 Thermal state: nominal \u{2192} fair",
+             "2026-12-25 12:00:00 Thermal state: nominal \u{2192} fair"),
+            ("12:00:00 Weights loaded in 3.08 s.",
+             "2026-12-25 12:00:00 Weights loaded in 3.08 s."),
+        ]
+        /// A request's parsed payload; the timestamp is left out, since it
+        /// comes from the prefix's clock.
+        func payload(_ event: SplashEvent) -> String {
+            guard case let .request(r) = event else { return "\(event)" }
+            return "\(r.isStarted) \(r.requestID ?? -1) \(r.input ?? -1)"
+                + " \(r.cached ?? -1) \(r.output ?? -1)"
+                + " \(r.ttftSeconds ?? -1) \(r.tokensPerSecond ?? -1)"
+        }
+        for pair in pairs {
+            XCTAssertEqual(payload(SplashParser.parse(pair.old)),
+                           payload(SplashParser.parse(pair.new)),
+                           "\(pair.old) vs \(pair.new)")
+        }
+    }
+
     func testFetchingLine() {
         guard case let .fetching(repo, files, bytes?) = SplashParser.parse(
             "Fetching 3 file(s), 16.50 GB, from owner/repo@abc123; using xet") else {

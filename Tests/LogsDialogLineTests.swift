@@ -4,7 +4,7 @@ import XCTest
 /// The Logs dialog's server-channel seam: `LogsDialogView.LogLine.
 /// serverLine(id:raw:)` classifies one raw buffer line (timestamp prefix
 /// intact) into the display line the dialog renders, and `LogTimestamp`
-/// owns the "HH:MM:SS " prefix regex the store (crash lines,
+/// owns the timestamp-prefix regex the store (crash lines,
 /// lastOutputLine) and the dialog (render, export) both go through.
 final class LogsDialogLineTests: XCTestCase {
 
@@ -38,6 +38,45 @@ final class LogsDialogLineTests: XCTestCase {
         XCTAssertNil(LogTimestamp.split("hello").time)
         XCTAssertNil(LogTimestamp.split("12:34:56hello").time)
         XCTAssertEqual(LogTimestamp.split("12:34:56hello").text, "12:34:56hello")
+    }
+
+    /// splash 1.9.3 prefixes lines with "YYYY-MM-DD HH:MM:SS "; the date
+    /// is dropped so the Time column keeps showing the clock, and both
+    /// formats strip through the one pattern.
+    func testLogTimestampSplitDropsThe193Date() {
+        XCTAssertEqual(LogTimestamp.split("2026-12-25 23:59:59 Done · request 1").time,
+                       "23:59:59")
+        XCTAssertEqual(LogTimestamp.split("2026-12-25 23:59:59 Done · request 1").text,
+                       "Done · request 1")
+        // The clock-only form is unchanged.
+        XCTAssertEqual(LogTimestamp.split("23:59:59 Done · request 1").time, "23:59:59")
+        XCTAssertEqual(LogTimestamp.split("23:59:59 Done · request 1").text,
+                       "Done · request 1")
+    }
+
+    /// A date with no clock, a clock with no separating space, and a
+    /// date-shaped pair later in the line are not a leading timestamp.
+    func testLogTimestampSplitRejectsPartialTimestamps() {
+        for line in ["2026-12-25 hello", "2026-12-25 23:59:59hello", "12:34:56hello",
+                     "Done · 2026-12-25 23:59:59", "started 12:34:56 ago"] {
+            XCTAssertNil(LogTimestamp.split(line).time, "\(line) is not a prefix")
+            XCTAssertEqual(LogTimestamp.split(line).text, line)
+        }
+    }
+
+    /// The dialog's data path on a splash 1.9.3 line: the Time column
+    /// shows the clock, the row carries the stripped text, and the
+    /// request classification still fires.
+    func testServerLineOn193RequestLine() {
+        let line = LogsDialogView.LogLine.serverLine(
+            id: 9,
+            raw: "2026-12-25 23:59:59 Done \u{B7} request 1 \u{B7} input 13 \u{B7} cached 0 "
+                + "\u{B7} output 1 \u{B7} TTFT 0.4s \u{B7} 2.5 tok/s")
+        XCTAssertEqual(line.time, "23:59:59")
+        XCTAssertEqual(line.text,
+                       "Done \u{B7} request 1 \u{B7} input 13 \u{B7} cached 0 "
+                           + "\u{B7} output 1 \u{B7} TTFT 0.4s \u{B7} 2.5 tok/s")
+        XCTAssertTrue(line.isRequest)
     }
 
     func testStoreKeepsServerLinesRawWithTimestamps() {

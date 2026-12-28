@@ -626,6 +626,33 @@ final class MetricsStoreTests: XCTestCase {
         }
     }
 
+    /// splash 1.9.3 prefixes lines with "YYYY-MM-DD HH:MM:SS ": the
+    /// request is recorded with the same numbers the clock-only line
+    /// gives, through the same ingest path.
+    func testHandle193TimestampedDoneLineRecordsTheRequest() {
+        withIsolatedStats {
+            let store = makeStore()
+            var finished: [RequestMetrics] = []
+            let sub = store.requestFinished.sink { finished.append($0) }
+            defer { sub.cancel() }
+            store.handle(line: "2026-12-25 23:59:59 Started \u{B7} request 1 \u{B7} input 13 \u{B7} cached 0")
+            store.handle(line: "2026-12-25 23:59:59 Done \u{B7} request 1 \u{B7} input 13"
+                + " \u{B7} cached 0 \u{B7} output 1 \u{B7} TTFT 0.4s \u{B7} 2.5 tok/s")
+
+            XCTAssertEqual(finished.count, 1)
+            XCTAssertEqual(finished[0].requestID, 1)
+            XCTAssertEqual(finished[0].input, 13)
+            XCTAssertEqual(finished[0].output, 1)
+            XCTAssertEqual(finished[0].ttftSeconds ?? -1, 0.4, accuracy: 0.001)
+            XCTAssertEqual(finished[0].tokensPerSecond ?? -1, 2.5, accuracy: 0.001)
+
+            let recorded = store.requests.last { !$0.isStarted }
+            XCTAssertEqual(recorded?.requestID, 1)
+            XCTAssertEqual(recorded?.ttftSeconds ?? -1, 0.4, accuracy: 0.001)
+            XCTAssertEqual(recorded?.tokensPerSecond ?? -1, 2.5, accuracy: 0.001)
+        }
+    }
+
     func testRetryLineMarksStartedAndFinishedRequest() {
         withIsolatedStats {
             let store = makeStore()

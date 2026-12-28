@@ -314,4 +314,143 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(m.decodeGap, "")
         XCTAssertNil(m.asConfig.decodeGap)
     }
+
+    /// The Loop adapter picker's choice is derived from the stored string, so
+    /// a config an older app wrote — or a hand-edited one — opens on the row
+    /// it means, and picking a row writes the string `--loop-adapter` takes.
+    func testLoopAdapterChoiceDeriveAndApply() {
+        // Blank is Off; either published adapter is its preset.
+        XCTAssertEqual(SettingsModel.LoopAdapterChoice.derive(""), .off)
+        XCTAssertEqual(SettingsModel.LoopAdapterChoice.derive("   "), .off)
+        XCTAssertEqual(SettingsModel.LoopAdapterChoice.derive(
+            SettingsModel.LoopAdapterChoice.twoPasses), .two)
+        XCTAssertEqual(SettingsModel.LoopAdapterChoice.derive(
+            SettingsModel.LoopAdapterChoice.threePasses), .three)
+        // Anything else is Custom, text and all.
+        XCTAssertEqual(SettingsModel.LoopAdapterChoice.derive("/tmp/loop"), .custom)
+        XCTAssertEqual(SettingsModel.LoopAdapterChoice.derive("OWNER/REPO:FOLDER"), .custom)
+        XCTAssertEqual(SettingsModel.LoopAdapterChoice.derive(
+            "OWNER/REPO:mlx/default_t4"), .custom)
+
+        // Each choice writes the value the flag takes: Off clears it, the
+        // presets write their published path, Custom keeps the field's text.
+        XCTAssertNil(SettingsModel.LoopAdapterChoice.off.storedValue("/tmp/loop"))
+        XCTAssertEqual(SettingsModel.LoopAdapterChoice.two.storedValue(""),
+                       SettingsModel.LoopAdapterChoice.twoPasses)
+        XCTAssertEqual(SettingsModel.LoopAdapterChoice.three.storedValue(""),
+                       SettingsModel.LoopAdapterChoice.threePasses)
+        XCTAssertEqual(SettingsModel.LoopAdapterChoice.custom.storedValue("  /tmp/l  "),
+                       "/tmp/l")
+        XCTAssertNil(SettingsModel.LoopAdapterChoice.custom.storedValue("   "))
+
+        // A stored config opens on the right row and lands back on the same
+        // string; choosing Custom keeps what was typed rather than wiping it,
+        // and Custom -> preset -> Custom comes back with the text intact.
+        var c = SplashConfig.default
+        c.loopAdapter = "/tmp/loop"
+        let m = SettingsModel(config: c)
+        XCTAssertEqual(m.loopAdapterChoice, .custom)
+        XCTAssertEqual(m.loopAdapter, "/tmp/loop")
+        XCTAssertEqual(m.asConfig.loopAdapter, "/tmp/loop")
+        m.loopAdapterChoice = .three
+        XCTAssertEqual(m.asConfig.loopAdapter, SettingsModel.LoopAdapterChoice.threePasses)
+        m.loopAdapterChoice = .custom
+        XCTAssertEqual(m.loopAdapter, "/tmp/loop")
+        XCTAssertEqual(m.asConfig.loopAdapter, "/tmp/loop")
+        m.loopAdapterChoice = .off
+        XCTAssertNil(m.asConfig.loopAdapter)
+    }
+
+    /// The Loop adapter picker is for Qwen4-35B-A3B alone: on another model
+    /// the form disables it and says so, without touching the stored value.
+    func testLoopAdapterPickerIsQwen4Only() {
+        let qwen = SettingsModel(config: .default)
+        qwen.model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
+        XCTAssertTrue(SplashModels.takesNVFP4KV(qwen.modelID))
+        let other = SettingsModel(config: .default)
+        other.model = "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M"
+        XCTAssertFalse(SplashModels.takesNVFP4KV(other.modelID))
+        // The gating reads the model in the field, not a stored copy.
+        XCTAssertTrue(SplashModels.takesNVFP4KV(qwen.modelID))
+        XCTAssertFalse(SplashModels.takesNVFP4KV(other.modelID))
+    }
+
+    /// The Thinking budget picker derives from the stored count the same way:
+    /// nil is No cap, an offered count is its preset, and any other positive
+    /// count is Custom showing that count.
+    func testThinkingBudgetChoiceDeriveAndApply() {
+        XCTAssertEqual(SettingsModel.ThinkingBudgetChoice.derive(nil), .noCap)
+        XCTAssertEqual(SettingsModel.ThinkingBudgetChoice.derive(0), .noCap)
+        XCTAssertEqual(SettingsModel.ThinkingBudgetChoice.derive(-1), .noCap)
+        XCTAssertEqual(SettingsModel.ThinkingBudgetChoice.derive(1024), .k1024)
+        XCTAssertEqual(SettingsModel.ThinkingBudgetChoice.derive(4096), .k4096)
+        XCTAssertEqual(SettingsModel.ThinkingBudgetChoice.derive(16384), .k16384)
+        XCTAssertEqual(SettingsModel.ThinkingBudgetChoice.derive(8192), .custom)
+
+        XCTAssertNil(SettingsModel.ThinkingBudgetChoice.noCap.storedValue(8192))
+        XCTAssertEqual(SettingsModel.ThinkingBudgetChoice.k1024.storedValue(nil), 1024)
+        XCTAssertEqual(SettingsModel.ThinkingBudgetChoice.k4096.storedValue(nil), 4096)
+        XCTAssertEqual(SettingsModel.ThinkingBudgetChoice.k16384.storedValue(nil), 16384)
+        XCTAssertEqual(SettingsModel.ThinkingBudgetChoice.custom.storedValue(8192), 8192)
+        XCTAssertNil(SettingsModel.ThinkingBudgetChoice.custom.storedValue(nil))
+
+        // A saved budget opens in the field and on its row, and lands back on
+        // the same count; a hand-edited 8192 opens on Custom with it shown.
+        var c = SplashConfig.default
+        c.thinkingTokenBudget = 4096
+        let m = SettingsModel(config: c)
+        XCTAssertEqual(m.thinkingBudgetChoice, .k4096)
+        XCTAssertEqual(m.thinkingBudgetField, "4096")
+        XCTAssertEqual(m.asConfig.thinkingTokenBudget, 4096)
+        m.thinkingBudgetChoice = .custom
+        m.thinkingBudgetField = "8192"
+        XCTAssertEqual(m.asConfig.thinkingTokenBudget, 8192)
+        m.thinkingBudgetChoice = .noCap
+        XCTAssertNil(m.asConfig.thinkingTokenBudget)
+
+        var odd = SplashConfig.default
+        odd.thinkingTokenBudget = 8192
+        let o = SettingsModel(config: odd)
+        XCTAssertEqual(o.thinkingBudgetChoice, .custom)
+        XCTAssertEqual(o.thinkingBudgetField, "8192")
+        XCTAssertEqual(o.asConfig.thinkingTokenBudget, 8192)
+    }
+
+    /// The Thinking budget's Custom field validates like the Prompt step
+    /// time's: blank is the server's default (no cap), a positive whole
+    /// number carries through, and anything else blocks Save.
+    func testThinkingBudgetValidation() {
+        for good in ["", "  ", "1", "8192", " 4096 "] {
+            settings.thinkingBudgetChoice = .custom
+            settings.thinkingBudgetField = good
+            XCTAssertNil(settings.thinkingBudgetError,
+                         "expected no error for \(good.debugDescription)")
+        }
+        for bad in ["0", "-5", "abc", "2.5", "12 34"] {
+            settings.thinkingBudgetChoice = .custom
+            settings.thinkingBudgetField = bad
+            XCTAssertNotNil(settings.thinkingBudgetError,
+                            "expected an error for \(bad.debugDescription)")
+            XCTAssertFalse(settings.isValid,
+                           "Save must be blocked for \(bad.debugDescription)")
+        }
+        // A preset ignores what the Custom field holds — and so does Save:
+        // the field is hidden then, so what is left in it must not block it.
+        settings.thinkingBudgetChoice = .k1024
+        settings.thinkingBudgetField = "abc"
+        XCTAssertEqual(settings.asConfig.thinkingTokenBudget, 1024)
+        XCTAssertNil(settings.thinkingBudgetError,
+                     "a hidden Custom field must not show an error")
+        XCTAssertTrue(settings.isValid, "a hidden Custom field must not block Save")
+        settings.thinkingBudgetChoice = .noCap
+        XCTAssertNil(settings.thinkingBudgetError)
+        XCTAssertTrue(settings.isValid)
+        // Reset lands on the default: no cap, empty field.
+        settings.thinkingBudgetChoice = .custom
+        settings.thinkingBudgetField = "8192"
+        settings.resetToDefaults()
+        XCTAssertEqual(settings.thinkingBudgetChoice, .noCap)
+        XCTAssertEqual(settings.thinkingBudgetField, "")
+        XCTAssertNil(settings.asConfig.thinkingTokenBudget)
+    }
 }

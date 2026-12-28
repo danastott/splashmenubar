@@ -426,6 +426,46 @@ enum StatusClient {
         }
     }
 
+    /// The outcome of a `POST /v1/gpu-share` (splash 1.8.1+).
+    enum GpuShareResult: Equatable {
+        /// 200: the engine took the new share at once.
+        case applied
+        /// 202: the engine takes it once its current command finishes —
+        /// still accepted, just not in effect yet.
+        case deferred
+        /// Anything else: a connection failure, a share outside 50–100
+        /// (400), a bad content type (415), an engine that isn't ready
+        /// (503), a refusal (401), or a server that predates the endpoint.
+        case error
+    }
+
+    /// Ask the server to change the engine's GPU share live — no restart,
+    /// unlike the `--gpu-share` start flag. The body is
+    /// `{"percent": P}` with P in 50–100, sent as JSON. Maps the HTTP
+    /// answer: 200 → applied, 202 → deferred, anything else (including a
+    /// connection failure) → error.
+    static func setGpuShare(port: Int, percent: Int,
+                            timeout: TimeInterval = 5) async -> GpuShareResult {
+        guard let url = URL(string: "http://127.0.0.1:\(port)/v1/gpu-share"),
+              let body = try? JSONEncoder().encode(["percent": percent])
+        else { return .error }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        do {
+            let (_, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { return .error }
+            switch http.statusCode {
+            case 200: return .applied
+            case 202: return .deferred
+            default:  return .error
+            }
+        } catch {
+            return .error
+        }
+    }
+
     /// splash's /status always has an `instance` block naming the server's
     /// pid and port, and a `ready` flag.
     private static func isSplash(_ doc: StatusDoc, port: Int) -> Bool {
@@ -480,13 +520,43 @@ final class DirectLoopbackProtocol: URLProtocol {
         let path = rawPath + (url.query.map { "?\($0)" } ?? "")
         let timeout = request.timeoutInterval > 0 ? request.timeoutInterval : 5
         // Byte-identical to the old GET line when the caller set no
-        // method; a non-GET sends its body after the headers.
+        // method; a non-GET sends its body after the headers, with the
+        // content type and length a server needs to read it (a POST with
+        // neither is a 411/415 to anything that parses requests).
         let method = request.httpMethod ?? "GET"
-        let line = "\(method) \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nConnection: close\r\nAccept: */*\r\n\r\n"
-        let body = method == "GET" ? nil : request.httpBody
+        // The body reaches a URLProtocol as a stream, not `httpBody`
+        // (nil here): read it back out of the stream URLSession
+        // populated, or a POST goes out with no body at all.
+        let body = method == "GET" ? nil : Self.requestBody(request)
+        var head = "\(method) \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nConnection: close\r\nAccept: */*\r\n"
+        if let body {
+            head += "Content-Type: \(request.value(forHTTPHeaderField: "Content-Type") ?? "application/octet-stream")\r\n"
+            head += "Content-Length: \(body.count)\r\n"
+        }
+        let line = head + "\r\n"
         DispatchQueue.global(qos: .userInitiated).async {
             self.run(line: line, body: body, port: port, timeout: timeout, client: client)
         }
+    }
+
+    /// A POST's body: `httpBody` when the request carries one, else the
+    /// bytes of the stream URLSession hands a URLProtocol in its place
+    /// (the two are never both set). Nil for a request with no body.
+    private static func requestBody(_ request: URLRequest) -> Data? {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        let chunk = 16_384
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: chunk)
+        defer { buffer.deallocate() }
+        while stream.hasBytesAvailable {
+            let read = stream.read(buffer, maxLength: chunk)
+            guard read > 0 else { break }
+            data.append(buffer, count: read)
+        }
+        return data.isEmpty ? nil : data
     }
 
     private func run(line: String, body: Data?, port: Int, timeout: TimeInterval,

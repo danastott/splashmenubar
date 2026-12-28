@@ -161,7 +161,15 @@ struct SplashConfig: Codable, Equatable {
     var weights: String?                // --weights: "auto" (nil = original)
     var shutdownTimeout: Int?           // --shutdown-timeout in seconds (nil = 5 s)
     var cacheHistorySpacing: String?    // --cache-history-spacing, e.g. "4K" (nil = 8K; splash 1.7.5+)
-    var loopAdapter: String?          // --loop-adapter: local folder (splash 1.7.7+) or OWNER/REPO:FOLDER Hub path (1.7.8+); nil = none
+    /// --loop-adapter: a looped Qwen4-35B-A3B adapter's folder, local (splash
+    /// 1.7.7+) or a Hub path as OWNER/REPO:FOLDER (1.7.8+); nil = none.
+    var loopAdapter: String?
+    /// --thinking-token-budget (splash 1.7.2+): the most thinking tokens a
+    /// request that sets no `thinking_token_budget` of its own may spend,
+    /// after which its thinking closes (nil = no cap, the server's default).
+    /// A Messages request with adaptive thinking takes this budget; one with
+    /// enabled thinking keeps its own `budget_tokens`.
+    var thinkingTokenBudget: Int?
     /// --lora (splash 1.8.1+): a local PEFT LoRA adapter directory, applied
     /// at runtime without changing the model's weights; nil = none.
     var lora: String?
@@ -254,8 +262,12 @@ struct SplashConfig: Codable, Equatable {
     /// (aggregates since midnight) is expanded.
     var todayExpanded: Bool = true
     /// App setting, not a splash flag: whether the flyout's SERVER section
-    /// (model, cache, health and weights) is expanded.
+    /// (what splash reports: inputs, cache, health and weights) is expanded.
     var serverExpanded: Bool = true
+    /// App setting, not a splash flag: whether the flyout's QUICK SETTINGS
+    /// section (the model and the controls that change how the server runs)
+    /// is expanded.
+    var quickSettingsExpanded: Bool = true
     /// App setting, not a splash flag: whether the flyout's gauge section is
     /// shown at all — the Settings toggle; false hides the section entirely
     /// (header included), independent of the chevron's expanded state.
@@ -275,6 +287,9 @@ struct SplashConfig: Codable, Equatable {
     /// App setting, not a splash flag: whether the flyout's SERVER section
     /// is shown at all (Settings toggle).
     var serverShown: Bool = true
+    /// App setting, not a splash flag: whether the flyout's QUICK SETTINGS
+    /// section is shown at all (Settings toggle).
+    var quickSettingsShown: Bool = true
 
     /// A persisted top-left screen corner.
     struct PanelTopLeft: Codable, Equatable {
@@ -353,6 +368,7 @@ struct SplashConfig: Codable, Equatable {
          shutdownTimeout: Int? = nil,
          cacheHistorySpacing: String? = nil,
          loopAdapter: String? = nil,
+         thinkingTokenBudget: Int? = nil,
          lora: String? = nil,
          strictThinkingMode: StrictThinkingMode = .off,
          pleFileCacheMode: PleFileCacheMode = .off,
@@ -384,7 +400,9 @@ struct SplashConfig: Codable, Equatable {
          lastRequestShown: Bool = true,
          loadShown: Bool = true,
          todayShown: Bool = true,
-         serverShown: Bool = true) {
+         serverShown: Bool = true,
+         quickSettingsExpanded: Bool = true,
+         quickSettingsShown: Bool = true) {
         self.model = model
         self.port = port
         self.maxMemory = maxMemory
@@ -408,6 +426,7 @@ struct SplashConfig: Codable, Equatable {
         self.shutdownTimeout = shutdownTimeout
         self.cacheHistorySpacing = cacheHistorySpacing
         self.loopAdapter = loopAdapter
+        self.thinkingTokenBudget = thinkingTokenBudget
         self.lora = lora
         self.strictThinkingMode = strictThinkingMode
         self.pleFileCacheMode = pleFileCacheMode
@@ -440,6 +459,8 @@ struct SplashConfig: Codable, Equatable {
         self.loadShown = loadShown
         self.todayShown = todayShown
         self.serverShown = serverShown
+        self.quickSettingsExpanded = quickSettingsExpanded
+        self.quickSettingsShown = quickSettingsShown
     }
 
     /// Tolerates older/minimal config files: every field beyond model and
@@ -488,6 +509,13 @@ struct SplashConfig: Codable, Equatable {
             .map { min(max($0, 0), 15) }
         cacheHistorySpacing = c.decodeLenient(String.self, forKey: .cacheHistorySpacing)
         loopAdapter = c.decodeLenient(String.self, forKey: .loopAdapter)
+        // The same leniency for the thinking budget: a positive token count
+        // is the only budget a request can carry (0 and negatives mean no
+        // cap, which nil already says), and anything else — 0, a negative,
+        // or a wrong JSON type — reads as nil (the server's own default, no
+        // cap) rather than quarantining the file.
+        thinkingTokenBudget = (try? c.decodeIfPresent(Int.self, forKey: .thinkingTokenBudget))
+            .flatMap { $0 > 0 ? $0 : nil }
         // The LoRA directory is a hand-editable path: trimmed, blank (or a
         // wrong JSON type) = none.
         if let raw = try? c.decodeIfPresent(String.self, forKey: .lora) {
@@ -559,6 +587,8 @@ struct SplashConfig: Codable, Equatable {
         loadShown = c.decodeLenient(Bool.self, forKey: .loadShown) ?? true
         todayShown = c.decodeLenient(Bool.self, forKey: .todayShown) ?? true
         serverShown = c.decodeLenient(Bool.self, forKey: .serverShown) ?? true
+        quickSettingsExpanded = c.decodeLenient(Bool.self, forKey: .quickSettingsExpanded) ?? true
+        quickSettingsShown = c.decodeLenient(Bool.self, forKey: .quickSettingsShown) ?? true
     }
 
     /// The user-picked color for a gauge, parsed from its stored hex; nil =
@@ -659,6 +689,14 @@ struct SplashConfig: Codable, Equatable {
     /// The last write failure, when `save()` returned false.
     private(set) var saveError: String?
 
+    /// The earliest splash that knows `--thinking-token-budget`, the
+    /// version-gate for it. The release notes first name the flag in 1.7.2
+    /// (and repeat it in 1.7.3), both times as an option that already
+    /// exists — no note introduces it — so the flag is treated as known
+    /// from 1.7.2 on; an older or unknown version omits it and keeps its
+    /// own default (no cap).
+    static let thinkingTokenBudgetGate = "1.7.2"
+
     /// The full `splash serve` argument list for this configuration, as it
     /// would launch from an install of `launchVersion` — the version of the
     /// CLI or bundle about to run, nil when it can't be determined. The
@@ -674,6 +712,9 @@ struct SplashConfig: Codable, Equatable {
     /// than 8, so they get the 8 cap instead. splash 1.9.1's
     /// `--kv-format q4_gs32_zpf16` (Muse Glimmer 1.5 only),
     /// `--expert-file-cache on` and `--draft-model` pass only on 1.9.1+.
+    /// `--thinking-token-budget` passes on 1.7.2+ only
+    /// (`thinkingTokenBudgetGate`); an older or unknown version keeps its
+    /// own default, no cap.
     func serveArguments(launchVersion: String?) -> [String] {
         var args = ["splash", "serve", "--model", model, "--port", String(port)]
         if let v = clean(maxMemory) { args += ["--max-memory", v] }
@@ -705,6 +746,13 @@ struct SplashConfig: Codable, Equatable {
         if let v = clean(maxCacheDisk) { args += ["--max-cache-disk", v] }
         if let v = clean(cacheHistorySpacing) { args += ["--cache-history-spacing", v] }
         if let v = clean(loopAdapter) { args += ["--loop-adapter", v] }
+        // --thinking-token-budget: the server's budget for a request that
+        // sets none. Older and unknown versions keep their own default (no
+        // cap); so do 0, a negative and nil.
+        if let n = thinkingTokenBudget, n > 0,
+           SplashVersion.isAtLeast(launchVersion, Self.thinkingTokenBudgetGate) {
+            args += ["--thinking-token-budget", String(n)]
+        }
         // --lora (splash 1.8.1+): a local PEFT adapter directory, applied
         // at runtime without changing the model's weights.
         if SplashVersion.isAtLeast(launchVersion, "1.8.1"), let v = clean(lora) {

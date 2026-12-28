@@ -341,6 +341,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.loadExpanded = config.loadExpanded
         store.todayExpanded = config.todayExpanded
         store.serverExpanded = config.serverExpanded
+        store.quickSettingsExpanded = config.quickSettingsExpanded
         if let warning = configLoadWarning {
             let alert = NSAlert()
             alert.alertStyle = .warning
@@ -501,7 +502,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for section in [store.$gaugesExpanded, store.$graphExpanded,
                         store.$lastRequestExpanded,
                         store.$loadExpanded, store.$todayExpanded,
-                        store.$serverExpanded] {
+                        store.$serverExpanded, store.$quickSettingsExpanded] {
             section
                 .dropFirst()
                 .sink { [weak self] _ in self?.persistSectionState() }
@@ -1071,13 +1072,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               config.lastRequestExpanded != store.lastRequestExpanded ||
               config.loadExpanded != store.loadExpanded ||
               config.todayExpanded != store.todayExpanded ||
-              config.serverExpanded != store.serverExpanded else { return }
+              config.serverExpanded != store.serverExpanded ||
+              config.quickSettingsExpanded != store.quickSettingsExpanded else { return }
         config.gaugesExpanded = store.gaugesExpanded
         config.graphExpanded = store.graphExpanded
         config.lastRequestExpanded = store.lastRequestExpanded
         config.loadExpanded = store.loadExpanded
         config.todayExpanded = store.todayExpanded
         config.serverExpanded = store.serverExpanded
+        config.quickSettingsExpanded = store.quickSettingsExpanded
         config.save()
     }
 
@@ -1268,6 +1271,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .switchModel(let id):
             dismissPanel()
             switchModel(to: id)
+        case .setEnergyMode(let percent):
+            // Live: the panel stays open so the row can show the new
+            // share (and a refusal's alert) where the user picked it.
+            applyEnergyMode(percent)
+        case .releaseMemory:
+            releaseMemoryNow()
+        case .setLoopAdapter(let choice):
+            dismissPanel()
+            applyLoopAdapter(choice)
+        case .setThinkingBudget(let choice):
+            dismissPanel()
+            applyThinkingBudget(choice)
         case .update:
             dismissPanel()
             updateSplash()
@@ -2476,6 +2491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             new.loadExpanded = store.loadExpanded
             new.todayExpanded = store.todayExpanded
             new.serverExpanded = store.serverExpanded
+            new.quickSettingsExpanded = store.quickSettingsExpanded
         }
         // Saving Settings is the step the setup tip asks for.
         store.showSetupTip = false
@@ -2512,6 +2528,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store.loadExpanded = new.loadExpanded
             store.todayExpanded = new.todayExpanded
             store.serverExpanded = new.serverExpanded
+            store.quickSettingsExpanded = new.quickSettingsExpanded
             settingsModel.reload(from: new)
             // Turning the update check off clears what it last found and
             // stops the 4-hour recheck; turning it on checks now and
@@ -2598,16 +2615,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// no server up the switch only updates what the next Start uses.
     private func switchModel(to id: String) {
         guard id != config.model else { return }
-        let running = store.effectiveRunning
         var new = config
         new.model = id
+        let running = store.effectiveRunning
         if running {
             guard confirm(String(localized: "Switch the splash model to \(id)?"),
                           info: String(localized: "The server restarts with it; requests in progress are cancelled."),
                           button: String(localized: "Switch")) else { return }
         }
+        applyRestartConfig(new, logMessage: String(format: String(localized: "Model switched to %@"), id),
+                           running: running)
+    }
+
+    /// The tail every flyout change that restarts the server shares: take
+    /// the new config, persist it (a failed write is reported, not
+    /// swallowed — the change holds for this session only), point the
+    /// settings form at it, and — when a server was up before the change —
+    /// restart it with the new settings. `running` is read by the caller
+    /// before its confirmation dialog, so the restart follows the state
+    /// the user agreed to, not whatever the poll landed on meanwhile.
+    private func applyRestartConfig(_ updated: SplashConfig, logMessage: String?,
+                                    running: Bool) {
+        var new = updated
         config = new
-        AppLog.shared.log(String(format: String(localized: "Model switched to %@"), id))
+        if let logMessage {
+            AppLog.shared.log(logMessage)
+        }
         if !new.save() {
             let alert = NSAlert()
             alert.alertStyle = .warning
@@ -2618,13 +2651,140 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.runModal()
         }
         // The settings form is created once and kept for the next open;
-        // it must show the new model when that happens.
+        // it must show the new value when that happens.
         settingsModel.reload(from: config)
         if running {
             store.resetForRestart()
             store.serverPort = nil   // ours restarts on the configured port
             proc.restart(with: new)
         }
+    }
+
+    /// The flyout's Energy mode menu: ask the running server to take the
+    /// new share live (`POST /v1/gpu-share`) — no restart — and persist it
+    /// so the next start keeps it. A refused change leaves the config
+    /// alone and says so; a server that isn't up has nothing to ask, so
+    /// the pick only changes what the next Start uses.
+    private func applyEnergyMode(_ percent: Int) {
+        let running = store.effectiveRunning
+        guard !MetricsView.energyModeIsCurrent(percent, serverShare: store.gpuSharePercent,
+                                               configShare: config.gpuShare, running: running)
+        else { return }
+        let port = store.serverPort ?? config.port
+        let new = MetricsView.configWithEnergyMode(config, percent: percent)
+        guard running else {
+            applyRestartConfig(new, logMessage: nil, running: false)
+            return
+        }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let result = await StatusClient.setGpuShare(port: port, percent: percent)
+            guard result != .error else {
+                self.warnEnergyModeRefused()
+                return
+            }
+            // Applied, or taken once the engine's current command finishes:
+            // both are accepted. The config keeps the start-time default
+            // and the store shows the new share before the next poll.
+            self.applyRestartConfig(new, logMessage: nil, running: false)
+            self.store.gpuSharePercent = percent
+        }
+    }
+
+    /// The flyout's Loop adapter menu: persist the new `--loop-adapter`
+    /// and, when a server is up, confirm and restart it with it. Only
+    /// Qwen4-35B-A3B takes one, so the row that offered it is only there
+    /// for that model.
+    private func applyLoopAdapter(_ choice: SettingsModel.LoopAdapterChoice) {
+        guard choice != SettingsModel.LoopAdapterChoice.derive(config.loopAdapter ?? "") else { return }
+        let new = MetricsView.configWithLoopAdapter(config, choice: choice)
+        let running = store.effectiveRunning
+        if running {
+            let label = loopAdapterMenuLabel(choice)
+            guard confirm(String(format: String(localized: "Set the Loop adapter to %@?"), label),
+                          info: String(localized: "The server restarts with it; requests in progress are cancelled."),
+                          button: String(localized: "Switch")) else { return }
+        }
+        applyRestartConfig(new, logMessage: String(format: String(localized: "Loop adapter set to %@"),
+                                                   loopAdapterMenuLabel(choice)),
+                           running: running)
+    }
+
+    /// The flyout's Thinking budget menu: persist the new
+    /// `--thinking-token-budget` and, when a server is up, confirm and
+    /// restart it with it.
+    private func applyThinkingBudget(_ choice: SettingsModel.ThinkingBudgetChoice) {
+        guard choice != SettingsModel.ThinkingBudgetChoice.derive(config.thinkingTokenBudget)
+        else { return }
+        let new = MetricsView.configWithThinkingBudget(config, choice: choice)
+        let running = store.effectiveRunning
+        if running {
+            let label = thinkingBudgetMenuLabel(choice)
+            guard confirm(String(format: String(localized: "Set the Thinking budget to %@?"), label),
+                          info: String(localized: "The server restarts with it; requests in progress are cancelled."),
+                          button: String(localized: "Switch")) else { return }
+        }
+        applyRestartConfig(new, logMessage: String(format: String(localized: "Thinking budget set to %@"),
+                                                   thinkingBudgetMenuLabel(choice)),
+                           running: running)
+    }
+
+    /// A Loop adapter choice's menu label, for the restart confirmation
+    /// and the log line.
+    private func loopAdapterMenuLabel(_ choice: SettingsModel.LoopAdapterChoice) -> String {
+        switch choice {
+        case .off: return String(localized: "Off (default)")
+        case .two: return String(localized: "Two passes")
+        case .three: return String(localized: "Three passes")
+        case .custom: return String(localized: "Custom…")
+        }
+    }
+
+    /// A Thinking budget choice's menu label, for the restart
+    /// confirmation and the log line.
+    private func thinkingBudgetMenuLabel(_ choice: SettingsModel.ThinkingBudgetChoice) -> String {
+        switch choice {
+        case .noCap: return String(localized: "No cap (default)")
+        case .custom: return String(localized: "Custom…")
+        default:
+            let n = NumberFormatter.localizedString(
+                from: NSNumber(value: SettingsModel.ThinkingBudgetChoice.budget(of: choice)),
+                number: .decimal)
+            return String(format: String(localized: "%@ tokens"), n)
+        }
+    }
+
+    /// The flyout's "Free memory now" button: ask the server to release
+    /// the model weights (and the prefix cache, splash 1.7.5+) from
+    /// memory now. The outcome shows inline in the row for a few seconds;
+    /// nothing about the config changes.
+    private func releaseMemoryNow() {
+        guard !store.releaseMemoryInFlight else { return }
+        store.releaseMemoryInFlight = true
+        let port = store.serverPort ?? config.port
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let result = await StatusClient.releaseMemory(port: port)
+            self.store.releaseMemoryInFlight = false
+            self.store.releaseOutcome = MetricsView.releaseOutcomeText(result)
+            // The row clears its own line a few seconds later; the flyout
+            // may well have closed by then.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                self?.store.releaseOutcome = nil
+            }
+        }
+    }
+
+    /// A warning alert for an Energy mode change the server refused, in
+    /// the same style as the save-failure one.
+    private func warnEnergyModeRefused() {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "Energy mode")
+        alert.informativeText = String(localized: "The server refused the new Energy mode.")
+        alert.addButton(withTitle: String(localized: "OK"))
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     // MARK: - Manage models window

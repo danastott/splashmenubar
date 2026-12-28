@@ -10,6 +10,17 @@ enum MenuAction {
     case logs
     /// Pick the served model from the flyout's Model menu.
     case switchModel(String)
+    /// Pick the Energy mode from the flyout's Energy mode menu: applied
+    /// live by the server, and persisted so a restart keeps it.
+    case setEnergyMode(Int)
+    /// Ask the server to release the model weights from memory now.
+    case releaseMemory
+    /// Pick the Loop adapter from the flyout's Loop adapter menu; the
+    /// server restarts with it. `nil`'s choice (Off) clears the flag.
+    case setLoopAdapter(SettingsModel.LoopAdapterChoice)
+    /// Pick the Thinking budget from the flyout's Thinking budget menu;
+    /// the server restarts with it. `.noCap` clears the flag.
+    case setThinkingBudget(SettingsModel.ThinkingBudgetChoice)
 }
 
 struct MetricsView: View {
@@ -144,6 +155,17 @@ struct MetricsView: View {
                 }
                 if store.todayExpanded {
                     todayStats
+                }
+            }
+            // The model and the controls that change how the server runs,
+            // apart from the server's own read-outs below.
+            if config.quickSettingsShown {
+                sectionHeader("QUICK SETTINGS", expanded: store.quickSettingsExpanded,
+                              help: "Hide or show the quick settings section — the model and the controls that change how the server runs. Your choice is remembered between launches.") {
+                    store.quickSettingsExpanded.toggle()
+                }
+                if store.quickSettingsExpanded {
+                    quickSettings
                 }
             }
             if config.serverShown {
@@ -1220,7 +1242,11 @@ struct MetricsView: View {
         return "How long loading the model weights took at startup, plus their lifecycle. splash can release the weights and the prefix cache from memory after idleness to give the RAM back, so the next request restores the weights (\"reloading\") and is slower, reading the prefix back from the SSD cache where it holds it."
     }
 
-    private var serverInfo: some View {
+    /// The quick settings section: the Model menu and the controls that
+    /// change how the server runs, in one group — Energy mode as the server
+    /// reports it (splash 1.8.1+; applied live), the two that restart the
+    /// server, and the memory release.
+    private var quickSettings: some View {
         VStack(spacing: 4) {
             HStack(spacing: 6) {
                 Text("Model")
@@ -1228,6 +1254,30 @@ struct MetricsView: View {
                 Spacer()
                 modelMenu
             }
+            if let g = Self.energyModeRow(percent: store.gpuSharePercent,
+                                          pausedMs: store.gpuSharePausedMs) {
+                energyModeRow(value: g.value, help: g.help)
+            }
+            if Self.showsLoopAdapter(model: store.modelFromStatus ?? store.readyModel
+                                            ?? config.model) {
+                loopAdapterRow
+            }
+            if Self.showsThinkingBudget(serverVersion: store.serverVersion) {
+                thinkingBudgetRow
+            }
+            if Self.showsReleaseMemory(running: store.effectiveRunning,
+                                       endpointReady: store.endpointReady,
+                                       weightsReleased: store.weightsReleased,
+                                       weightsRestoring: store.weightsRestoring) {
+                releaseMemoryRow
+            }
+        }
+    }
+
+    /// The server section: what splash reports about itself — inputs, ANE,
+    /// strict thinking, memory, cache, health and weights.
+    private var serverInfo: some View {
+        VStack(spacing: 4) {
             if !store.inputModalities.isEmpty {
                 row("Input", store.inputModalities.joined(separator: " · "),
                     help: "Input types this server accepts in prompts.")
@@ -1236,13 +1286,9 @@ struct MetricsView: View {
                 row("ANE", aneSummary,
                     help: "How the model's FFN (feed-forward) layers are split between the Apple Neural Engine (ANE) and the GPU: the percentage is the ANE's share of the work. ane = all on the ANE, split = shared, gpu = none (e.g. --disable-ane).")
             }
-            // Energy mode's share and the strict-thinking mode, as the
-            // server reports them (splash 1.8.1+): shown only while it
-            // does — never derived from the app's own settings.
-            if let g = Self.gpuShareRow(percent: store.gpuSharePercent,
-                                        pausedMs: store.gpuSharePausedMs) {
-                row("GPU share", g.value, help: LocalizedStringKey(g.help))
-            }
+            // The strict-thinking mode, as the server reports it (splash
+            // 1.8.1+) — the server's own figure, never derived from the
+            // app's settings.
             if let t = Self.strictThinkingRow(mode: store.strictThinkingMode) {
                 row("Strict thinking", t.value, help: LocalizedStringKey(t.help))
             }
@@ -1344,19 +1390,177 @@ struct MetricsView: View {
         return (String(localized: "age \(Fmt.ms(age)) · tick \(Fmt.ms(tick))"), warn)
     }
 
-    /// The GPU share row's value and tooltip, or nil when the row is
-    /// hidden: the server reports no share (splash older than 1.8.1, or a
-    /// poll that omits the block) or the full 100% — full tilt, nothing
-    /// to report. Only the server's figures; the Settings value is a
-    /// different thing (it lands on a restart). The tooltip adds the
-    /// paused time when the server reports it.
-    static func gpuShareRow(percent: Int?, pausedMs: Double?) -> (value: String, help: String)? {
-        guard let percent, percent < 100 else { return nil }
+    /// The Energy mode row's value and tooltip, or nil when the row is
+    /// hidden: the server reports no share at all (splash older than
+    /// 1.8.1, or a poll that omits the block). Unlike the row it replaced
+    /// this is a control, so 100% shows too — full tilt is a share the
+    /// row can offer. The value is the server's own share: one of the
+    /// presets' labels, or "NN%" for a share that is not one (Settings →
+    /// Energy mode writes 50, 75 or 100; a hand-edited config need not).
+    /// The tooltip is the old GPU share row's, adding the paused time
+    /// when the server reports it and the row below 100%.
+    static func energyModeRow(percent: Int?, pausedMs: Double?) -> (value: String, help: String)? {
+        guard let percent else { return nil }
         var help = String(localized: "GPU share (splash 1.8.1+): the share of the time the engine keeps the GPU at work, as the server reports it. Below 100% each command — prefill or decode — owes the engine a pause, so the GPU draws less power and the fans may slow down while answers come about that much slower. Change it in Settings → Energy mode.")
-        if let pausedMs {
+        if percent < 100, let pausedMs {
             help += " " + String(localized: "Paused \(pausedText(pausedMs)) since start.")
         }
-        return ("\(percent)%", help)
+        return (energyModeLabel(percent), help)
+    }
+
+    /// One of the Energy mode picker's labels, or "NN%" for a share it
+    /// doesn't offer. The picker's own presets — the strings the catalogs
+    /// already carry for Settings — so the flyout and Settings read the
+    /// same share the same way.
+    static func energyModeLabel(_ percent: Int) -> String {
+        switch percent {
+        case 100: return String(localized: "High Performance (100%)")
+        case 75: return String(localized: "Balanced (75%)")
+        case 50: return String(localized: "Power Saver (50%)")
+        default: return "\(percent)%"
+        }
+    }
+
+    /// The Energy mode menu's rows: the three presets Settings offers, a
+    /// checked current one, and — for a share that is not one of them — a
+    /// checked row of its own, so the menu never shows a checkmark on a
+    /// preset the server isn't running. `percent` nil shows no checkmark
+    /// (the server reports no share to compare with).
+    static func energyModeChoices(current: Int?) -> [(label: String, percent: Int)] {
+        let presets = SettingsModel.gpuShareChoices
+        var rows = presets.map { (energyModeLabel($0), $0) }
+        if let current, !presets.contains(current) {
+            rows.insert((energyModeLabel(current), current), at: 0)
+        }
+        return rows
+    }
+
+    /// The config a picked Energy mode leaves behind: `gpuShare` set to
+    /// the share, or cleared for 100 — the server's own default, which
+    /// Settings' "Server default" writes and which `serveArguments` then
+    /// omits. Persisting it keeps a restart from silently reverting the
+    /// live change.
+    static func configWithEnergyMode(_ base: SplashConfig, percent: Int) -> SplashConfig {
+        var c = base
+        c.gpuShare = percent >= 100 ? nil : percent
+        return c
+    }
+
+    /// Whether picking `percent` changes anything. While the server is up
+    /// the share to compare with is the one it reports (the row's own
+    /// checkmark) — an adopted or hand-started server can run a share the
+    /// saved config doesn't know about, and picking the config's value
+    /// then must still be sent. With no server, the config's share (100
+    /// when unset) is what the next Start uses.
+    static func energyModeIsCurrent(_ percent: Int, serverShare: Int?,
+                                    configShare: Int?, running: Bool) -> Bool {
+        let configured = configShare ?? 100
+        return percent == (running ? (serverShare ?? configured) : configured)
+    }
+
+    /// The Loop adapter menu's rows, in order: Off and the two published
+    /// adapters, plus a checked "Custom…" row when the stored value is
+    /// neither — a folder or another Hub path. The choices and their
+    /// strings come from `SettingsModel.LoopAdapterChoice`; the row's
+    /// checkmark lands on the row the stored value stands for.
+    static func loopAdapterChoices(current: String?)
+        -> [(choice: SettingsModel.LoopAdapterChoice, label: String)] {
+        let stored = current ?? ""
+        let choice = SettingsModel.LoopAdapterChoice.derive(stored)
+        var rows: [(SettingsModel.LoopAdapterChoice, String)] = [
+            (.off, String(localized: "Off (default)")),
+            (.two, String(localized: "Two passes")),
+            (.three, String(localized: "Three passes"))
+        ]
+        if choice == .custom {
+            rows.append((.custom, String(localized: "Custom…")))
+        }
+        return rows.map { ($0.0, $0.1) }
+    }
+
+    /// The Thinking budget menu's rows, in order: No cap and the three
+    /// presets, plus a checked "Custom…" row when the stored budget is
+    /// neither — a hand-edited 8,192, say. The counts come from
+    /// `SettingsModel.ThinkingBudgetChoice`; the row's checkmark lands on
+    /// the row the stored budget stands for.
+    static func thinkingBudgetChoices(current: Int?)
+        -> [(choice: SettingsModel.ThinkingBudgetChoice, label: String)] {
+        let choice = SettingsModel.ThinkingBudgetChoice.derive(current)
+        var rows: [(SettingsModel.ThinkingBudgetChoice, String)] = [
+            (.noCap, String(localized: "No cap (default)"))
+        ]
+        for preset in SettingsModel.ThinkingBudgetChoice.offered {
+            let n = NumberFormatter.localizedString(
+                from: NSNumber(value: SettingsModel.ThinkingBudgetChoice.budget(of: preset)),
+                number: .decimal)
+            rows.append((preset, String(format: String(localized: "%@ tokens"), n)))
+        }
+        if choice == .custom {
+            rows.append((.custom, String(localized: "Custom…")))
+        }
+        return rows.map { ($0.0, $0.1) }
+    }
+
+    /// Whether the flyout offers the Loop adapter row: only a
+    /// Qwen4-35B-A3B build takes one (Settings disables its picker for
+    /// any other family, and splash refuses another family's start), read
+    /// off the model the server is serving, else the ready one, else the
+    /// configured one.
+    static func showsLoopAdapter(model: String?) -> Bool {
+        guard let model, !model.isEmpty else { return false }
+        return SplashModels.takesNVFP4KV(model)
+    }
+
+    /// Whether the flyout offers the Thinking budget row: the running
+    /// server must know `--thinking-token-budget`
+    /// (`SplashConfig.thinkingTokenBudgetGate`). Nil and older versions
+    /// don't, so the row stays hidden rather than offer a change the
+    /// start would drop.
+    static func showsThinkingBudget(serverVersion: String?) -> Bool {
+        SplashVersion.isAtLeast(serverVersion, SplashConfig.thinkingTokenBudgetGate)
+    }
+
+    /// Whether the flyout offers the "Free memory now" button: the server
+    /// is up and answering, and its weights are loaded — already released
+    /// or on their way back, there is nothing to release.
+    static func showsReleaseMemory(running: Bool, endpointReady: Bool,
+                                   weightsReleased: Bool,
+                                   weightsRestoring: Bool) -> Bool {
+        running && endpointReady && !weightsReleased && !weightsRestoring
+    }
+
+    /// The "Free memory now" outcome, as the row's inline text: what the
+    /// server's answer to `POST /v1/memory/release` means for the user.
+    /// `nil` clears the line.
+    static func releaseOutcomeText(_ result: StatusClient.ReleaseResult) -> String? {
+        switch result {
+        case .released: return String(localized: "Released the weights from memory.")
+        case .busy: return String(localized: "A request is running; the weights stay in memory.")
+        case .error: return String(localized: "Couldn't release the weights.")
+        }
+    }
+
+    /// The config a picked Loop adapter leaves behind: `loopAdapter` set
+    /// to the preset's Hub path, or cleared for Off.
+    static func configWithLoopAdapter(_ base: SplashConfig,
+                                      choice: SettingsModel.LoopAdapterChoice)
+        -> SplashConfig {
+        var c = base
+        // Only the two published adapters are offered here: a Custom
+        // adapter's own path lives in Settings' text field.
+        c.loopAdapter = choice == .custom ? base.loopAdapter : choice.storedValue("")
+        return c
+    }
+
+    /// The config a picked Thinking budget leaves behind:
+    /// `thinkingTokenBudget` set to the preset's count, or cleared for
+    /// No cap.
+    static func configWithThinkingBudget(_ base: SplashConfig,
+                                         choice: SettingsModel.ThinkingBudgetChoice)
+        -> SplashConfig {
+        var c = base
+        c.thinkingTokenBudget = choice.storedValue(nil)
+        return c
     }
 
     /// The strict-thinking row's value and tooltip, or nil when the row
@@ -1497,6 +1701,244 @@ struct MetricsView: View {
         let context = Fmt.context(store.maxContextTokens
                                   ?? parseContext(store.readyContext))
         return "The model splash is serving (Hugging Face repo:variant); context window \(context) tokens (prompt + output for one request). Click to switch model — the server restarts with it — or open the model's folder in Finder; Custom… opens Settings."
+    }
+
+    /// The Energy mode row: the server's reported share as a menu of the
+    /// three presets Settings offers. Picking one asks the server to take
+    /// it live (`POST /v1/gpu-share`) — no restart — and the app
+    /// persists it so the next start keeps it. The share that is not a
+    /// preset shows as "NN%", with a menu row of its own checked.
+    private func energyModeRow(value: String, help: String) -> some View {
+        let current = store.gpuSharePercent
+        return HStack(spacing: 6) {
+            Text("Energy mode")
+                .font(.system(size: 11))
+            Spacer()
+            Menu {
+                ForEach(Self.energyModeChoices(current: current), id: \.percent) { row in
+                    Button {
+                        onAction(.setEnergyMode(row.percent))
+                    } label: {
+                        if row.percent == current {
+                            Label {
+                                Text(row.label)
+                            } icon: {
+                                Image(systemName: "checkmark")
+                            }
+                        } else {
+                            Text(row.label)
+                        }
+                    }
+                    .disabled(row.percent == current)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(value)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundColor(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            // The default menu style, as the Model menu's: borderlessButton
+            // collapses the label.
+            .menuIndicator(.hidden)
+        }
+        .contentShape(Rectangle())
+        .help(LocalizedStringKey(help))
+    }
+
+    /// The Loop adapter row: a menu of Off and the two published
+    /// adapters, plus "Custom…" (which opens Settings) when the stored
+    /// value is another adapter. Picking one restarts the server with it,
+    /// as the Model menu's picks do. Only a Qwen4-35B-A3B takes one.
+    private var loopAdapterRow: some View {
+        let current = SettingsModel.LoopAdapterChoice.derive(config.loopAdapter ?? "")
+        return HStack(spacing: 6) {
+            Text("Loop adapter")
+                .font(.system(size: 11))
+            Spacer()
+            Menu {
+                ForEach(Self.loopAdapterChoices(current: config.loopAdapter), id: \.choice) { row in
+                    if row.choice == .custom {
+                        Button {
+                            onAction(.settings)
+                        } label: {
+                            Label {
+                                Text(row.label)
+                            } icon: {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    } else {
+                        Button {
+                            onAction(.setLoopAdapter(row.choice))
+                        } label: {
+                            if row.choice == current {
+                                Label {
+                                    Text(row.label)
+                                } icon: {
+                                    Image(systemName: "checkmark")
+                                }
+                            } else {
+                                Text(row.label)
+                            }
+                        }
+                        .disabled(row.choice == current)
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(loopAdapterValue(current))
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundColor(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .menuIndicator(.hidden)
+        }
+        .contentShape(Rectangle())
+        // The key's literals are split across source lines and Swift
+        // concatenates them in a `let`, as Settings' help strings do.
+        .help(loopAdapterHelp)
+    }
+
+    /// The Loop adapter row's tooltip.
+    private var loopAdapterHelp: LocalizedStringKey {
+        let key = "--loop-adapter: runs Qwen4-35B-A3B looped, its middle layers running again for each token. Click to change it — the server "
+            + "restarts with the pick; Custom… opens Settings."
+        return LocalizedStringKey(Bundle.main.localizedString(forKey: key, value: nil, table: nil))
+    }
+
+    /// The Loop adapter row's value: the stored choice's own label —
+    /// "Custom…" when the stored value is neither Off nor a preset.
+    private func loopAdapterValue(_ choice: SettingsModel.LoopAdapterChoice) -> String {
+        switch choice {
+        case .off: return String(localized: "Off (default)")
+        case .two: return String(localized: "Two passes")
+        case .three: return String(localized: "Three passes")
+        case .custom: return String(localized: "Custom…")
+        }
+    }
+
+    /// The Thinking budget row: a menu of No cap and the three presets,
+    /// plus "Custom…" (which opens Settings) when the stored budget is
+    /// another count. Picking one restarts the server with it. Shown only
+    /// on a server that knows `--thinking-token-budget`.
+    private var thinkingBudgetRow: some View {
+        let current = SettingsModel.ThinkingBudgetChoice.derive(config.thinkingTokenBudget)
+        return HStack(spacing: 6) {
+            Text("Thinking budget")
+                .font(.system(size: 11))
+            Spacer()
+            Menu {
+                ForEach(Self.thinkingBudgetChoices(current: config.thinkingTokenBudget),
+                        id: \.choice) { row in
+                    if row.choice == .custom {
+                        Button {
+                            onAction(.settings)
+                        } label: {
+                            Label {
+                                Text(row.label)
+                            } icon: {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    } else {
+                        Button {
+                            onAction(.setThinkingBudget(row.choice))
+                        } label: {
+                            if row.choice == current {
+                                Label {
+                                    Text(row.label)
+                                } icon: {
+                                    Image(systemName: "checkmark")
+                                }
+                            } else {
+                                Text(row.label)
+                            }
+                        }
+                        .disabled(row.choice == current)
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(thinkingBudgetValue(current))
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundColor(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .menuIndicator(.hidden)
+        }
+        .contentShape(Rectangle())
+        .help(thinkingBudgetHelp)
+    }
+
+    /// The Thinking budget row's tooltip.
+    private var thinkingBudgetHelp: LocalizedStringKey {
+        let key = "--thinking-token-budget (splash 1.7.2+): the most thinking tokens a request may spend before splash closes its thinking. Click to "
+            + "change it — the server restarts with the pick; Custom… opens Settings."
+        return LocalizedStringKey(Bundle.main.localizedString(forKey: key, value: nil, table: nil))
+    }
+
+    /// The Thinking budget row's value: the stored budget's own label.
+    private func thinkingBudgetValue(_ choice: SettingsModel.ThinkingBudgetChoice) -> String {
+        switch choice {
+        case .noCap: return String(localized: "No cap (default)")
+        case .custom: return String(localized: "Custom…")
+        default:
+            let n = NumberFormatter.localizedString(
+                from: NSNumber(value: SettingsModel.ThinkingBudgetChoice.budget(of: choice)),
+                number: .decimal)
+            return String(format: String(localized: "%@ tokens"), n)
+        }
+    }
+
+    /// The "Free memory now" row: asks the server to release the model
+    /// weights (and, on splash 1.7.5+, the prefix cache) from memory now,
+    /// instead of waiting for its idle release. The outcome shows inline
+    /// for a few seconds; the button is disabled while the request runs.
+    private var releaseMemoryRow: some View {
+        HStack(spacing: 6) {
+            // The button names itself, so the left side is the outcome's:
+            // it gets the row's width, and two lines before it truncates.
+            if let outcome = store.releaseOutcome {
+                Text(outcome)
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Button { onAction(.releaseMemory) } label: {
+                Text("Free memory now")
+                    .font(.system(size: 10, weight: .medium))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(store.releaseMemoryInFlight)
+            .help(releaseMemoryHelp)
+        }
+        .contentShape(Rectangle())
+    }
+
+    /// The "Free memory now" button's tooltip.
+    private var releaseMemoryHelp: LocalizedStringKey {
+        let key = "Release the model weights from memory now, to give the RAM back. The next request restores them and is slower, reading the prefix "
+            + "back from the SSD cache where it holds it. splash releases them on its own after a while of idleness."
+        return LocalizedStringKey(Bundle.main.localizedString(forKey: key, value: nil, table: nil))
     }
 
     private var endpointURL: URL {

@@ -30,6 +30,16 @@ final class SettingsModel: ObservableObject {
     @Published var persistentCache: Bool
     @Published var cacheHistorySpacing: String
     @Published var loopAdapter: String
+    /// The Loop adapter picker's own choice, derived from `loopAdapter` so a
+    /// stored config opens on the right row; the picker writes `loopAdapter`,
+    /// which is the field that reaches `--loop-adapter`.
+    @Published var loopAdapterChoice: LoopAdapterChoice
+    /// The Thinking budget's Custom field: what is typed, kept while the
+    /// picker sits on Custom (a preset pick doesn't touch it).
+    @Published var thinkingBudgetField: String
+    /// The Thinking budget picker's own choice, derived from
+    /// `thinkingTokenBudget` the same way.
+    @Published var thinkingBudgetChoice: ThinkingBudgetChoice
     @Published var lora: String
     @Published var strictThinkingMode: StrictThinkingMode
     @Published var pleFileCacheMode: PleFileCacheMode
@@ -72,6 +82,7 @@ final class SettingsModel: ObservableObject {
     @Published var loadShown: Bool
     @Published var todayShown: Bool
     @Published var serverShown: Bool
+    @Published var quickSettingsShown: Bool
     /// UI language choice ("" = system); persisted to app defaults, not to
     /// the server config.
     @Published var language: String
@@ -173,6 +184,111 @@ final class SettingsModel: ObservableObject {
         }
         return Array(Set(choices)).sorted()
     }
+    /// The Loop adapter picker's choices, in order. `off` writes an empty
+    /// `loopAdapter`; `two`/`three` write the published Looped-Qwen4-35B-A3B
+    /// adapter's Hub path; `custom` writes whatever the text field holds.
+    /// The choice is derived from the stored string, so a config saved by an
+    /// older app — or hand-edited — still opens on the row it means.
+    enum LoopAdapterChoice: String, CaseIterable {
+        case off, two, three, custom
+
+        /// The `--loop-adapter` value the two published adapters pass.
+        static let twoPasses = "sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t2"
+        static let threePasses = "sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3"
+
+        /// The choice a stored `loopAdapter` value stands for: blank is Off,
+        /// either published path is its preset, and anything else — a local
+        /// folder or another Hub path — is Custom.
+        static func derive(_ stored: String) -> LoopAdapterChoice {
+            let t = stored.trimmingCharacters(in: .whitespaces)
+            if t.isEmpty { return .off }
+            if t == twoPasses { return .two }
+            if t == threePasses { return .three }
+            return .custom
+        }
+
+        /// The `--loop-adapter` value a choice writes: nil for Off, the
+        /// preset's path for the two presets, and the field's own text for
+        /// Custom (trimmed, or nil when blank).
+        func storedValue(_ custom: String) -> String? {
+            switch self {
+            case .off: return nil
+            case .two: return Self.twoPasses
+            case .three: return Self.threePasses
+            case .custom:
+                let t = custom.trimmingCharacters(in: .whitespaces)
+                return t.isEmpty ? nil : t
+            }
+        }
+    }
+
+    /// The Thinking budget picker's choices, in order. `noCap` writes a nil
+    /// `thinkingTokenBudget`; the three presets write their token count;
+    /// `custom` writes whatever the numeric field holds.
+    enum ThinkingBudgetChoice: String, CaseIterable {
+        case noCap, k1024, k4096, k16384, custom
+
+        /// The budgets the picker offers, in the picker's order.
+        static let presets: [Int] = [1024, 4096, 16384]
+
+        /// The presets, in the picker's order, as choices.
+        static let offered: [ThinkingBudgetChoice] = [.k1024, .k4096, .k16384]
+
+        /// A preset's token count, for the picker's row labels.
+        static func budget(of choice: ThinkingBudgetChoice) -> Int {
+            switch choice {
+            case .k1024: return Self.presets[0]
+            case .k4096: return Self.presets[1]
+            case .k16384: return Self.presets[2]
+            case .noCap, .custom: return 0
+            }
+        }
+
+        /// The choice a stored `thinkingTokenBudget` stands for: nil is No
+        /// cap, an offered count is its preset, and any other positive count
+        /// — a hand-edited 8192, say — is Custom.
+        static func derive(_ stored: Int?) -> ThinkingBudgetChoice {
+            guard let n = stored, n > 0 else { return .noCap }
+            if presets.contains(n) {
+                return offered.first { $0.storedValue(nil) == n }!
+            }
+            return .custom
+        }
+
+        /// The budget a choice writes: nil for No cap, the preset's count for
+        /// the three presets, and the field's own value for Custom (nil
+        /// while it is blank or not a whole number).
+        func storedValue(_ custom: Int?) -> Int? {
+            switch self {
+            case .noCap: return nil
+            case .k1024: return Self.presets[0]
+            case .k4096: return Self.presets[1]
+            case .k16384: return Self.presets[2]
+            case .custom: return custom
+            }
+        }
+    }
+
+    /// The typed Thinking budget as whole tokens, nil when the field is
+    /// blank or not a whole number (the Prompt step time field's rule).
+    var thinkingBudgetValue: Int? {
+        let t = thinkingBudgetField.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return nil }
+        return Int(t)
+    }
+    /// Inline validation for the Thinking budget's Custom field; nil = valid.
+    /// Only the Custom row reads the field, so a preset or No cap never shows
+    /// an error (or blocks Save) over text the picker has hidden. Blank stays
+    /// valid — it means no cap, the server's own default — so the error only
+    /// appears once something is typed that isn't a positive count.
+    var thinkingBudgetError: String? {
+        guard thinkingBudgetChoice == .custom else { return nil }
+        guard !thinkingBudgetField.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        guard let v = thinkingBudgetValue, v > 0 else {
+            return "must be a whole number of tokens, greater than 0"
+        }
+        return nil
+    }
     /// Inline validation for the Sampling defaults field; nil = valid.
     var samplingDefaultsError: String? {
         for pair in samplingDefaults.split(whereSeparator: \.isWhitespace) {
@@ -190,7 +306,7 @@ final class SettingsModel: ObservableObject {
     /// False while a field shows an error; Save is disabled then.
     var isValid: Bool {
         portError == nil && modelError == nil && samplingDefaultsError == nil
-            && decodeGapError == nil
+            && decodeGapError == nil && thinkingBudgetError == nil
     }
 
     /// The selected model from the list (nil while Custom is shown).
@@ -221,6 +337,9 @@ final class SettingsModel: ObservableObject {
         persistentCache = config.persistentCache
         cacheHistorySpacing = config.cacheHistorySpacing ?? ""
         loopAdapter = config.loopAdapter ?? ""
+        loopAdapterChoice = LoopAdapterChoice.derive(config.loopAdapter ?? "")
+        thinkingBudgetChoice = ThinkingBudgetChoice.derive(config.thinkingTokenBudget)
+        thinkingBudgetField = config.thinkingTokenBudget.map { String($0) } ?? ""
         lora = config.lora ?? ""
         strictThinkingMode = config.strictThinkingMode
         pleFileCacheMode = config.pleFileCacheMode
@@ -271,6 +390,7 @@ final class SettingsModel: ObservableObject {
         loadShown = config.loadShown
         todayShown = config.todayShown
         serverShown = config.serverShown
+        quickSettingsShown = config.quickSettingsShown
         language = AppLanguage.selected()
 
         // Scanning the Hugging Face cache walks and resolves every snapshot
@@ -308,7 +428,10 @@ final class SettingsModel: ObservableObject {
         c.disableANE = disableANE
         c.persistentCache = persistentCache
         c.cacheHistorySpacing = Self.blank(cacheHistorySpacing)
-        c.loopAdapter = Self.blank(loopAdapter)
+        // The picker's own choice decides the stored value, so choosing a
+        // preset writes it and Off clears the field.
+        c.loopAdapter = loopAdapterChoice.storedValue(loopAdapter)
+        c.thinkingTokenBudget = thinkingBudgetChoice.storedValue(thinkingBudgetValue)
         c.lora = Self.blank(lora)
         c.strictThinkingMode = strictThinkingMode
         c.pleFileCacheMode = pleFileCacheMode
@@ -355,6 +478,7 @@ final class SettingsModel: ObservableObject {
         c.loadShown = loadShown
         c.todayShown = todayShown
         c.serverShown = serverShown
+        c.quickSettingsShown = quickSettingsShown
         // The chevron's expanded state isn't a form field (it stays at the
         // default here); applySettings applies the flyout's live state on a
         // normal Save, or the default on a reset.
@@ -419,6 +543,9 @@ final class SettingsModel: ObservableObject {
         persistentCache = config.persistentCache
         cacheHistorySpacing = config.cacheHistorySpacing ?? ""
         loopAdapter = config.loopAdapter ?? ""
+        loopAdapterChoice = LoopAdapterChoice.derive(loopAdapter)
+        thinkingBudgetChoice = ThinkingBudgetChoice.derive(config.thinkingTokenBudget)
+        thinkingBudgetField = config.thinkingTokenBudget.map { String($0) } ?? ""
         lora = config.lora ?? ""
         strictThinkingMode = config.strictThinkingMode
         pleFileCacheMode = config.pleFileCacheMode
@@ -463,6 +590,7 @@ final class SettingsModel: ObservableObject {
         loadShown = config.loadShown
         todayShown = config.todayShown
         serverShown = config.serverShown
+        quickSettingsShown = config.quickSettingsShown
         language = AppLanguage.selected()
         didResetToDefaults = false
     }
@@ -497,6 +625,52 @@ struct SettingsView: View {
     /// Help text shared by the Model row and the Custom field row.
     private static var modelHelp: String {
         String(localized: "--model: a supported model, or Custom… for any Hugging Face model as OWNER/REPO[:VARIANT] with the GGUF variant after ':'. Downloaded models are found in the Hugging Face cache; others download on first start, along with their draft.")
+    }
+
+    /// A Thinking budget preset's count in this locale's digits, e.g. "1,024":
+    /// the picker's row is then "%@ tokens", the key the catalogs carry, so
+    /// only the grouping differs between locales and the word stays translated.
+    private static func groupedBudget(_ choice: SettingsModel.ThinkingBudgetChoice) -> String {
+        NumberFormatter.localizedString(
+            from: NSNumber(value: SettingsModel.ThinkingBudgetChoice.budget(of: choice)),
+            number: .decimal)
+    }
+
+    /// Help text shared by the Thinking budget picker and its Custom field.
+    private static var thinkingBudgetHelp: String {
+        // The key is long enough that its literals are split across source
+        // lines; Swift concatenates them in a `let`, and
+        // String(localized:) takes the one result.
+        let key = "--thinking-token-budget (splash 1.7.2+): the most thinking tokens a request may spend before splash closes its thinking and the model answers with what is left "
+            + "of the output limit. It applies to a Chat Completions or Responses request that sets no thinking_token_budget of its own, and to a Messages request whose "
+            + "thinking is adaptive; a Messages request with enabled thinking keeps its own budget_tokens, and text completions refuse a budget with 400. No cap is the "
+            + "server's default — unset, thinking has no cap. An older splash omits the flag."
+        return (Bundle.main.localizedString(forKey: key, value: nil, table: nil))
+    }
+
+    /// Help text for the Loop adapter picker.
+    private static var loopAdapterHelp: String {
+        // The key is long enough that its literals are split across source
+        // lines; Swift concatenates them in a `let`, and
+        // String(localized:) takes the one result.
+        let key = "--loop-adapter (splash 1.7.7+; Hub 1.7.8+): runs Qwen4-35B-A3B looped, its middle layers 12 to 27 running again for each token. Off (default) runs it plain; Two "
+            + "passes runs them twice and Three passes three times. On a 32-core M5 Max with the MLX 4-bit model that measured 230 tok/s plain, 178 with two passes and 137 "
+            + "with three, and three passes take about 1.8 times the KV and state of the plain model per token. Custom… takes another Looped Qwen4 adapter — a folder holding "
+            + "loop_adapter_mlx.json and loop_adapter_mlx.safetensors, as Looped-Qwen4-35B-A3B ships them, or a Hub repository as OWNER/REPO:FOLDER. With a Hub path, splash "
+            + "downloads the adapter into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Only Qwen4-35B-A3B takes a loop adapter; another family's start "
+            + "is refused."
+        return (Bundle.main.localizedString(forKey: key, value: nil, table: nil))
+    }
+
+    /// Help text for the Loop adapter's Custom field.
+    private static var loopAdapterCustomHelp: String {
+        // The key is long enough that its literals are split across source
+        // lines; Swift concatenates them in a `let`, and
+        // String(localized:) takes the one result.
+        let key = "--loop-adapter (splash 1.7.7+; Hub 1.7.8+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on "
+            + "disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or "
+            + "three times per token. With a Hub path, splash fetches the two files into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Blank = none."
+        return (Bundle.main.localizedString(forKey: key, value: nil, table: nil))
     }
 
     /// The config file's path, with the home directory shown as ~.
@@ -720,8 +894,44 @@ struct SettingsView: View {
                     Text("On").tag(StrictThinkingMode.on)
                 }
                 .help("--strict-thinking: never end a reply while the model is still thinking — some models stop mid-thought, which leaves a coding agent a reply of reasoning alone. Off (the default) lets a reply end whenever the model stops; Auto holds only the requests that offer tools, an agent's turns (splash 1.8.1+); On holds every thinking request — the flag alone, which splash 1.7.8+ already knows. Off and Auto pass their value only on splash 1.8.1+; on older versions the server's own default (off) applies.")
-                TextField("Loop adapter", text: $settings.loopAdapter, prompt: Text("none (e.g. OWNER/REPO:FOLDER)"))
-                    .help("--loop-adapter (splash 1.7.7+; Hub 1.7.8+): a Looped Qwen4 adapter's folder — loop_adapter_mlx.json and .safetensors, as Looped-Qwen4-35B-A3B ships them — on disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or three times per token. With a Hub path, splash fetches the two files into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Blank = none.")
+                Picker("Thinking budget", selection: $settings.thinkingBudgetChoice) {
+                    Text("No cap (default)").tag(SettingsModel.ThinkingBudgetChoice.noCap)
+                    ForEach(SettingsModel.ThinkingBudgetChoice.offered, id: \.self) { choice in
+                        Text(LocalizedStringKey(String(format: "%@ tokens",
+                                                       Self.groupedBudget(choice))))
+                            .tag(choice)
+                    }
+                    Text("Custom…").tag(SettingsModel.ThinkingBudgetChoice.custom)
+                }
+                .help(Self.thinkingBudgetHelp)
+                if settings.thinkingBudgetChoice == .custom {
+                    TextField("Thinking budget", text: $settings.thinkingBudgetField,
+                              prompt: Text("tokens, e.g. 8192"))
+                        .help(Self.thinkingBudgetHelp)
+                }
+                if let err = settings.thinkingBudgetError {
+                    Text("Thinking budget \(err)")
+                        .font(.system(size: 10))
+                        .foregroundColor(.orange)
+                }
+                Picker("Loop adapter", selection: $settings.loopAdapterChoice) {
+                    Text("Off (default)").tag(SettingsModel.LoopAdapterChoice.off)
+                    Text("Two passes").tag(SettingsModel.LoopAdapterChoice.two)
+                    Text("Three passes").tag(SettingsModel.LoopAdapterChoice.three)
+                    Text("Custom…").tag(SettingsModel.LoopAdapterChoice.custom)
+                }
+                .disabled(!SplashModels.takesNVFP4KV(settings.modelID))
+                .help(Self.loopAdapterHelp)
+                if settings.loopAdapterChoice == .custom {
+                    TextField("Loop adapter", text: $settings.loopAdapter,
+                              prompt: Text("none (e.g. OWNER/REPO:FOLDER)"))
+                        .help(Self.loopAdapterCustomHelp)
+                }
+                if !SplashModels.takesNVFP4KV(settings.modelID) {
+                    Text("Loop adapter is Qwen4-35B-A3B's — another model's start is refused")
+                        .font(.system(size: 10))
+                        .foregroundColor(.orange)
+                }
                 TextField("Draft model", text: $settings.draftModel, prompt: Text("family default (e.g. meta-models/Muse-Glimmer-1.5-30B-INT4-assistant)"))
                     .help("--draft-model (splash 1.9.1+): the speculative-decoding draft, a Hub repository or a local directory, in place of the family's default. Muse Glimmer's default is the publisher's BF16 assistant; meta-models/Muse-Glimmer-1.5-30B-INT4-assistant is its packed INT4 one. Blank = the default.")
                 Toggle("Expert file cache", isOn: $settings.expertFileCache)
@@ -887,6 +1097,8 @@ struct SettingsView: View {
                     .help("Hide or show the load section — server-wide totals and averages since splash started. Your choice is remembered between launches.")
                 Toggle("Today", isOn: $settings.todayShown)
                     .help("Hide or show the today section — aggregates since midnight for today's requests, persisted across server restarts. Your choice is remembered between launches.")
+                Toggle("Quick settings", isOn: $settings.quickSettingsShown)
+                    .help("Hide or show the quick settings section — the model and the controls that change how the server runs. Your choice is remembered between launches.")
                 Toggle("Server", isOn: $settings.serverShown)
                     .help("Hide or show the server section — what splash is serving and where. Your choice is remembered between launches.")
             }

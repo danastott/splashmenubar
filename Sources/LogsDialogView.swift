@@ -86,7 +86,8 @@ struct LogsDialogView: View {
     /// One visible log line, from either channel.
     struct LogLine: Identifiable {
         let id: Int
-        /// "HH:MM:SS", or nil when the line carries no timestamp.
+        /// The clock's "HH:MM:SS" (splash 1.9.3's "YYYY-MM-DD " date is
+        /// dropped), or nil when the line carries no timestamp.
         let time: String?
         /// The line without its leading timestamp (display and export).
         let text: String

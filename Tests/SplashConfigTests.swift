@@ -26,11 +26,13 @@ final class SplashConfigTests: XCTestCase {
         c.loadExpanded = false
         c.todayExpanded = false
         c.serverExpanded = false
+        c.quickSettingsExpanded = false
         c.gaugesShown = false
         c.graphShown = false
         c.loadShown = false
         c.todayShown = false
         c.serverShown = false
+        c.quickSettingsShown = false
         c.adaptivePolling = false
         c.menuBarDisplay = .lastTokens
         // Toggle away from the default so a field missing from the encoded
@@ -130,6 +132,7 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertTrue(c.loadExpanded)
         XCTAssertTrue(c.todayExpanded)
         XCTAssertTrue(c.serverExpanded)
+        XCTAssertTrue(c.quickSettingsExpanded)
         // No `notifications` map: the kind defaults apply (request-finished
         // off, the rest on).
         XCTAssertFalse(c.notificationsEnabled(.requestFinished))
@@ -152,10 +155,12 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertTrue(c.loadShown)
         XCTAssertTrue(c.todayShown)
         XCTAssertTrue(c.serverShown)
+        XCTAssertTrue(c.quickSettingsShown)
         XCTAssertTrue(c.gaugesExpanded)
         XCTAssertTrue(c.loadExpanded)
         XCTAssertTrue(c.todayExpanded)
         XCTAssertTrue(c.serverExpanded)
+        XCTAssertTrue(c.quickSettingsExpanded)
     }
 
     /// Appearance and gauge colors persist, and a file written before they
@@ -292,6 +297,7 @@ final class SplashConfigTests: XCTestCase {
         // applySettings applies the flyout's live state on a normal Save.
         XCTAssertFalse(m.asConfig.gaugesShown)
         XCTAssertTrue(m.asConfig.serverShown)
+        XCTAssertTrue(m.asConfig.quickSettingsShown)
         XCTAssertTrue(m.asConfig.gaugesExpanded)
         m.model = "custom/model:V"
         m.customModel = true
@@ -339,11 +345,13 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertTrue(m.asConfig.loadShown)
         XCTAssertTrue(m.asConfig.todayShown)
         XCTAssertTrue(m.asConfig.serverShown)
+        XCTAssertTrue(m.asConfig.quickSettingsShown)
         XCTAssertTrue(m.asConfig.gaugesExpanded)
         XCTAssertTrue(m.asConfig.graphExpanded)
         XCTAssertTrue(m.asConfig.loadExpanded)
         XCTAssertTrue(m.asConfig.todayExpanded)
         XCTAssertTrue(m.asConfig.serverExpanded)
+        XCTAssertTrue(m.asConfig.quickSettingsExpanded)
 
         // Reloading from a saved config clears resetToDefaultsApplied and discards unsaved edits.
         m.reload(from: c)
@@ -488,6 +496,7 @@ final class SplashConfigTests: XCTestCase {
         c.shutdownTimeout = 10
         c.cacheHistorySpacing = "4K"
         c.loopAdapter = "owner/repo:mlx/default_t3"
+        c.thinkingTokenBudget = 8192
         c.strictThinkingMode = .on
         // 1.8.0: bare --strict-thinking (on) passes, the off modes'
         // 1.8.1 values don't — the 1.7.x list below stands alone.
@@ -497,6 +506,7 @@ final class SplashConfigTests: XCTestCase {
             "--port", "8000",
             "--cache-history-spacing", "4K",
             "--loop-adapter", "owner/repo:mlx/default_t3",
+            "--thinking-token-budget", "8192",
             "--strict-thinking",
             "--max-concurrent-requests", "8",
             "--sampling-default", "temperature=0.7",
@@ -517,7 +527,7 @@ final class SplashConfigTests: XCTestCase {
                      "--weights", "--recalibrate-ane", "--shutdown-timeout",
                      "--cache-history-spacing", "--loop-adapter",
                      "--strict-thinking", "--gpu-share", "--lora",
-                     "--ple-file-cache"] {
+                     "--ple-file-cache", "--thinking-token-budget"] {
             XCTAssertFalse(a.contains(flag), "unexpected \(flag)")
         }
 
@@ -785,6 +795,77 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertEqual(try decode(#"{"model":"m","port":1,"decodeGap":"250"}"#).model, "m")
     }
 
+    /// A hand-edited file's thinking budget normalizes as safely as the step
+    /// time's: a positive token count is kept, and 0, a negative or a wrong
+    /// JSON type reads as nil — the server's own default, no cap — never
+    /// quarantining the file.
+    func testInvalidThinkingTokenBudgetNormalizes() throws {
+        func decode(_ json: String) throws -> SplashConfig {
+            try JSONDecoder().decode(SplashConfig.self, from: Data(json.utf8))
+        }
+        // Positive: kept as-is.
+        XCTAssertEqual(try decode(#"{"model":"m","port":1,"thinkingTokenBudget":1}"#)
+                           .thinkingTokenBudget, 1)
+        XCTAssertEqual(try decode(#"{"model":"m","port":1,"thinkingTokenBudget":16384}"#)
+                           .thinkingTokenBudget, 16384)
+        // 0 and a negative mean no cap, which nil already says.
+        XCTAssertNil(try decode(#"{"model":"m","port":1,"thinkingTokenBudget":0}"#)
+                         .thinkingTokenBudget)
+        XCTAssertNil(try decode(#"{"model":"m","port":1,"thinkingTokenBudget":-5}"#)
+                         .thinkingTokenBudget)
+        // Wrong JSON type: nil, and the file still loads.
+        XCTAssertNil(try decode(#"{"model":"m","port":1,"thinkingTokenBudget":"8192"}"#)
+                         .thinkingTokenBudget)
+        XCTAssertEqual(try decode(#"{"model":"m","port":1,"thinkingTokenBudget":"8192"}"#).model,
+                       "m")
+        // Absent: the default, no cap.
+        XCTAssertNil(SplashConfig.default.thinkingTokenBudget)
+    }
+
+    /// The thinking budget round-trips through the config file under its own
+    /// key, and a config from before it existed loads without one.
+    func testThinkingTokenBudgetRoundTrip() throws {
+        var c = SplashConfig.default
+        c.thinkingTokenBudget = 4096
+        let data = try JSONEncoder().encode(c)
+        let json = String(decoding: data, as: UTF8.self)
+        XCTAssertTrue(json.contains("\"thinkingTokenBudget\""))
+        let d = try JSONDecoder().decode(SplashConfig.self, from: data)
+        XCTAssertEqual(d.thinkingTokenBudget, 4096)
+        XCTAssertEqual(d, c)
+        // A file that predates the field: no cap.
+        let old = try JSONDecoder().decode(SplashConfig.self,
+                                           from: Data(#"{"model":"m","port":1}"#.utf8))
+        XCTAssertNil(old.thinkingTokenBudget)
+    }
+
+    /// --thinking-token-budget passes on splash 1.7.2+ and only there: an
+    /// older or unknown version keeps its own default (no cap), as do 0, a
+    /// negative and nil.
+    func testThinkingTokenBudgetNeedsSplash172() {
+        var c = SplashConfig.default
+        c.thinkingTokenBudget = 8192
+        for version in ["1.7.2", "1.7.3", "1.9.3", "1.10.0"] {
+            let args = c.serveArguments(launchVersion: version)
+            guard let i = args.firstIndex(of: "--thinking-token-budget") else {
+                return XCTFail("no --thinking-token-budget on \(version)")
+            }
+            XCTAssertEqual(args[i + 1], "8192", version)
+        }
+        for version in [String?.none, "1.7.1", "1.6.2"] {
+            XCTAssertFalse(c.serveArguments(launchVersion: version)
+                               .contains("--thinking-token-budget"),
+                           "\(version ?? "unknown")")
+        }
+        // Only a positive count passes, even on 1.7.2+.
+        c.thinkingTokenBudget = 0
+        XCTAssertFalse(c.serveArguments(launchVersion: "1.9.3").contains("--thinking-token-budget"))
+        c.thinkingTokenBudget = -1
+        XCTAssertFalse(c.serveArguments(launchVersion: "1.9.3").contains("--thinking-token-budget"))
+        c.thinkingTokenBudget = nil
+        XCTAssertFalse(c.serveArguments(launchVersion: "1.9.3").contains("--thinking-token-budget"))
+    }
+
     /// splash 1.9.0's --decode-gap passes only there, and so does a
     /// --max-concurrent-requests above 8: older and unknown versions keep
     /// the 500 ms default and the 8-lane cap those versions allow.
@@ -1023,5 +1104,35 @@ final class SplashConfigTests: XCTestCase {
         let warning = try XCTUnwrap(SplashConfig.load().warning)
         XCTAssertFalse(warning.contains("was moved"), warning)
         XCTAssertTrue(FileManager.default.fileExists(atPath: SplashConfig.configURL.path))
+    }
+
+    /// The flyout's QUICK SETTINGS section has its own show/hide and chevron
+    /// flags: they round-trip, a config saved before they existed opens with
+    /// the section shown and expanded, and the Settings form carries the
+    /// visibility both ways.
+    func testQuickSettingsSectionFlagsRoundTripAndReachTheSettingsForm() throws {
+        var c = SplashConfig.default
+        XCTAssertTrue(c.quickSettingsShown)
+        XCTAssertTrue(c.quickSettingsExpanded)
+        c.quickSettingsShown = false
+        c.quickSettingsExpanded = false
+        let data = try JSONEncoder().encode(c)
+        let back = try JSONDecoder().decode(SplashConfig.self, from: data)
+        XCTAssertFalse(back.quickSettingsShown)
+        XCTAssertFalse(back.quickSettingsExpanded)
+
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        json.removeValue(forKey: "quickSettingsShown")
+        json.removeValue(forKey: "quickSettingsExpanded")
+        let older = try JSONDecoder().decode(
+            SplashConfig.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertTrue(older.quickSettingsShown)
+        XCTAssertTrue(older.quickSettingsExpanded)
+
+        let form = SettingsModel(config: back)
+        XCTAssertFalse(form.quickSettingsShown)
+        XCTAssertFalse(form.asConfig.quickSettingsShown)
+        form.quickSettingsShown = true
+        XCTAssertTrue(form.asConfig.quickSettingsShown)
     }
 }

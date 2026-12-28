@@ -2,28 +2,34 @@ import Foundation
 import Combine
 import SwiftUI
 
-/// The single owner of splash's output-line timestamp: the "HH:MM:SS "
-/// prefix splash prints on every line (the same prefix
-/// `SplashParser.parse` strips before its prefix matches). The server log
-/// buffer stores lines raw — the Logs dialog splits the prefix at render
-/// (Time column, export) — and the places that show lines without the
-/// prefix (`crashLines`, `lastOutputLine`) strip through here, so the
-/// regex lives in exactly one place.
+/// The single owner of splash's output-line timestamp: the prefix splash
+/// prints on every line — "HH:MM:SS " through 1.9.2, "YYYY-MM-DD HH:MM:SS "
+/// from 1.9.3 (the same prefix `SplashParser.parse` strips before its
+/// prefix matches). The server log buffer stores lines raw — the Logs
+/// dialog splits the prefix at render (Time column, export) — and the
+/// places that show lines without the prefix (`crashLines`,
+/// `lastOutputLine`) strip through here, so the regex lives in exactly
+/// one place.
 enum LogTimestamp {
-    /// The leading "HH:MM:SS " splash prefixes output lines with.
-    static let pattern = #"^\d{2}:\d{2}:\d{2} "#
+    /// The leading timestamp splash prefixes output lines with: a
+    /// `YYYY-MM-DD ` date (splash 1.9.3+) in front of the clock, or the
+    /// clock alone (splash 1.9.2 and older).
+    static let pattern = #"^(?:\d{4}-\d{2}-\d{2} )?\d{2}:\d{2}:\d{2} "#
 
-    /// Split a leading timestamp off a raw line: the "HH:MM:SS" (or nil
-    /// when the line carries none) and the line without its prefix.
+    /// Split a leading timestamp off a raw line: the clock's "HH:MM:SS"
+    /// — the date, when there is one, is dropped, so the Time column and
+    /// the export keep showing the clock — or nil when the line carries
+    /// none — and the line without its prefix.
     static func split(_ raw: String) -> (time: String?, text: String) {
         guard let range = raw.range(of: pattern, options: .regularExpression) else {
             return (nil, raw)
         }
-        return (
-            String(raw[raw.startIndex..<range.upperBound])
-                .trimmingCharacters(in: .whitespaces),
-            String(raw[range.upperBound...])
-        )
+        // The clock is the last space-separated piece of the match: the
+        // optional date sits in front of it, and the trailing space that
+        // ends the match is the last separator.
+        let clock = String(raw[raw.startIndex..<range.upperBound]).dropLast()
+        let time = clock.split(separator: " ").last.map(String.init)
+        return (time, String(raw[range.upperBound...]))
     }
 }
 
@@ -209,6 +215,7 @@ final class MetricsStore: ObservableObject {
     @Published var loadExpanded = true
     @Published var todayExpanded = true
     @Published var serverExpanded = true
+    @Published var quickSettingsExpanded = true
     /// Consecutive failed /status polls: the ready/alive flip waits for two,
     /// so one slow poll can't blip the menu bar's dot to yellow.
     private var pollFailureStreak = 0
@@ -265,6 +272,12 @@ final class MetricsStore: ObservableObject {
     @Published var serverStartedAt: Date?
     @Published var weightsReleased = false
     @Published var weightsRestoring = false
+    /// The flyout's "Free memory now" outcome, shown inline in its row for
+    /// a few seconds and then cleared (AppDelegate sets and clears it):
+    /// "released", "busy" or "couldn't release", nil for no line.
+    @Published var releaseOutcome: String?
+    /// True while that request is in flight: its button is disabled.
+    @Published var releaseMemoryInFlight = false
     @Published var weightsRestores = 0
     @Published var weightsRestoreFailures = 0
     /// Idle seconds after which the server releases its weights and the
@@ -553,7 +566,7 @@ final class MetricsStore: ObservableObject {
             startupDetail = String(localized: "Weights loaded in \(Fmt.seconds(s))")
             startupFraction = nil
         case .raw(let text):
-            // Drop splash's "HH:MM:SS " prefix; the card shows elapsed time.
+            // Drop splash's timestamp prefix; the card shows elapsed time.
             let shown = LogTimestamp.split(text).text
             if !shown.isEmpty { lastOutputLine = shown }
         }
@@ -996,6 +1009,8 @@ final class MetricsStore: ObservableObject {
         weightsRestoring = false
         weightsRestores = 0
         weightsRestoreFailures = 0
+        releaseOutcome = nil
+        releaseMemoryInFlight = false
         weightsIdleReleaseSeconds = nil
         inputModalities = []
         aneState = nil
