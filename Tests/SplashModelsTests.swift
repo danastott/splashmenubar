@@ -247,6 +247,71 @@ final class SplashModelsTests: XCTestCase {
         XCTAssertEqual(Set(lowered).count, lowered.count)
     }
 
+    /// Mistral 5 Nano's three builds, in the order splash 1.9.3's
+    /// suggested-models.tsv lists them.
+    private let mistralIDs = [
+        "mlx-community/NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp",
+        "ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF:IQ3_XXS",
+        "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF:UD-IQ2_XXS",
+    ]
+
+    /// The 1.9.3 list's additions: Mistral 5 Nano's three builds, offered
+    /// by the fallback catalog and carrying the labels
+    /// `parseSuggestedModels` gives the same three TSV rows.
+    func testFallbackCatalogTracksSplash193Additions() {
+        let ids = SplashModels.fallbackCatalog.map(\.id)
+        for id in mistralIDs {
+            XCTAssertTrue(ids.contains(id), "missing \(id)")
+        }
+        // Same order the 1.9.3 TSV lists them in.
+        XCTAssertEqual(ids.suffix(3).map { $0.lowercased() },
+                       mistralIDs.map { $0.lowercased() })
+        let labels = Dictionary(uniqueKeysWithValues:
+            SplashModels.fallbackCatalog.map { ($0.id.lowercased(), $0.label) })
+        for id in mistralIDs {
+            XCTAssertEqual(labels[id.lowercased()],
+                           SplashModels.parseSuggestedModels(tsvRow(id)).first?.label,
+                           "\(id) is labelled like its TSV row")
+        }
+    }
+
+    /// The three Mistral 5 Nano rows of splash 1.9.3's
+    /// `suggested-models.tsv`, verbatim.
+    private func tsvRow(_ id: String) -> String {
+        switch id {
+        case "mlx-community/NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp":
+            return "\(id)\tMistral-5-Nano\t96\t60\tText and images"
+        case "ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF:IQ3_XXS":
+            return "\(id)\tMistral-5-Nano\t48\t42\tText and images"
+        default:
+            return "\(id)\tMistral-5-Nano\t36\t31\tText and images"
+        }
+    }
+
+    /// With no splash installed the catalog is the fallback, so the
+    /// picker's choices offer Mistral 5 Nano (splash 1.9.3+ serves it).
+    func testMistral5NanoOfferedWithoutSplashInstalled() throws {
+        let empty = FileManager.default.temporaryDirectory
+            .appendingPathComponent("splashmenubar-empty-\(UUID().uuidString)",
+                                   isDirectory: true)
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        let previousPath = SplashInstaller.searchPathOverride
+        let previousRoots = SplashInstaller.appBundleRoots
+        defer {
+            SplashInstaller.searchPathOverride = previousPath
+            SplashInstaller.appBundleRoots = previousRoots
+            try? FileManager.default.removeItem(at: empty)
+        }
+        SplashInstaller.searchPathOverride = [empty.path]
+        SplashInstaller.appBundleRoots = [empty]
+        XCTAssertNil(SplashModels.suggestedModelsURL())
+        XCTAssertEqual(SplashModels.catalog, SplashModels.fallbackCatalog)
+        let choices = SplashModels.choices().map { $0.id.lowercased() }
+        for id in mistralIDs {
+            XCTAssertTrue(choices.contains(id.lowercased()), "choices miss \(id)")
+        }
+    }
+
     /// Muse Glimmer's checkpoints the suggested list doesn't carry — the
     /// release's BF16 repository and mlx-community's 4-bit conversion —
     /// are offered once each.

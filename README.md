@@ -304,7 +304,9 @@ UI refresh, speed graph span, auto-restart, launch options and appearance;
   over the Hugging Face cache — the repositories and their versions, with
   sizes — where new models (or a specific revision) are downloaded with
   streamed progress, and versions or whole repositories are removed, freeing
-  the disk no remaining version references.
+  the disk no remaining version references. Its built-in model list (used
+  when no splash is installed) includes Mistral 5 Nano (text and images;
+  splash 1.9.3+).
 - **Stuck request detection**: while a request is in flight, its progress —
   prompt tokens processed plus tokens generated, summed over the active
   requests — is checked against the last poll. If it stops moving for a

@@ -117,7 +117,7 @@ enum SplashModels {
     private static let tsvCache = TsvCatalogCache()
 
     /// One recommended GGUF / MLX build per supported family
-    /// (https://github.com/incoai/splash#models), as of splash 1.9.0's
+    /// (https://github.com/incoai/splash#models), as of splash 1.9.3's
     /// suggested-models list.
     static let fallbackCatalog: [KnownModel] = [
         .init(id: "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M", label: "Qwen4-35B-A3B · GGUF UD-Q4_K_M"),
@@ -143,6 +143,17 @@ enum SplashModels {
         .init(id: "unsloth/Ornith-1.5-122B-GGUF:UD-Q4_K_XL", label: "Ornith 1.5 122B · GGUF UD-Q4_K_XL"),
         .init(id: "ornith-ai/Ornith-1.5-122B-MLX-4bit", label: "Ornith 1.5 122B · MLX 4-bit"),
         .init(id: "prism-ml/Ternary-Bonsai-2.5-27B-GGUF:PQ2_0", label: "Ternary Bonsai 2.5 27B · GGUF PQ2_0"),
+        // Mistral 5 Nano (splash 1.9.3+): text and images. It reasons at
+        // low, high or max (default high) and cannot turn reasoning off.
+        // The labels match what `parseSuggestedModels` gives the same
+        // three TSV rows (a variant names a GGUF; the MLX repo's name is
+        // the family's).
+        .init(id: "mlx-community/NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp",
+              label: "Mistral-5-Nano · MLX"),
+        .init(id: "ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF:IQ3_XXS",
+              label: "Mistral-5-Nano · GGUF IQ3_XXS"),
+        .init(id: "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF:UD-IQ2_XXS",
+              label: "Mistral-5-Nano · GGUF UD-IQ2_XXS"),
     ]
 
     /// A (path, mtime)-keyed cache of the parsed `suggested-models.tsv`.
