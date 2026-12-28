@@ -77,9 +77,12 @@ from source: [`make`](#build).
 The flyout while a request is decoding: the tok/s, prefill and cache-hit
 gauges, the GPU/CPU/RAM bars, the history graph with its tabs (decode and
 prefill speed, cache hit, GPU, CPU, RAM, and the TTFT and ITL medians), the
-last request, today's stats, the Quick settings section (the served model with
+load rows, today's stats, the Quick settings section (the served model with
 Energy mode, Loop adapter, Thinking budget and Free memory now under it) and
-the Server section's read-outs.
+the Server section's read-outs. The "external" badge marks a server the app
+attached to rather than started itself; for such a server the Last request
+section stays hidden, because it is built from the lines splash prints as a
+request finishes, which only a server the app started provides.
 
 ![The flyout while a request is decoding](screenshots/screenshot-flyout.png)
 
