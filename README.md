@@ -77,7 +77,9 @@ from source: [`make`](#build).
 The flyout while a request is decoding: the tok/s, prefill and cache-hit
 gauges, the GPU/CPU/RAM bars, the history graph with its tabs (decode and
 prefill speed, cache hit, GPU, CPU, RAM, and the TTFT and ITL medians), the
-last request, today's stats and the served model.
+last request, today's stats, and the Server section: the served model with
+the quick controls under it (Energy mode, Loop adapter, Thinking budget, Free
+memory now), then the server's own read-outs.
 
 ![The flyout while a request is decoding](screenshots/screenshot-flyout.png)
 
