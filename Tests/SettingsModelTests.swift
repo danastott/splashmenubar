@@ -370,9 +370,15 @@ final class SettingsModelTests: XCTestCase {
         let other = SettingsModel(config: .default)
         other.model = "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M"
         XCTAssertFalse(SplashModels.takesNVFP4KV(other.modelID))
-        // The gating reads the model in the field, not a stored copy.
+        // The gating reads the model in the field, not a stored copy, and
+        // switching to another model leaves the chosen adapter alone.
+        qwen.loopAdapterChoice = .two
+        qwen.model = "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M"
+        XCTAssertFalse(SplashModels.takesNVFP4KV(qwen.modelID))
+        XCTAssertEqual(qwen.asConfig.loopAdapter, SettingsModel.LoopAdapterChoice.twoPasses)
+        qwen.model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
         XCTAssertTrue(SplashModels.takesNVFP4KV(qwen.modelID))
-        XCTAssertFalse(SplashModels.takesNVFP4KV(other.modelID))
+        XCTAssertEqual(qwen.asConfig.loopAdapter, SettingsModel.LoopAdapterChoice.twoPasses)
     }
 
     /// The Thinking budget picker derives from the stored count the same way:

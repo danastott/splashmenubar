@@ -703,3 +703,4 @@
 "QUICK SETTINGS" = "빠른 설정";
 "Quick settings" = "빠른 설정";
 "Hide or show the quick settings section — the model and the controls that change how the server runs. Your choice is remembered between launches." = "빠른 설정 섹션(모델과 서버 동작을 바꾸는 컨트롤)을 표시하거나 숨깁니다. 선택 사항은 시작 사이에 기억됩니다.";
+"Thinking budget %@" = "생각 토큰 예산 %@";

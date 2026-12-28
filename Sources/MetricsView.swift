@@ -1490,10 +1490,7 @@ struct MetricsView: View {
             (.noCap, String(localized: "No cap (default)"))
         ]
         for preset in SettingsModel.ThinkingBudgetChoice.offered {
-            let n = NumberFormatter.localizedString(
-                from: NSNumber(value: SettingsModel.ThinkingBudgetChoice.budget(of: preset)),
-                number: .decimal)
-            rows.append((preset, String(format: String(localized: "%@ tokens"), n)))
+            rows.append((preset, SettingsModel.ThinkingBudgetChoice.label(of: preset)))
         }
         if choice == .custom {
             rows.append((.custom, String(localized: "Custom…")))
