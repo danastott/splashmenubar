@@ -77,18 +77,36 @@ final class AppDelegateServeArgsTests: XCTestCase {
             ("decodeGap", { $0.decodeGap = 600 }),
             ("thinkingTokenBudget", { $0.thinkingTokenBudget = 4096 })
         ]
+        func expectNamed(_ name: String, _ from: SplashConfig, _ to: SplashConfig) {
+            XCTAssertEqual(from.serveArguments(launchVersion: nil),
+                           to.serveArguments(launchVersion: nil),
+                           "\(name) should be invisible without a version")
+            XCTAssertNotEqual(from.serveArguments(launchVersion: "1.9.3"),
+                              to.serveArguments(launchVersion: "1.9.3"),
+                              "\(name) should be passed on 1.9.3")
+            XCTAssertTrue(AppDelegate.gatedOptionsDiffer(from, to), name)
+        }
         let base = SplashConfig.default
         for (name, change) in rows {
             var changed = base
             change(&changed)
-            XCTAssertEqual(base.serveArguments(launchVersion: nil),
-                           changed.serveArguments(launchVersion: nil),
-                           "\(name) should be invisible without a version")
-            XCTAssertNotEqual(base.serveArguments(launchVersion: "1.9.3"),
-                              changed.serveArguments(launchVersion: "1.9.3"),
-                              "\(name) should be passed on 1.9.3")
-            XCTAssertTrue(AppDelegate.gatedOptionsDiffer(base, changed), name)
+            expectNamed(name, base, changed)
         }
+        // Two flags hide a change only from a non-default starting point:
+        // the concurrency cap is 8 until 1.9.0, so 12 → 20 reads the same
+        // without a version, and the q4 KV format passes only for a Muse
+        // Glimmer model on 1.9.1+.
+        var twelve = base
+        twelve.maxConcurrentRequests = 12
+        var twenty = base
+        twenty.maxConcurrentRequests = 20
+        expectNamed("maxConcurrentRequests", twelve, twenty)
+        var glimmer = base
+        glimmer.model = "owner/Muse-Glimmer-1.5-GGUF:Q4"
+        XCTAssertTrue(SplashModels.takesQ4KV(glimmer.model))
+        var q4 = glimmer
+        q4.kvFormat = "q4_gs32_zpf16"
+        expectNamed("kvFormat", glimmer, q4)
         XCTAssertFalse(AppDelegate.gatedOptionsDiffer(base, base))
     }
 
