@@ -87,8 +87,9 @@ enum SplashParser {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .raw(trimmed) }
 
-        // Strip a leading "HH:MM:SS " timestamp for prefix-based matches
-        // (the regex is owned by LogTimestamp).
+        // Strip a leading timestamp ("HH:MM:SS ", or "YYYY-MM-DD HH:MM:SS "
+        // from splash 1.9.3) for prefix-based matches (the regex is owned
+        // by LogTimestamp).
         let stamped = LogTimestamp.split(trimmed)
         let body = stamped.text
 
