@@ -228,20 +228,29 @@ final class SettingsModel: ObservableObject {
     enum ThinkingBudgetChoice: String, CaseIterable {
         case noCap, k1024, k4096, k16384, custom
 
-        /// The budgets the picker offers, in the picker's order.
-        static let presets: [Int] = [1024, 4096, 16384]
-
         /// The presets, in the picker's order, as choices.
         static let offered: [ThinkingBudgetChoice] = [.k1024, .k4096, .k16384]
 
-        /// A preset's token count, for the picker's row labels.
+        /// A preset's token count (0 for No cap and Custom, which have
+        /// none): the one place the three budgets are written down.
         static func budget(of choice: ThinkingBudgetChoice) -> Int {
             switch choice {
-            case .k1024: return Self.presets[0]
-            case .k4096: return Self.presets[1]
-            case .k16384: return Self.presets[2]
+            case .k1024: return 1024
+            case .k4096: return 4096
+            case .k16384: return 16384
             case .noCap, .custom: return 0
             }
+        }
+
+        /// A preset's row label, e.g. "1,024 tokens": the count grouped in
+        /// this locale's digits inside the catalogs' "%@ tokens". Localize
+        /// first, then fill the count in — a `LocalizedStringKey` built from
+        /// the finished string never matches the catalog key, which leaves
+        /// the word in English.
+        static func label(of choice: ThinkingBudgetChoice) -> String {
+            let grouped = NumberFormatter.localizedString(
+                from: NSNumber(value: budget(of: choice)), number: .decimal)
+            return String(format: String(localized: "%@ tokens"), grouped)
         }
 
         /// The choice a stored `thinkingTokenBudget` stands for: nil is No
@@ -249,10 +258,7 @@ final class SettingsModel: ObservableObject {
         /// — a hand-edited 8192, say — is Custom.
         static func derive(_ stored: Int?) -> ThinkingBudgetChoice {
             guard let n = stored, n > 0 else { return .noCap }
-            if presets.contains(n) {
-                return offered.first { $0.storedValue(nil) == n }!
-            }
-            return .custom
+            return offered.first { budget(of: $0) == n } ?? .custom
         }
 
         /// The budget a choice writes: nil for No cap, the preset's count for
@@ -261,9 +267,7 @@ final class SettingsModel: ObservableObject {
         func storedValue(_ custom: Int?) -> Int? {
             switch self {
             case .noCap: return nil
-            case .k1024: return Self.presets[0]
-            case .k4096: return Self.presets[1]
-            case .k16384: return Self.presets[2]
+            case .k1024, .k4096, .k16384: return Self.budget(of: self)
             case .custom: return custom
             }
         }
@@ -627,15 +631,6 @@ struct SettingsView: View {
         String(localized: "--model: a supported model, or Custom… for any Hugging Face model as OWNER/REPO[:VARIANT] with the GGUF variant after ':'. Downloaded models are found in the Hugging Face cache; others download on first start, along with their draft.")
     }
 
-    /// A Thinking budget preset's count in this locale's digits, e.g. "1,024":
-    /// the picker's row is then "%@ tokens", the key the catalogs carry, so
-    /// only the grouping differs between locales and the word stays translated.
-    private static func groupedBudget(_ choice: SettingsModel.ThinkingBudgetChoice) -> String {
-        NumberFormatter.localizedString(
-            from: NSNumber(value: SettingsModel.ThinkingBudgetChoice.budget(of: choice)),
-            number: .decimal)
-    }
-
     /// Help text shared by the Thinking budget picker and its Custom field.
     private static var thinkingBudgetHelp: String {
         // The key is long enough that its literals are split across source
@@ -897,8 +892,7 @@ struct SettingsView: View {
                 Picker("Thinking budget", selection: $settings.thinkingBudgetChoice) {
                     Text("No cap (default)").tag(SettingsModel.ThinkingBudgetChoice.noCap)
                     ForEach(SettingsModel.ThinkingBudgetChoice.offered, id: \.self) { choice in
-                        Text(LocalizedStringKey(String(format: "%@ tokens",
-                                                       Self.groupedBudget(choice))))
+                        Text(verbatim: SettingsModel.ThinkingBudgetChoice.label(of: choice))
                             .tag(choice)
                     }
                     Text("Custom…").tag(SettingsModel.ThinkingBudgetChoice.custom)

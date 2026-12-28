@@ -59,6 +59,57 @@ final class AppDelegateServeArgsTests: XCTestCase {
             ["serve", "--revision"])
     }
 
+    /// A Save made while the launch version is unresolved compares the
+    /// serve arguments without the version-gated flags, so a change
+    /// confined to one of them reads as "no change" — unless
+    /// `gatedOptionsDiffer` names it for the deferred re-check. Each row is
+    /// a flag that is invisible without a version and passed on a current
+    /// splash; every one must be named.
+    func testGatedOptionsDifferNamesEveryFlagTheUnresolvedVersionHides() {
+        let rows: [(String, (inout SplashConfig) -> Void)] = [
+            ("strictThinkingMode", { $0.strictThinkingMode = .auto }),
+            ("pleFileCacheMode", { $0.pleFileCacheMode = .auto }),
+            ("expertFileCache", { $0.expertFileCache = true }),
+            ("draftModel", { $0.draftModel = "owner/draft" }),
+            ("gpuShare", { $0.gpuShare = 80 }),
+            ("lora", { $0.lora = "/tmp/adapter" }),
+            ("shutdownTimeout", { $0.shutdownTimeout = 0 }),
+            ("decodeGap", { $0.decodeGap = 600 }),
+            ("thinkingTokenBudget", { $0.thinkingTokenBudget = 4096 })
+        ]
+        func expectNamed(_ name: String, _ from: SplashConfig, _ to: SplashConfig) {
+            XCTAssertEqual(from.serveArguments(launchVersion: nil),
+                           to.serveArguments(launchVersion: nil),
+                           "\(name) should be invisible without a version")
+            XCTAssertNotEqual(from.serveArguments(launchVersion: "1.9.3"),
+                              to.serveArguments(launchVersion: "1.9.3"),
+                              "\(name) should be passed on 1.9.3")
+            XCTAssertTrue(AppDelegate.gatedOptionsDiffer(from, to), name)
+        }
+        let base = SplashConfig.default
+        for (name, change) in rows {
+            var changed = base
+            change(&changed)
+            expectNamed(name, base, changed)
+        }
+        // Two flags hide a change only from a non-default starting point:
+        // the concurrency cap is 8 until 1.9.0, so 12 → 20 reads the same
+        // without a version, and the q4 KV format passes only for a Muse
+        // Glimmer model on 1.9.1+.
+        var twelve = base
+        twelve.maxConcurrentRequests = 12
+        var twenty = base
+        twenty.maxConcurrentRequests = 20
+        expectNamed("maxConcurrentRequests", twelve, twenty)
+        var glimmer = base
+        glimmer.model = "owner/Muse-Glimmer-1.5-GGUF:Q4"
+        XCTAssertTrue(SplashModels.takesQ4KV(glimmer.model))
+        var q4 = glimmer
+        q4.kvFormat = "q4_gs32_zpf16"
+        expectNamed("kvFormat", glimmer, q4)
+        XCTAssertFalse(AppDelegate.gatedOptionsDiffer(base, base))
+    }
+
     /// The splash 1.8.1 flags join the comparison on the versions that
     /// know them: a mode change passes a new flag there, so it reads as a
     /// change — and a setting the launch version doesn't support passes

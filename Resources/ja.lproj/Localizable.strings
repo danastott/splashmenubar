@@ -703,3 +703,4 @@
 "QUICK SETTINGS" = "クイック設定";
 "Quick settings" = "クイック設定";
 "Hide or show the quick settings section — the model and the controls that change how the server runs. Your choice is remembered between launches." = "クイック設定セクション(モデルと、サーバーの動作を変えるコントロール)の表示と非表示を切り替えます。選択は次回起動時まで記憶されます。";
+"Thinking budget %@" = "思考トークン数 %@";

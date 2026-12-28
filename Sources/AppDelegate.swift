@@ -2409,7 +2409,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `--draft-model`) — the fields whose
     /// arguments depend on the launch version. A change confined to them
     /// is exactly what the unresolved-version comparison can't see.
-    private static func gatedOptionsDiffer(_ a: SplashConfig, _ b: SplashConfig) -> Bool {
+    static func gatedOptionsDiffer(_ a: SplashConfig, _ b: SplashConfig) -> Bool {
         a.strictThinkingMode != b.strictThinkingMode
             || a.pleFileCacheMode != b.pleFileCacheMode
             || a.kvFormat != b.kvFormat
@@ -2420,6 +2420,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             || a.shutdownTimeout != b.shutdownTimeout
             || a.decodeGap != b.decodeGap
             || a.maxConcurrentRequests != b.maxConcurrentRequests
+            || a.thinkingTokenBudget != b.thinkingTokenBudget
     }
 
     /// Re-evaluates a Save's restart decision once the launch version
@@ -2684,8 +2685,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
             // Applied, or taken once the engine's current command finishes:
-            // both are accepted. The config keeps the start-time default
-            // and the store shows the new share before the next poll.
+            // both are accepted. Persist the share so the next start keeps
+            // it, and show it before the next poll.
             self.applyRestartConfig(new, logMessage: nil, running: false)
             self.store.gpuSharePercent = percent
         }
@@ -2746,11 +2747,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch choice {
         case .noCap: return String(localized: "No cap (default)")
         case .custom: return String(localized: "Custom…")
-        default:
-            let n = NumberFormatter.localizedString(
-                from: NSNumber(value: SettingsModel.ThinkingBudgetChoice.budget(of: choice)),
-                number: .decimal)
-            return String(format: String(localized: "%@ tokens"), n)
+        default: return SettingsModel.ThinkingBudgetChoice.label(of: choice)
         }
     }
 

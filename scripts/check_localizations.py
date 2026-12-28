@@ -9,6 +9,8 @@
    UI strings added to the code but forgotten in the manifest.
    Interpolated literals are skipped: their keys carry %@ / %lld
    placeholders that this check does not derive.
+3. No LocalizedStringKey(String(format:)): the finished string never
+   matches a catalog key, so the text would stay in English.
 """
 import pathlib
 import plistlib
@@ -68,6 +70,11 @@ LITERAL_PATTERNS = [
     re.compile(r'caption:\s*"((?:[^"\\]|\\.)*)",'),
 ]
 
+# A key built by String(format:) is looked up as the finished string
+# ("1.024 tokens"), which no catalog carries, so the text stays in English.
+# Localize the format first: String(format: String(localized: "%@ tokens"), n).
+FORMATTED_KEY = re.compile(r'LocalizedStringKey\(\s*String\(format:')
+
 
 def main() -> int:
     if not EN.is_dir():
@@ -110,6 +117,16 @@ def main() -> int:
         print(f"{len(missing)} literal(s) in Sources/ have no key in en.lproj:")
         for name, key in sorted(missing):
             print(f"  {name}: {key!r}")
+
+    # 3. Keys built with String(format:) never match a catalog entry.
+    formatted = [src.name for src in sorted((ROOT / "Sources").glob("*.swift"))
+                 if FORMATTED_KEY.search(src.read_text(encoding="utf-8"))]
+    if formatted:
+        failures += 1
+        print("LocalizedStringKey(String(format:) builds a key no catalog has; "
+              "localize the format first:")
+        for name in formatted:
+            print(f"  {name}")
 
     if failures:
         return 1

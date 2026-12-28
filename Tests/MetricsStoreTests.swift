@@ -653,6 +653,20 @@ final class MetricsStoreTests: XCTestCase {
         }
     }
 
+    /// The lines the 1.9.3 date prefix actually broke are the ones the
+    /// parser matches by prefix; a Thermal state line must still move the
+    /// badge, as it does without the date.
+    func testHandle193TimestampedThermalLineUpdatesTheState() {
+        withIsolatedStats {
+            let store = makeStore()
+            XCTAssertNil(store.thermalState)
+            store.handle(line: "2026-12-25 12:00:00 Thermal state: nominal \u{2192} fair")
+            XCTAssertEqual(store.thermalState, "fair")
+            store.handle(line: "12:00:05 Thermal state: fair \u{2192} nominal")
+            XCTAssertEqual(store.thermalState, "nominal")
+        }
+    }
+
     func testRetryLineMarksStartedAndFinishedRequest() {
         withIsolatedStats {
             let store = makeStore()
