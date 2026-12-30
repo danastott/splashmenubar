@@ -750,3 +750,10 @@
 "Open benchmark image…" = "開啟效能測試圖片…";
 "Opened the benchmark image" = "已開啟效能測試圖片";
 "Could not open the benchmark image" = "無法開啟效能測試圖片";
+"1 s" = "1 秒";
+"5 s" = "5 秒";
+"30 s" = "30 秒";
+"1 m" = "1 分鐘";
+"5 m" = "5 分鐘";
+"10 m" = "10 分鐘";
+"Benchmark for %@" = "效能測試：%@";

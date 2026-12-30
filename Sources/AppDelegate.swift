@@ -1157,6 +1157,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Takes the Share button's check mark down again; a new copy restarts it.
     private var benchmarkCopiedReset: Task<Void, Never>?
 
+    /// Takes the benchmark result row down again; a new run restarts it.
+    private var benchmarkNoticeReset: Task<Void, Never>?
+
     @MainActor
     private func benchmarkPNG() -> Data? {
         var png: Data?
@@ -1235,15 +1238,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Benchmark run
 
     /// Runs the fixed three-request benchmark — a short decode, a cold
-    /// prefill and a cached-prefix TTFT — against the watched server and
-    /// keeps its figures for the share card. Refused beside a request in
-    /// flight (the button is disabled then; this guards the race): the
-    /// run needs the server to itself for comparable figures.
-    private func runBenchmark() {
+    /// prefill and a cached-prefix TTFT — repeatedly for `duration`
+    /// seconds against the watched server, and keeps the aggregate
+    /// figures for the share card. Refused beside a request in flight
+    /// (the menu is disabled then; this guards the race): the run needs
+    /// the server to itself for comparable figures.
+    private func runBenchmark(duration: TimeInterval) {
         guard !store.benchmarkRunning, store.effectiveRunning,
               !store.hasActiveRequests else { return }
         store.benchmarkRunning = true
         store.benchmarkError = nil
+        store.benchmarkNotice = nil
         let port = store.serverPort ?? config.port
         let key = apiKey
         // Stamp the run with what it measured: the card shows the
@@ -1257,12 +1262,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do {
                 let result = try await BenchmarkRunner.run(port: port, apiKey: key,
                                                            model: model,
-                                                           splashVersion: version)
+                                                           splashVersion: version,
+                                                           duration: duration)
                 self.store.benchmarkResult = result
-                AppLog.shared.log(String(format: String(localized: "Benchmark — %@ tok/s decode, %@ tok/s prefill, %@ first token"),
-                                         Fmt.double(result.decodeTps),
-                                         Fmt.double(result.prefillTps, 0),
-                                         Fmt.seconds(result.cachedTTFTSeconds)))
+                // The run's figures where the user can see them: a row
+                // in the flyout for a few seconds, then the share card.
+                let summary = String(
+                    format: String(localized: "Benchmark — %@ tok/s decode, %@ tok/s prefill, %@ first token"),
+                    Fmt.double(result.decodeTps),
+                    Fmt.double(result.prefillTps, 0),
+                    Fmt.ms(result.cachedTTFTSeconds * 1000))
+                AppLog.shared.log(summary)
+                self.store.benchmarkNotice = summary
+                benchmarkNoticeReset?.cancel()
+                benchmarkNoticeReset = Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 8_000_000_000)
+                    guard !Task.isCancelled else { return }
+                    self?.store.benchmarkNotice = nil
+                }
             } catch {
                 let message = self.benchmarkFailureText(error)
                 self.store.benchmarkError = message
@@ -1468,10 +1485,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .openBenchmark:
             dismissPanel()
             openBenchmarkImage()
-        case .runBenchmark:
+        case .runBenchmark(let seconds):
             // The panel stays open: the button shows the run's progress,
             // and the card takes the figures when it finishes.
-            runBenchmark()
+            runBenchmark(duration: TimeInterval(seconds))
         case .setLoopAdapter(let choice):
             dismissPanel()
             applyLoopAdapter(choice)

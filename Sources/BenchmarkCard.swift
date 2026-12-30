@@ -168,7 +168,10 @@ struct BenchmarkCardView: View {
                     figure(Fmt.double(prefill, 0), String(localized: "prefill tok/s"))
                 }
                 if let ttft = snapshot.ttftSeconds {
-                    figure(Fmt.seconds(ttft),
+                    // Milliseconds: a cached-prefix hit answers in tens
+                    // of milliseconds, which one-decimal seconds would
+                    // round to a meaningless "0.0s".
+                    figure(Fmt.ms(ttft * 1000),
                            snapshot.benchmark != nil
                                ? String(localized: "TTFT (cached)")
                                : String(localized: "TTFT (p50)"))

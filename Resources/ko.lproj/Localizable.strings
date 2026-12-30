@@ -749,3 +749,10 @@
 "Open benchmark image…" = "벤치마크 이미지 열기…";
 "Opened the benchmark image" = "벤치마크 이미지를 열었습니다";
 "Could not open the benchmark image" = "벤치마크 이미지를 열 수 없습니다";
+"1 s" = "1초";
+"5 s" = "5초";
+"30 s" = "30초";
+"1 m" = "1분";
+"5 m" = "5분";
+"10 m" = "10분";
+"Benchmark for %@" = "벤치마크：%@";
