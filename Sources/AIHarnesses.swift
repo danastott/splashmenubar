@@ -64,6 +64,11 @@ struct HarnessConnection: Equatable {
     /// `/status` said), nil when unknown. Gates config the harness should
     /// only get when the server can actually understand it.
     var serverVersion: String? = nil
+    /// The server's API key (Settings › Server, from the Keychain), nil
+    /// when it has none. Auto Connect writes it into the harness's own
+    /// configuration in place of the "local" placeholder a keyless
+    /// server takes; a harness that ignores it sends it along anyway.
+    var apiKey: String? = nil
 
     var baseUrl: String { "http://127.0.0.1:\(port)" }
     var endpoint: String { baseUrl + "/v1" }
@@ -261,6 +266,12 @@ enum HarnessConnector {
         try data.write(to: writePath, options: [.atomic])
         if let oldPerms {
             try fm.setAttributes([.posixPermissions: oldPerms], ofItemAtPath: writePath.path)
+        } else {
+            // A config Auto Connect creates may carry the server's API
+            // key: owner-only from the first write, not the umask's
+            // default. An existing file keeps its permissions.
+            try? fm.setAttributes([.posixPermissions: 0o600],
+                                  ofItemAtPath: writePath.path)
         }
     }
 
@@ -471,7 +482,10 @@ enum HarnessConnector {
             var settings = parsed.object ?? [:]
             var e = parsed.map
             e["ANTHROPIC_BASE_URL"] = c.baseUrl
-            e["ANTHROPIC_AUTH_TOKEN"] = "local"
+            // The server's key when it has one — Claude Code sends the
+            // auth token as a Bearer credential — the "local"
+            // placeholder a keyless server takes.
+            e["ANTHROPIC_AUTH_TOKEN"] = c.apiKey ?? "local"
             for key in ["ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
                         "ANTHROPIC_DEFAULT_SONNET_MODEL",
                         "ANTHROPIC_DEFAULT_HAIKU_MODEL",
@@ -600,8 +614,15 @@ enum HarnessConnector {
         // Replace or append the provider table, built once for both.
         var block = [table,
                      "name = \"Splash\"",
-                     "base_url = \(tomlString(c.endpoint))",
-                     "wire_api = \"responses\""]
+                     "base_url = \(tomlString(c.endpoint))"]
+        // Codex takes no key in its config: env_key names the variable
+        // it reads the key from at run time — the same SPLASH_API_KEY
+        // splash's own launcher uses, and the key is never saved. The
+        // shell running codex must export it; the note says so.
+        if c.apiKey != nil {
+            block.append("env_key = \"SPLASH_API_KEY\"")
+        }
+        block.append("wire_api = \"responses\"")
         // splash 1.9.2's launcher advertises remote compaction on 200k+
         // context servers (see `codexRemoteCompaction`), so Codex compacts
         // from the cached conversation instead of the server re-reading it.
@@ -615,7 +636,11 @@ enum HarnessConnector {
             lines += block
         }
         try writeAtomic(url, lines.joined(separator: "\n") + "\n")
-        return "config.toml → model_provider \(c.providerName), \(c.endpoint)"
+        var note = "config.toml → model_provider \(c.providerName), \(c.endpoint)"
+        if c.apiKey != nil {
+            note += " — export SPLASH_API_KEY in the shell running codex"
+        }
+        return note
     }
 
     // MARK: - pi
@@ -681,7 +706,7 @@ enum HarnessConnector {
         p[c.providerName] = [
             "baseUrl": c.endpoint,
             "api": "openai-completions",
-            "apiKey": "local",
+            "apiKey": c.apiKey ?? "local",
             "models": [[
                 "id": c.model,
                 "reasoning": true,
@@ -791,7 +816,11 @@ enum HarnessConnector {
             "  \(c.providerName):",
             "    baseUrl: \(c.endpoint)",
             "    api: openai-completions",
-            "    auth: none",
+            // omp takes no key in its config either: apiKey names the
+            // variable it reads from at run time, so the key is never
+            // saved. The shell running omp must export SPLASH_API_KEY;
+            // the note says so. Without a key, auth stays none.
+            c.apiKey != nil ? "    apiKey: SPLASH_API_KEY" : "    auth: none",
             "    discovery:",
             "      type: openai-models-list",
             "    modelOverrides:",
@@ -828,7 +857,13 @@ enum HarnessConnector {
             lines += ["providers:"] + block
         }
         try writeAtomic(url, lines.joined(separator: "\n") + "\n")
-        return "models.yml provider \(c.providerName) → \(c.endpoint) (models listed from /v1/models)"
+        var note = "models.yml provider \(c.providerName) → \(c.endpoint) (models listed from /v1/models)"
+        if c.apiKey != nil {
+            // The key rides in the config as a variable name, not a
+            // value: omp reads SPLASH_API_KEY from its own environment.
+            note += " — export SPLASH_API_KEY in the shell running omp"
+        }
+        return note
     }
 
     private static func ompStatus(_ c: HarnessConnection,
@@ -1069,7 +1104,7 @@ enum HarnessConnector {
             "  default: \(yamlScalar(c.model))",
             "  provider: custom",
             "  base_url: \(c.endpoint)",
-            "  api_key: local",
+            "  api_key: \(yamlScalar(c.apiKey ?? "local"))",
             "  api_mode: chat_completions",
             "  supports_vision: \(c.modalities.contains("image") ? "true" : "false")",
             "  context_length: \(c.context)",
@@ -1203,7 +1238,7 @@ enum HarnessConnector {
         p[c.providerName] = [
             "npm": "@ai-sdk/openai-compatible",
             "name": "Splash",
-            "options": ["baseURL": c.endpoint, "apiKey": "local"],
+            "options": ["baseURL": c.endpoint, "apiKey": c.apiKey ?? "local"],
             // Model names are the keys.
             "models": [
                 c.model: [
@@ -1309,7 +1344,7 @@ enum HarnessConnector {
                 "name": c.providerName,
                 "type": "openai",
                 "baseUrl": c.endpoint,
-                "apiKey": "local",
+                "apiKey": c.apiKey ?? "local",
             ])
             var ms = models
             ms.removeAll {
@@ -1393,8 +1428,9 @@ enum HarnessConnector {
                 "displayName": "\(c.providerName) · \(c.model)",
                 "baseUrl": c.endpoint,
                 // Some OpenAI-compatible servers want a non-empty key even
-                // when they ignore it.
-                "apiKey": "local",
+                // when they ignore it: the server's key when it has one,
+                // the "local" placeholder otherwise.
+                "apiKey": c.apiKey ?? "local",
                 "provider": "generic-chat-completion-api",
                 "maxContextLimit": c.context,
                 "maxOutputTokens": output,
@@ -1464,7 +1500,7 @@ enum HarnessConnector {
             "model = \(tomlString(c.model))",
             "base_url = \(tomlString(c.endpoint))",
             "name = \"Splash\"",
-            "api_key = \"local\"",
+            "api_key = \(tomlString(c.apiKey ?? "local"))",
             "api_backend = \"chat_completions\"",
             "context_window = \(c.context)",
             "max_completion_tokens = \(output)",
@@ -1564,7 +1600,7 @@ enum HarnessConnector {
             providerHeader,
             "type = \"openai_legacy\"",
             "base_url = \(tomlString(c.endpoint))",
-            "api_key = \"local\"",
+            "api_key = \(tomlString(c.apiKey ?? "local"))",
         ]
         if let range = tomlTableRange(providerHeader, in: lines) {
             lines.replaceSubrange(range, with: providerBlock)
@@ -1665,7 +1701,7 @@ enum HarnessConnector {
             custom.append([
                 "name": c.providerName,
                 "url": c.endpoint,
-                "apiKey": "local",
+                "apiKey": c.apiKey ?? "local",
                 "models": [c.model],
             ])
             settings["customProviders"] = custom
@@ -1736,7 +1772,10 @@ enum HarnessConnector {
             // "absent": the merge below would write over the user's data.
             var env = try typedField(settings, "env", [String: Any].self,
                                      invalid: invalid) ?? [:]
-            env[qwenEnvKey] = "local"
+            // The key's value rides in the file's own env map under the
+            // marker key: the server's key when it has one, the
+            // "local" placeholder otherwise.
+            env[qwenEnvKey] = c.apiKey ?? "local"
             cfg["env"] = env
             var modelProviders = settings["modelProviders"] as? [String: Any]
                 ?? [:]
@@ -1837,7 +1876,8 @@ final class HarnessModel: ObservableObject {
             // skip the request (and its timeout against a stopped server).
             var connection = conn
             if sel.id == "pi" {
-                connection.reasoningEfforts = await StatusClient.reasoningEfforts(port: conn.port)
+                connection.reasoningEfforts = await StatusClient.reasoningEfforts(
+                    port: conn.port, apiKey: conn.apiKey)
             }
             let result: Result<String, Error>
             do {

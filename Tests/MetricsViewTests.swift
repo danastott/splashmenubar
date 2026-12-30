@@ -2,6 +2,17 @@ import XCTest
 @testable import SplashMenuBar
 
 final class MetricsViewTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        // The API key lives in the Keychain in production; these tests
+        // read an empty in-memory one, never the real store.
+        APIKeyStore.override = .some(nil)
+    }
+
+    override func tearDown() {
+        APIKeyStore.override = nil
+        super.tearDown()
+    }
     private func makeStore() -> MetricsStore {
         let store = MetricsStore()
         store.state = .running

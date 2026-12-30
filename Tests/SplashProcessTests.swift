@@ -2,6 +2,29 @@ import XCTest
 @testable import SplashMenuBar
 
 final class SplashProcessTests: XCTestCase {
+    /// LAN access without a key would serve plain HTTP unauthenticated
+    /// on the network: the launch guard drops the `--host` pair rather
+    /// than start unprotected.
+    func testDroppingLANWithoutKey() {
+        let args = ["splash", "serve", "--model", "m", "--port", "8000",
+                    "--host", "0.0.0.0", "--offline"]
+        // A key present: the exposure stands.
+        XCTAssertEqual(SplashProcess.droppingLANWithoutKey(args, lanAccess: true,
+                                                           hasKey: true), args)
+        // No LAN access: nothing to drop.
+        XCTAssertEqual(SplashProcess.droppingLANWithoutKey(args, lanAccess: false,
+                                                           hasKey: false), args)
+        // LAN without a key: the --host pair goes, the rest stays.
+        XCTAssertEqual(SplashProcess.droppingLANWithoutKey(args, lanAccess: true,
+                                                           hasKey: false),
+                       ["splash", "serve", "--model", "m", "--port", "8000",
+                        "--offline"])
+        // No --host to drop: unchanged.
+        XCTAssertEqual(SplashProcess.droppingLANWithoutKey(["splash", "serve"],
+                                                           lanAccess: true,
+                                                           hasKey: false),
+                       ["splash", "serve"])
+    }
     /// A fake splash install: `bin/splash` answers `--version`, and a real
     /// long-running executable sits deep inside the install, where splash's
     /// server process runs from (a Cellar's bundled python, a venv, …).
@@ -14,6 +37,9 @@ final class SplashProcessTests: XCTestCase {
     private var engineExecutable: String!
 
     override func setUpWithError() throws {
+        // The API key lives in the Keychain in production; these tests
+        // read an empty in-memory one, never the real store.
+        APIKeyStore.override = .some(nil)
         prefix = NSTemporaryDirectory()
             + "splashmenubar-test-\(UUID().uuidString)"
         try FileManager.default.createDirectory(
@@ -89,6 +115,7 @@ final class SplashProcessTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        APIKeyStore.override = nil
         serverProc?.terminate()
         serverProc = nil
         if let e = engineSplashProc {

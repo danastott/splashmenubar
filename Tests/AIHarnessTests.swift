@@ -1439,4 +1439,95 @@ final class AIHarnessTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - The server's API key in the written config
+
+    /// A server with a key: Auto Connect writes the key into the
+    /// harness's configuration, not the "local" placeholder.
+    func testQwenWritesTheServersAPIKey() throws {
+        try withHome { home in
+            let qwen = AIHarnesses.all.first { $0.id == "qwen" }!
+            var conn = connection()
+            conn.apiKey = "secret-key"
+            let note = try HarnessConnector.connect(qwen, connection: conn, home: home)
+            XCTAssertTrue(note.contains("settings.json"))
+            let settings = home.appendingPathComponent(".qwen/settings.json")
+            let obj = try readJSON(settings)
+            let env = try XCTUnwrap(obj["env"] as? [String: Any])
+            XCTAssertEqual(env["SPLASH_API_KEY"] as? String, "secret-key")
+            // A config Auto Connect creates may carry the key: it is
+            // owner-only from the first write.
+            let attrs = try FileManager.default.attributesOfItem(atPath: settings.path)
+            XCTAssertEqual(attrs[.posixPermissions] as? Int, 0o600)
+        }
+    }
+
+    func testClaudeWritesTheServersAPIKey() throws {
+        try withHome { home in
+            let claude = AIHarnesses.all.first { $0.id == "claude" }!
+            var conn = connection()
+            conn.apiKey = "secret-key"
+            let note = try HarnessConnector.connect(claude, connection: conn, home: home)
+            XCTAssertTrue(note.contains("settings.json"))
+            let settings = home.appendingPathComponent(".claude/settings.json")
+            let obj = try readJSON(settings)
+            let env = try XCTUnwrap(obj["env"] as? [String: Any])
+            XCTAssertEqual(env["ANTHROPIC_AUTH_TOKEN"] as? String, "secret-key")
+        }
+    }
+
+    /// Codex takes no key in its config: with one set, the provider
+    /// names the SPLASH_API_KEY variable it reads from, and the note
+    /// says the shell must export it. Without one, no env_key at all.
+    func testCodexWritesTheEnvKeyReference() throws {
+        try withHome { home in
+            let codex = AIHarnesses.all.first { $0.id == "codex" }!
+            var conn = connection()
+            conn.apiKey = "secret-key"
+            let note = try HarnessConnector.connect(codex, connection: conn, home: home)
+            XCTAssertTrue(note.contains("config.toml"))
+            XCTAssertTrue(note.contains("SPLASH_API_KEY"),
+                          "the note must say the key comes from the environment")
+            let text = codexToml(home)
+            XCTAssertTrue(text.contains("env_key = \"SPLASH_API_KEY\""))
+            XCTAssertFalse(text.contains("secret-key"), "the key itself is never saved")
+
+            try HarnessConnector.connect(codex, connection: connection(), home: home)
+            XCTAssertFalse(codexToml(home).contains("env_key"))
+        }
+    }
+
+    /// omp likewise names the variable it reads from: apiKey replaces
+    /// `auth: none` when a key is set.
+    func testOmpWritesTheEnvKeyReference() throws {
+        try withHome { home in
+            let omp = AIHarnesses.all.first { $0.id == "omp" }!
+            let models = home.appendingPathComponent(".omp/agent/models.yml")
+            var conn = connection()
+            conn.apiKey = "secret-key"
+            let note = try HarnessConnector.connect(omp, connection: conn, home: home)
+            XCTAssertTrue(note.contains("SPLASH_API_KEY"))
+            let text = try String(contentsOf: models, encoding: .utf8)
+            XCTAssertTrue(text.contains("apiKey: SPLASH_API_KEY"))
+            XCTAssertFalse(text.contains("auth: none"))
+            XCTAssertFalse(text.contains("secret-key"), "the key itself is never saved")
+
+            try HarnessConnector.connect(omp, connection: connection(), home: home)
+            let text2 = try String(contentsOf: models, encoding: .utf8)
+            XCTAssertTrue(text2.contains("auth: none"))
+            XCTAssertFalse(text2.contains("apiKey: SPLASH_API_KEY"))
+        }
+    }
+
+    func testGrokWritesTheServersAPIKey() throws {
+        try withHome { home in
+            let grok = AIHarnesses.all.first { $0.id == "grok" }!
+            var conn = connection()
+            conn.apiKey = "secret-key"
+            let note = try HarnessConnector.connect(grok, connection: conn, home: home)
+            XCTAssertTrue(note.contains("config.toml"))
+            let text = grokToml(home)
+            XCTAssertTrue(text.contains("api_key = \"secret-key\""))
+        }
+    }
 }

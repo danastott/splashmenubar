@@ -212,6 +212,10 @@ final class AppDelegateServeArgsTests: XCTestCase {
     private var argsLog: URL!
 
     override func setUpWithError() throws {
+        // The API key lives in the Keychain in production; these tests
+        // build delegates and forms that read an empty in-memory one,
+        // never the real store.
+        APIKeyStore.override = .some(nil)
         // applySettings ends in dismissSettings, which reads NSApp.keyWindow:
         // the bare test host has no NSApplication until one is instantiated.
         _ = NSApplication.shared
@@ -271,6 +275,7 @@ final class AppDelegateServeArgsTests: XCTestCase {
         }
         SplashInstaller.appBundleRoots = nil
         SplashInstaller.searchPathOverride = nil
+        APIKeyStore.override = nil
         SplashConfig.configURLOverride = nil
         try? FileManager.default.removeItem(at: root)
         super.tearDown()

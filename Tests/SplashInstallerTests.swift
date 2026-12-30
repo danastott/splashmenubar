@@ -14,6 +14,10 @@ final class SplashInstallerTests: XCTestCase {
     private var cliBin: URL!
 
     override func setUpWithError() throws {
+        // The API key lives in the Keychain in production; the launch
+        // these tests build reads an empty in-memory one, never the
+        // real store.
+        APIKeyStore.override = .some(nil)
         root = URL(fileURLWithPath: NSTemporaryDirectory()
             + "splashmenubar-dmg-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -30,6 +34,7 @@ final class SplashInstallerTests: XCTestCase {
     override func tearDown() {
         SplashInstaller.appBundleRoots = nil
         SplashInstaller.searchPathOverride = nil
+        APIKeyStore.override = nil
         try? FileManager.default.removeItem(at: root)
         super.tearDown()
     }

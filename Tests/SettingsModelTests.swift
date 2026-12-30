@@ -2,6 +2,18 @@ import XCTest
 @testable import SplashMenuBar
 
 final class SettingsModelTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        // The API key lives in the Keychain in production; these tests
+        // read an empty in-memory one, never the real store.
+        APIKeyStore.override = .some(nil)
+    }
+
+    override func tearDown() {
+        APIKeyStore.override = nil
+        super.tearDown()
+    }
+
     /// One instance per test class run is enough: the validation under test
     /// only reads the port/model fields, and each init kicks a background
     /// Hugging Face cache scan we don't want to repeat per assertion.
@@ -458,5 +470,129 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(settings.thinkingBudgetChoice, .noCap)
         XCTAssertEqual(settings.thinkingBudgetField, "")
         XCTAssertNil(settings.asConfig.thinkingTokenBudget)
+    }
+
+    // MARK: - API key, extra arguments, LAN access, per-model fields
+
+    func testExtraArgumentsValidation() {
+        settings.port = "8081"
+        settings.model = "owner/repo"
+        settings.extraArgs = "--offline --queue-size 64"
+        XCTAssertNil(settings.extraArgsError)
+        XCTAssertTrue(settings.isValid)
+        // The app's own flags may not be carried: they would override
+        // the generated command line (splash takes the last occurrence).
+        for bad in ["--model x", "--port 1", "--api-key k", "--host 0.0.0.0",
+                    "--model=x", "--offline --host=1.2.3.4"] {
+            settings.extraArgs = bad
+            XCTAssertNotNil(settings.extraArgsError, "expected an error for \(bad)")
+            XCTAssertFalse(settings.isValid)
+        }
+        settings.extraArgs = ""
+        XCTAssertNil(settings.extraArgsError)
+        XCTAssertTrue(settings.isValid)
+    }
+
+    func testAPIKeyValidation() {
+        settings.port = "8081"
+        settings.model = "owner/repo"
+        settings.apiKey = ""
+        XCTAssertNil(settings.apiKeyError)
+        XCTAssertTrue(settings.isValid)
+        settings.apiKey = "sk-123_abc"
+        XCTAssertNil(settings.apiKeyError)
+        XCTAssertTrue(settings.isValid)
+        // splash refuses a start with a key holding anything but visible
+        // ASCII — no spaces, no control characters, nothing non-ASCII.
+        for bad in ["has space", "tab\tkey", "café", "emoji😀"] {
+            settings.apiKey = bad
+            XCTAssertNotNil(settings.apiKeyError, "expected an error for \(bad)")
+            XCTAssertFalse(settings.isValid)
+        }
+    }
+
+    func testLANAccessNeedsAnAPIKey() {
+        settings.port = "8081"
+        settings.model = "owner/repo"
+        settings.apiKey = ""
+        settings.lanAccess = false
+        XCTAssertNil(settings.networkError)
+        // splash serves plain HTTP: the network choice needs a key.
+        settings.lanAccess = true
+        XCTAssertNotNil(settings.networkError)
+        XCTAssertFalse(settings.isValid)
+        settings.apiKey = "k"
+        XCTAssertNil(settings.networkError)
+        XCTAssertTrue(settings.isValid)
+    }
+
+    func testAPIKeyComesFromTheKeychainStore() {
+        APIKeyStore.override = .some("stored-key")
+        let m = SettingsModel(config: .default)
+        XCTAssertEqual(m.apiKey, "stored-key")
+        XCTAssertFalse(m.apiKeyIsBlank)
+        m.apiKey = "   "
+        XCTAssertTrue(m.apiKeyIsBlank)
+        // A blank key blocks nothing by itself…
+        m.lanAccess = false
+        XCTAssertTrue(m.isValid)
+        // …but the LAN toggle needs one.
+        m.lanAccess = true
+        XCTAssertFalse(m.isValid)
+    }
+
+    func testNewServerFieldsRoundTripIntoTheConfig() {
+        settings.port = "8081"
+        settings.model = "owner/repo"
+        settings.extraArgs = "  --offline  "
+        settings.lanAccess = true
+        settings.allowedHosts = " a.local , b.local "
+        let c = settings.asConfig
+        XCTAssertEqual(c.extraArgs, "--offline")
+        XCTAssertTrue(c.lanAccess)
+        XCTAssertEqual(c.allowedHosts, "a.local , b.local")
+    }
+
+    func testPerModelFieldsFollowTheModelField() {
+        var c = SplashConfig.default
+        c.model = "model-a"
+        c.draftModel = "draft-a"
+        c.lora = "/lora/a"
+        c.extraArgs = "--offline"
+        // What a saved file carries after the migration: the current
+        // model's values under it, and another model's of its own.
+        c.modelOverrides["model-a"] = SplashConfig.ModelOverride(draftModel: "draft-a",
+                                                                 lora: "/lora/a",
+                                                                 extraArgs: "--offline")
+        c.modelOverrides["model-b"] = SplashConfig.ModelOverride(draftModel: "draft-b")
+        let m = SettingsModel(config: c)
+        XCTAssertEqual(m.draftModel, "draft-a")
+
+        m.model = "model-b"   // The swap sink fires.
+        XCTAssertEqual(m.draftModel, "draft-b")
+        XCTAssertEqual(m.lora, "")
+        XCTAssertEqual(m.extraArgs, "")
+
+        let out = m.asConfig
+        XCTAssertEqual(out.model, "model-b")
+        XCTAssertEqual(out.draftModel, "draft-b")
+        // The outgoing model keeps its values…
+        XCTAssertEqual(out.modelOverrides["model-a"]?.draftModel, "draft-a")
+        XCTAssertEqual(out.modelOverrides["model-a"]?.lora, "/lora/a")
+        XCTAssertEqual(out.modelOverrides["model-a"]?.extraArgs, "--offline")
+        // …and the incoming one's are stored under it unchanged.
+        XCTAssertEqual(out.modelOverrides["model-b"]?.draftModel, "draft-b")
+    }
+
+    func testTransientCustomIdsNeverReachTheFile() {
+        let m = SettingsModel(config: .default)
+        m.model = "partial"          // A custom id typed part-way.
+        m.draftModel = "typed"       // The fields belong to "partial" now.
+        m.model = "final-model"      // The id completes elsewhere.
+        let out = m.asConfig
+        XCTAssertEqual(out.model, "final-model")
+        XCTAssertNil(out.modelOverrides["partial"],
+                     "a half-typed id must not be stored")
+        XCTAssertNil(out.modelOverrides["final-model"])
     }
 }

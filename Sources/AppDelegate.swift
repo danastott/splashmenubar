@@ -175,6 +175,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // write the defaults back over the file.
         let loaded = SplashConfig.load()
         config = loaded.config
+        // The server's API key: the Keychain, not the config file. Read
+        // once here; every request the app makes carries it, and the
+        // child it launches gets it as SPLASH_API_KEY at spawn.
+        apiKey = APIKeyStore.load()
         // Keep the process layer's copy in sync from the start: with a
         // loaded (non-default) port, Stop/Restart of an adopted — never
         // started by this app — server would otherwise target the default.
@@ -193,6 +197,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let proc = SplashProcess()
     /// The default stands in only until init loads the saved config.
     private var config = SplashConfig.default
+    /// The splash server's API key (Settings › Server), from the
+    /// Keychain: sent as a Bearer token on the app's requests, and
+    /// handed to the app's own child as SPLASH_API_KEY. Nil = none.
+    private var apiKey: String?
     /// Why the defaults are in use (the saved file couldn't be read);
     /// applicationDidFinishLaunching shows it.
     private var configLoadWarning: String?
@@ -269,7 +277,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                       model: model,
                                       context: context,
                                       modalities: self.store.inputModalities,
-                                      serverVersion: self.store.serverVersion)
+                                      serverVersion: self.store.serverVersion,
+                                      apiKey: self.apiKey)
         })
         _harnesses = m
         return m
@@ -939,9 +948,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func postCrashNotificationIfNeeded(_ info: CrashInfo) {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            switch await StatusClient.probe(port: self.config.port, timeout: 1) {
+            switch await StatusClient.probe(port: self.config.port, timeout: 1,
+                                            apiKey: self.apiKey) {
             case .splash:
                 return   // healthy external server: no outage to announce
+            case .authRequired:
+                // A splash holding the port behind an API key: a server is
+                // up, so there is no outage to announce; the flyout's key
+                // card explains a 401 until the right key is set.
+                self.store.apiKeyMismatch = true
+                return
             case .other:
                 // A non-splash service holds the port: the flyout's "port in
                 // use" card explains; "the server is stopped" would lie.
@@ -1189,6 +1205,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    // MARK: - Benchmark run
+
+    /// Runs the fixed three-request benchmark — a short decode, a cold
+    /// prefill and a cached-prefix TTFT — against the watched server and
+    /// keeps its figures for the share card. Refused beside a request in
+    /// flight (the button is disabled then; this guards the race): the
+    /// run needs the server to itself for comparable figures.
+    private func runBenchmark() {
+        guard !store.benchmarkRunning, store.effectiveRunning,
+              !store.hasActiveRequests else { return }
+        store.benchmarkRunning = true
+        store.benchmarkError = nil
+        let port = store.serverPort ?? config.port
+        let key = apiKey
+        // Stamp the run with what it measured: the card shows the
+        // figures only while the served model still matches, so a
+        // switch or restart cannot put one model's numbers under
+        // another's name.
+        let model = store.modelFromStatus ?? store.readyModel ?? config.model
+        let version = store.serverVersion
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let result = try await BenchmarkRunner.run(port: port, apiKey: key,
+                                                           model: model,
+                                                           splashVersion: version)
+                self.store.benchmarkResult = result
+                AppLog.shared.log(String(format: String(localized: "Benchmark — %@ tok/s decode, %@ tok/s prefill, %@ first token"),
+                                         Fmt.double(result.decodeTps),
+                                         Fmt.double(result.prefillTps, 0),
+                                         Fmt.seconds(result.cachedTTFTSeconds)))
+            } catch {
+                let message = self.benchmarkFailureText(error)
+                self.store.benchmarkError = message
+                if case BenchmarkFailure.refused(let status, _) = error, status == 401 {
+                    self.store.apiKeyMismatch = true
+                }
+                // The row clears itself a few seconds later — but only
+                // while it still shows this failure: a newer run's error
+                // must not be cleared by an older run's timer.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+                    guard let self, self.store.benchmarkError == message else { return }
+                    self.store.benchmarkError = nil
+                }
+            }
+            self.store.benchmarkRunning = false
+        }
+    }
+
+    /// Why the benchmark run failed, in the flyout's words.
+    private func benchmarkFailureText(_ error: Error) -> String {
+        switch error {
+        case BenchmarkFailure.serverTooOld:
+            return String(localized: "Benchmark failed: the server doesn't report the timings the run reads — update splash")
+        case BenchmarkFailure.refused(_, let message):
+            if let message {
+                return String(format: String(localized: "Benchmark failed: %@"), message)
+            }
+            return String(localized: "Benchmark failed: the server refused the request")
+        default:
+            return String(localized: "Benchmark failed: the server didn't answer")
+        }
+    }
+
     private func openGaugeColorPanel(id: String) {
         gaugeColorPanel.open(for: id, current: store.currentGaugeColor(id: id))
     }
@@ -1258,34 +1338,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // longer grace than a fast one.
                 let timeout = min(max(wait * 2, 2), 10)
                 let stopGen = stopGeneration
-                let doc = await StatusClient.fetch(port: port, timeout: timeout)
-                // A Stop/Restart since the fetch began, or a stop still
+                // A probe rather than a fetch: a 401 — the port holds a
+                // splash that wants an API key the app doesn't have, or
+                // has wrong — must raise the flyout's key card, not read
+                // as an ordinary poll failure.
+                let answer = await StatusClient.probe(port: port, timeout: timeout,
+                                                      apiKey: apiKey)
+                // A Stop/Restart since the probe began, or a stop still
                 // draining, makes this answer stale: drop it instead of
                 // applying (which sets `endpointAlive`) or counting a
                 // failure against a server that is already gone.
                 let fresh = stopGen == stopGeneration
                     && Date() >= (pollSuppressUntil ?? .distantPast)
-                if fresh, let doc {
-                    self.store.apply(status: doc, sampling: fast)
-                    // An adopted server that was still starting has answered.
-                    // state tracks our child only, so it settles back to
-                    // stopped; "running" for it is the live endpoint.
-                    if self.store.state == .starting {
-                        self.store.state = .stopped
+                if fresh {
+                    switch answer {
+                    case .splash(let doc):
+                        self.store.apply(status: doc, sampling: fast)
+                        // An adopted server that was still starting has answered.
+                        // state tracks our child only, so it settles back to
+                        // stopped; "running" for it is the live endpoint.
+                        if self.store.state == .starting {
+                            self.store.state = .stopped
+                        }
+                        // Feed the flyout's TODAY section: daily stats derive
+                        // from the lifetime counters, so this works for adopted
+                        // external servers too (which have no log to parse).
+                        // The port is part of the baseline's identity, so a
+                        // switch to a different server re-baselines.
+                        StatsStore.shared.updateBaselines(
+                            completed: self.store.completedCount,
+                            output: self.store.totalOutputTokens,
+                            serverPort: port
+                        )
+                    case .authRequired:
+                        // Alive but locked: a splash behind a key answers,
+                        // it just isn't serving. Counting it a poll failure
+                        // would drop the dot after two strikes and let the
+                        // discovery loop re-adopt in a cycle — and a server
+                        // still starting must settle out of "starting" here
+                        // too, or it would claim a start forever.
+                        self.store.apiKeyMismatch = true
+                        self.store.endpointAlive = true
+                        if self.store.state == .starting {
+                            self.store.state = .stopped
+                        }
+                    case .other, .nothing:
+                        // The port no longer holds the locked splash the
+                        // key card describes (the server is gone, or another
+                        // service took the port): the card stands down.
+                        self.store.apiKeyMismatch = false
+                        self.store.markPollFailed()
                     }
-                    // Feed the flyout's TODAY section: daily stats derive
-                    // from the lifetime counters, so this works for adopted
-                    // external servers too (which have no log to parse).
-                    // The port is part of the baseline's identity, so a
-                    // switch to a different server re-baselines.
-                    StatsStore.shared.updateBaselines(
-                        completed: self.store.completedCount,
-                        output: self.store.totalOutputTokens,
-                        serverPort: port
-                    )
-
-                } else if fresh {
-                    self.store.markPollFailed()
                 }
                 // Sleep after the pass, not before: the first fetch runs
                 // the moment polling starts (an adoption just learned the
@@ -1335,6 +1438,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .saveBenchmark:
             dismissPanel()
             saveBenchmarkImage()
+        case .runBenchmark:
+            // The panel stays open: the button shows the run's progress,
+            // and the card takes the figures when it finishes.
+            runBenchmark()
         case .setLoopAdapter(let choice):
             dismissPanel()
             applyLoopAdapter(choice)
@@ -1504,10 +1611,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let generation = startGeneration
         Task { @MainActor [weak self] in
             guard let self else { return }
-            switch await StatusClient.probe(port: self.config.port, timeout: 1.5) {
+            switch await StatusClient.probe(port: self.config.port, timeout: 1.5,
+                                            apiKey: self.apiKey) {
             case .splash:
                 guard generation == self.startGeneration else { return }
                 self.adopt(port: self.config.port)   // external splash on our port
+            case .authRequired:
+                guard generation == self.startGeneration else { return }
+                // A 401 is splash's key gate — but another service can
+                // answer 401 too. Adopt only a port splash's serve record
+                // (1.7.4+) says is a live splash; without one it is "port
+                // in use" like any other non-splash answer.
+                let port = self.config.port
+                let recordPID: pid_t? = await Task.detached(priority: .utility) {
+                    SplashProcess.serveRecordPID(port: port)
+                }.value
+                guard generation == self.startGeneration else { return }
+                if recordPID != nil {
+                    // It is splash, behind a key: attach; the poll's 401
+                    // raises the key card until the right key is set.
+                    self.store.apiKeyMismatch = true
+                    self.adopt(port: self.config.port)
+                } else {
+                    self.store.portOccupiedByOther = true
+                    self.store.state = .crashed(CrashInfo(
+                        code: 0, bySignal: false, note: "port in use"))
+                }
             case .other:
                 guard generation == self.startGeneration else { return }
                 // Something that isn't splash holds the port: spawning a
@@ -1549,9 +1678,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         -> (port: Int, starting: Bool)? {
         let configured = config.port
         if !stopped.contains(configured) {
-            switch await StatusClient.probe(port: configured, timeout: 1.5) {
+            switch await StatusClient.probe(port: configured, timeout: 1.5,
+                                            apiKey: apiKey) {
             case .splash:
                 return (configured, false)
+            case .authRequired:
+                // A locked splash on the configured port — confirmed by
+                // its serve record before attaching, as in startServer;
+                // without one it may be the non-splash the scan below
+                // looks for, and the case falls through.
+                let recordPID: pid_t? = await Task.detached(priority: .utility) {
+                    SplashProcess.serveRecordPID(port: configured)
+                }.value
+                if recordPID != nil {
+                    return (configured, false)
+                }
             case .other:
                 break   // a non-splash holds the port; the record can't own it
             case .nothing:
@@ -1573,8 +1714,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }.value
         for port in candidates
         where port != configured && !stopped.contains(port) {
-            if case .splash = await StatusClient.probe(port: port, timeout: 1.5) {
+            switch await StatusClient.probe(port: port, timeout: 1.5, apiKey: apiKey) {
+            case .splash, .authRequired:
+                // A running splash — locked ones included: attaching is
+                // the app's job, and the key card explains a 401.
                 return (port, false)
+            case .other, .nothing:
+                continue
             }
         }
         // A splash still starting on another port — the Splash app's
@@ -2558,6 +2704,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Saving Settings is the step the setup tip asks for.
         store.showSetupTip = false
+        // The API key lives in the Keychain, not the config file: store
+        // it with the rest, before the form reloads (which reads it
+        // back). A key change never restarts the running server — it
+        // was started with the key that was set then — and the app
+        // sends the current key on every request, which a server
+        // without a key ignores. The app's own child picks a new key
+        // up at its next start.
+        let previousKey = apiKey
+        let typedKey = settingsModel.apiKey
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let newKey = typedKey.isEmpty ? nil : typedKey
+        if newKey != previousKey, !APIKeyStore.save(newKey) {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = String(localized: "Couldn't save settings")
+            alert.informativeText = String(localized: "The API key couldn't be stored in the Keychain; the app keeps using the key as it was. The other settings still saved.")
+            alert.addButton(withTitle: String(localized: "OK"))
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        } else if newKey != previousKey {
+            apiKey = newKey
+        }
+        // A key change restarts the app's own child: it was started with
+        // the key that was set then, and the app now sends the new one —
+        // without the restart every poll would 401. An adopted (external)
+        // server is never restarted; its key card explains a mismatch.
+        let keyChanged = apiKey != previousKey
         var writeSucceeded = true
         if new != config {
             // Only splash options restart the server; the refresh
@@ -2569,9 +2742,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // lists gate the splash 1.8.1 flags on the same resolved
             // launch version, so the comparison never reads one version's
             // knowledge of a flag as an edit.
-            let serverChanged = Self.serveArgumentsChangedBeyondRevision(
-                new.serveArguments(launchVersion: launchVersion),
-                config.serveArguments(launchVersion: launchVersion))
+            let serverChanged = (keyChanged && proc.ownsRunningChild)
+                || Self.serveArgumentsChangedBeyondRevision(
+                    new.serveArguments(launchVersion: launchVersion),
+                    config.serveArguments(launchVersion: launchVersion))
             let themeChanged = new.theme != config.theme
             // The pre-Save config: the running or pending child serves with
             // its arguments, and the deferred re-evaluation below compares
@@ -2679,7 +2853,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func switchModel(to id: String) {
         guard id != config.model else { return }
         var new = config
+        // The draft, LoRA and extra arguments belong to the model being
+        // left: store them under it, then take the new model's saved
+        // values (blank when it has none) — a Muse Glimmer draft no
+        // longer rides along to a model it wasn't made for.
+        new.setModelOverride(SplashConfig.ModelOverride(draftModel: new.draftModel,
+                                                        lora: new.lora,
+                                                        extraArgs: new.extraArgs),
+                             for: config.model)
         new.model = id
+        let override = new.modelOverrides[id]
+        new.draftModel = override?.draftModel
+        new.lora = override?.lora
+        new.extraArgs = override?.extraArgs
         let running = store.effectiveRunning
         if running {
             guard confirm(String(localized: "Switch the splash model to \(id)?"),
@@ -2741,7 +2927,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let result = await StatusClient.setGpuShare(port: port, percent: percent)
+            let result = await StatusClient.setGpuShare(port: port, percent: percent,
+                                                        apiKey: self.apiKey)
             guard result != .error else {
                 self.warnEnergyModeRefused()
                 return
@@ -2823,7 +3010,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let port = store.serverPort ?? config.port
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let result = await StatusClient.releaseMemory(port: port)
+            let result = await StatusClient.releaseMemory(port: port,
+                                                          apiKey: self.apiKey)
             self.store.releaseMemoryInFlight = false
             self.store.releaseOutcome = MetricsView.releaseOutcomeText(result)
             // The row clears its own line a few seconds later; the flyout

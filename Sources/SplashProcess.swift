@@ -173,6 +173,34 @@ struct SplashConfig: Codable, Equatable {
     /// --lora (splash 1.8.1+): a local PEFT LoRA adapter directory, applied
     /// at runtime without changing the model's weights; nil = none.
     var lora: String?
+    /// Extra `splash serve` arguments (Settings › Server › "Extra
+    /// arguments"), appended after the generated ones; nil/blank = none.
+    /// The flags the app generates itself (--model, --port, --api-key,
+    /// --host) never pass from this field.
+    var extraArgs: String?
+    /// --host 0.0.0.0 (Settings › Server › "Reachable from the local
+    /// network"): serve on every interface so other machines can reach
+    /// the server; the app keeps polling 127.0.0.1. Needs an API key.
+    var lanAccess: Bool = false
+    /// --allowed-host (repeatable), comma-separated (Settings › Server ›
+    /// "Allowed hosts"): additional HTTP Host names splash accepts, e.g.
+    /// the Mac's .local name; nil/blank = none.
+    var allowedHosts: String?
+    /// Per-model draft model, LoRA directory and extra arguments, keyed
+    /// by model id. The effective `draftModel`/`lora`/`extraArgs` above
+    /// always belong to `model`; a switch moves them in and out of here
+    /// (AppDelegate.switchModel, SettingsModel's model field).
+    var modelOverrides: [String: ModelOverride] = [:]
+
+    /// Records the three per-model values under `model`, removing an
+    /// all-blank entry.
+    mutating func setModelOverride(_ override: ModelOverride?, for model: String) {
+        if let override, !override.isEmpty {
+            modelOverrides[model] = override
+        } else {
+            modelOverrides.removeValue(forKey: model)
+        }
+    }
     /// --strict-thinking (splash 1.7.8+; the off/auto values 1.8.1+): never
     /// end a reply while the model is still thinking.
     var strictThinkingMode: StrictThinkingMode = .off
@@ -297,6 +325,18 @@ struct SplashConfig: Codable, Equatable {
         var y: Double
     }
 
+    /// The draft model, LoRA directory and extra arguments one model was
+    /// configured with — keyed by model id in `modelOverrides`, so a
+    /// switch no longer hands one model's draft or adapter to another.
+    struct ModelOverride: Codable, Equatable {
+        var draftModel: String?
+        var lora: String?
+        var extraArgs: String?
+
+        /// Whether all three are blank — such an entry is dropped.
+        var isEmpty: Bool { draftModel == nil && lora == nil && extraArgs == nil }
+    }
+
     /// The pre-1.8.1 Bool keys, read-only: the mode fields replaced their
     /// stored properties, so the synthesized CodingKeys no longer carries
     /// them, and they are never written back (encoding writes the new keys
@@ -370,6 +410,10 @@ struct SplashConfig: Codable, Equatable {
          loopAdapter: String? = nil,
          thinkingTokenBudget: Int? = nil,
          lora: String? = nil,
+         extraArgs: String? = nil,
+         lanAccess: Bool = false,
+         allowedHosts: String? = nil,
+         modelOverrides: [String: ModelOverride] = [:],
          strictThinkingMode: StrictThinkingMode = .off,
          pleFileCacheMode: PleFileCacheMode = .off,
          expertFileCache: Bool = false,
@@ -428,6 +472,10 @@ struct SplashConfig: Codable, Equatable {
         self.loopAdapter = loopAdapter
         self.thinkingTokenBudget = thinkingTokenBudget
         self.lora = lora
+        self.extraArgs = extraArgs
+        self.lanAccess = lanAccess
+        self.allowedHosts = allowedHosts
+        self.modelOverrides = modelOverrides
         self.strictThinkingMode = strictThinkingMode
         self.pleFileCacheMode = pleFileCacheMode
         self.expertFileCache = expertFileCache
@@ -524,6 +572,25 @@ struct SplashConfig: Codable, Equatable {
         } else {
             lora = nil
         }
+        // The Extra arguments field is a hand-editable command-line tail:
+        // trimmed, blank (or a wrong JSON type) = none.
+        if let raw = try? c.decodeIfPresent(String.self, forKey: .extraArgs) {
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            extraArgs = trimmed.isEmpty ? nil : trimmed
+        } else {
+            extraArgs = nil
+        }
+        lanAccess = c.decodeLenient(Bool.self, forKey: .lanAccess) ?? false
+        // The allowed hosts are hand-editable names: trimmed, blank (or a
+        // wrong JSON type) = none.
+        if let raw = try? c.decodeIfPresent(String.self, forKey: .allowedHosts) {
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            allowedHosts = trimmed.isEmpty ? nil : trimmed
+        } else {
+            allowedHosts = nil
+        }
+        modelOverrides = c.decodeLenient([String: ModelOverride].self,
+                                         forKey: .modelOverrides) ?? [:]
         // splash 1.8.1's mode keys replace the pre-1.8.1 Bool keys. The new
         // key wins even when its value is unrecognised — a bad string falls
         // back to the default instead of quarantining the file, as
@@ -625,7 +692,22 @@ struct SplashConfig: Codable, Equatable {
         guard let raw = try? JSONDecoder().decode(SplashConfig.self, from: data) else {
             return (.default, unreadableWarning(moved: quarantineCorruptConfig()))
         }
-        return (sanitize(raw), nil)
+        return (sanitize(migrateModelOverrides(raw)), nil)
+    }
+
+    /// A file from before per-model overrides carries the draft, LoRA
+    /// and extra arguments for whatever model it names: move them under
+    /// that model, so switching away from it and back keeps them. The
+    /// decode itself stays faithful — this is a load-time step, and the
+    /// next save writes the dict out.
+    static func migrateModelOverrides(_ cfg: SplashConfig) -> SplashConfig {
+        var c = cfg
+        guard c.modelOverrides.isEmpty,
+              c.draftModel != nil || c.lora != nil || c.extraArgs != nil else { return c }
+        c.modelOverrides[c.model] = ModelOverride(draftModel: c.draftModel,
+                                                  lora: c.lora,
+                                                  extraArgs: c.extraArgs)
+        return c
     }
 
     /// The load warning; claims the move only when it happened.
@@ -721,6 +803,15 @@ struct SplashConfig: Codable, Equatable {
     /// own default, no cap.
     func serveArguments(launchVersion: String?) -> [String] {
         var args = ["splash", "serve", "--model", model, "--port", String(port)]
+        // --host 0.0.0.0 (Settings › Server › "Reachable from the local
+        // network"): splash knows it since 1.0.2 — far below the app's
+        // oldest gate — so it passes ungated. The app keeps polling
+        // 127.0.0.1.
+        if lanAccess { args += ["--host", "0.0.0.0"] }
+        // --allowed-host is repeatable: one flag per comma-separated name.
+        for host in Self.allowedHostNames(allowedHosts) {
+            args += ["--allowed-host", host]
+        }
         if let v = clean(maxMemory) { args += ["--max-memory", v] }
         if let v = clean(idleRelease) { args += ["--idle-release", v] }
         if let v = clean(maxContext) { args += ["--max-context", v] }
@@ -843,12 +934,74 @@ struct SplashConfig: Codable, Equatable {
         if pinModelVersion, let revision = SplashModels.cachedCommit(for: model) {
             args += ["--revision", revision]
         }
+        // Extra arguments (Settings › Server) go last: splash's parser
+        // takes the last occurrence of a repeated flag, so what the user
+        // typed wins over a generated one — except the flags the app
+        // owns, which this field may not carry: Settings refuses them at
+        // Save, and a hand-edited file's are dropped here rather than
+        // override the app's. A bare owned flag's value is the next
+        // token and goes with it — a value left standing would be a
+        // stray positional argument splash refuses; a `--flag=value`
+        // spelling carries its own.
+        var ownedValue = false
+        for token in Self.parseExtraArguments(extraArgs) {
+            if ownedValue { ownedValue = false; continue }
+            if Self.isOwnedArgumentFlag(token) {
+                ownedValue = !token.contains("=")
+                continue
+            }
+            args.append(token)
+        }
         return args
     }
 
     private func clean(_ s: String?) -> String? {
         guard let s, !s.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         return s.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The flags the app generates itself: the Extra arguments field may
+    /// not carry them (Settings refuses them at Save).
+    static let ownedArgumentFlags = ["--model", "--port", "--api-key", "--host"]
+
+    /// Whether a token is one of the app's own flags, in its `--flag` or
+    /// `--flag=value` spelling.
+    static func isOwnedArgumentFlag(_ token: String) -> Bool {
+        ownedArgumentFlags.contains { token == $0 || token.hasPrefix($0 + "=") }
+    }
+
+    /// Splits the Extra arguments field into command-line tokens:
+    /// whitespace-separated, with 'single' and "double" quotes grouping —
+    /// a quoted run keeps its spaces and the other quote character, and
+    /// an unterminated quote runs to the end of the input.
+    static func parseExtraArguments(_ s: String?) -> [String] {
+        var tokens: [String] = []
+        var current = ""
+        var started = false
+        var quote: Character?
+        for ch in s ?? "" {
+            if let q = quote {
+                if ch == q { quote = nil } else { current.append(ch) }
+            } else if ch == "'" || ch == "\"" {
+                quote = ch
+                started = true
+            } else if ch.isWhitespace {
+                if started { tokens.append(current); current = ""; started = false }
+            } else {
+                current.append(ch)
+                started = true
+            }
+        }
+        if started { tokens.append(current) }
+        return tokens
+    }
+
+    /// The --allowed-host names of a comma-separated field: trimmed,
+    /// empties dropped.
+    static func allowedHostNames(_ s: String?) -> [String] {
+        (s ?? "").split(whereSeparator: { $0 == "," || $0.isWhitespace })
+            .map(String.init)
+            .filter { !$0.isEmpty }
     }
 
     /// SIGKILL grace for a Stop: at least 5 s, and long enough for splash's
@@ -1022,15 +1175,37 @@ final class SplashProcess {
                                              note: "splash is not installed")))
             return
         }
+        let key = APIKeyStore.load()
+        // LAN access without a key would serve plain HTTP unauthenticated
+        // on the network: the Settings toggle is gated on a key, but a
+        // hand-edited config or a failed Keychain write can still carry
+        // it. Drop the exposure rather than start unprotected.
+        let arguments = Self.droppingLANWithoutKey(launch.arguments,
+                                                   lanAccess: config.lanAccess,
+                                                   hasKey: key != nil)
+        if arguments != launch.arguments {
+            AppLog.shared.log(String(localized: "LAN access needs an API key — the server starts on 127.0.0.1 instead"),
+                              level: .warning)
+        }
         let p = Process()
         let stdout = Pipe()
         let stderr = Pipe()
         p.executableURL = URL(fileURLWithPath: launch.executable)
-        p.arguments = launch.arguments
+        p.arguments = arguments
         var env = Self.childEnvironment()
         // huggingface_hub hides its download progress bars when stderr is not
         // a TTY; -1 forces them on so the app can show download progress.
         env["TQDM_POSITION"] = "-1"
+        // The app's own server requires the configured API key — as an
+        // environment variable, not the --api-key flag, where `ps` would
+        // show it. With no key set, a SPLASH_API_KEY inherited from the
+        // app's own environment is dropped, so the child's auth matches
+        // what the app sends on the wire.
+        if let key {
+            env["SPLASH_API_KEY"] = key
+        } else {
+            env.removeValue(forKey: "SPLASH_API_KEY")
+        }
         if launch.workingDirectory != nil {
             // The bundle's launcher runs the same CLI as the brew wrapper,
             // which sets PYTHONDONTWRITEBYTECODE; keep them in parity, and
@@ -1235,8 +1410,17 @@ final class SplashProcess {
                 let recordPID: pid_t? = await Task.detached(priority: .utility) {
                     Self.serveRecordPID(port: port)
                 }.value
-                let fetchOK = await StatusClient.fetch(port: port, timeout: 1) != nil
-                let serving = recordPID != nil || fetchOK
+                // A keyed server answers 401, not a document: the probe
+                // counts it as serving too, or auto-restart would spawn
+                // beside it on a serve-record-less (older) splash.
+                let probe = await StatusClient.probe(port: port, timeout: 1,
+                                                     apiKey: APIKeyStore.load())
+                let answering: Bool
+                switch probe {
+                case .splash, .authRequired: answering = true
+                case .other, .nothing: answering = false
+                }
+                let serving = recordPID != nil || answering
                 if serving {
                     self.autoRestartToken = nil
                     return
@@ -1810,6 +1994,21 @@ final class SplashProcess {
     private func setState(_ s: SplashState) {
         state = s
         onState?(s)
+    }
+
+    /// LAN access without an API key would serve plain HTTP unauthenticated
+    /// on the network. The Settings toggle is gated on a key, but a
+    /// hand-edited config or a failed Keychain write can still carry
+    /// `lanAccess` with no key: drop the `--host 0.0.0.0` pair from the
+    /// launch arguments rather than start unprotected. The caller logs
+    /// when this strips anything.
+    static func droppingLANWithoutKey(_ args: [String], lanAccess: Bool,
+                                      hasKey: Bool) -> [String] {
+        guard lanAccess, !hasKey,
+              let i = args.firstIndex(of: "--host"), i + 1 < args.count else { return args }
+        var out = args
+        out.removeSubrange(i...i + 1)
+        return out
     }
 
     /// Apps launched via LaunchServices (Finder, `open`) get a minimal PATH

@@ -26,13 +26,18 @@ struct BenchmarkSnapshot {
     var samples: [Double]
     var graphColor: Color
     var date: Date
+    /// The last benchmark run's figures, when one has run. The card then
+    /// shows those instead of whatever traffic was graphed — a traffic
+    /// figure compares nothing to anyone else's — and says so.
+    var benchmark: BenchmarkResult?
 
     /// Whether `make` would return a card. The Share button asks on every
     /// redraw, so this skips the chip lookup and the history copies.
     static func isAvailable(store: MetricsStore, config: SplashConfig) -> Bool {
-        store.effectiveRunning
-            && (store.modelFromStatus ?? store.readyModel) != nil
-            && decodeSpeed(store: store, config: config) != nil
+        guard store.effectiveRunning,
+              let id = store.modelFromStatus ?? store.readyModel else { return false }
+        return decodeSpeed(store: store, config: config) != nil
+            || store.benchmarkResult?.model == id
     }
 
     /// The card's headline figure: the average of the graphed samples, else
@@ -44,15 +49,31 @@ struct BenchmarkSnapshot {
         return speed
     }
 
-    /// nil until there is a model and a decode speed to report.
+    /// nil until there is a model and a decode speed to report — the
+    /// benchmark run's, once one has run, else whatever traffic was
+    /// graphed.
     static func make(store: MetricsStore, config: SplashConfig,
                      chip: String = hardwareChipName(),
                      memoryBytes: UInt64 = ProcessInfo.processInfo.physicalMemory,
                      date: Date = Date()) -> BenchmarkSnapshot? {
         guard store.effectiveRunning,
-              let id = store.modelFromStatus ?? store.readyModel,
-              let decode = decodeSpeed(store: store, config: config) else { return nil }
+              let id = store.modelFromStatus ?? store.readyModel else { return nil }
+        // The run's figures, only while the served model still matches:
+        // a switch or restart must not put one model's numbers under
+        // another's name.
+        let benchmark = store.benchmarkResult.flatMap { $0.model == id ? $0 : nil }
         let samples = Array(store.tpsHistory.suffix(config.graphSampleWindow))
+        // The benchmark run's figures win over the traffic's: they are
+        // the comparable ones. The traffic graph still draws — it is
+        // this Mac's live decode — but its peak and cache figures stay
+        // off a benchmark card, which reports the fixed run alone.
+        let decode: Double?
+        if let benchmark {
+            decode = benchmark.decodeTps
+        } else {
+            decode = decodeSpeed(store: store, config: config)
+        }
+        guard let decode, decode.isFinite, decode > 0 else { return nil }
         let name = modelName(id)
         return BenchmarkSnapshot(
             chip: chip,
@@ -61,16 +82,20 @@ struct BenchmarkSnapshot {
             variant: name.variant,
             splashVersion: store.serverVersion,
             decodeTps: decode,
-            peakDecodeTps: samples.max(),
-            prefillTps: average(store.prefillTpsHistory.suffix(config.graphSampleWindow))
-                ?? store.prefillTokensPerSecond,
-            ttftSeconds: store.ttftP50,
-            cacheHitRate: store.cacheHitRate,
+            peakDecodeTps: benchmark == nil ? samples.max() : nil,
+            prefillTps: benchmark?.prefillTps
+                ?? (average(store.prefillTpsHistory.suffix(config.graphSampleWindow))
+                    ?? store.prefillTokensPerSecond),
+            ttftSeconds: benchmark?.cachedTTFTSeconds ?? store.ttftP50,
+            cacheHitRate: benchmark == nil ? store.cacheHitRate : nil,
             gpuSharePercent: store.gpuSharePercent.flatMap { $0 < 100 ? $0 : nil },
             lowPowerMode: store.lowPowerMode,
             samples: samples,
             graphColor: store.gaugeColor(id: "graph", default: .blue),
-            date: date)
+            // A benchmark card is dated by its run, not by the moment
+            // it happens to be shared.
+            date: benchmark?.date ?? date,
+            benchmark: benchmark)
     }
 
     static func average(_ values: some Collection<Double>) -> Double? {
@@ -143,7 +168,10 @@ struct BenchmarkCardView: View {
                     figure(Fmt.double(prefill, 0), String(localized: "prefill tok/s"))
                 }
                 if let ttft = snapshot.ttftSeconds {
-                    figure(Fmt.seconds(ttft), String(localized: "TTFT (p50)"))
+                    figure(Fmt.seconds(ttft),
+                           snapshot.benchmark != nil
+                               ? String(localized: "TTFT (cached)")
+                               : String(localized: "TTFT (p50)"))
                 }
                 if let cache = snapshot.cacheHitRate {
                     figure(Fmt.percent(cache), String(localized: "cache hit"))
@@ -189,11 +217,16 @@ struct BenchmarkCardView: View {
         .fixedSize()
     }
 
-    /// Splash version, date, and whatever was holding the speed back.
+    /// Splash version, date, the benchmark's mark, and whatever was
+    /// holding the speed back.
     private var footnote: String {
         var parts: [String] = []
         if let v = snapshot.splashVersion { parts.append("splash \(v)") }
         parts.append(snapshot.date.formatted(date: .abbreviated, time: .omitted))
+        // The figures came from the fixed benchmark run, not from
+        // whatever traffic happened to be running: say so, so the card
+        // is read as what it is.
+        if snapshot.benchmark != nil { parts.append(String(localized: "measured benchmark")) }
         if let share = snapshot.gpuSharePercent { parts.append("GPU \(share)%") }
         if snapshot.lowPowerMode { parts.append(String(localized: "Low Power Mode")) }
         return parts.joined(separator: " · ")
