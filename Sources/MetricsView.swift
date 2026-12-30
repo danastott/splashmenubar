@@ -15,6 +15,8 @@ enum MenuAction {
     case setEnergyMode(Int)
     /// Ask the server to release the model weights from memory now.
     case releaseMemory
+    /// Share the benchmark image: onto the clipboard, or into a file.
+    case copyBenchmark, saveBenchmark
     /// Pick the Loop adapter from the flyout's Loop adapter menu; the
     /// server restarts with it. `nil`'s choice (Off) clears the flag.
     case setLoopAdapter(SettingsModel.LoopAdapterChoice)
@@ -2028,6 +2030,7 @@ struct MetricsView: View {
                 .help("Stop splash and start it again with the current settings.")
             }
             Spacer()
+            shareMenu
             Button(action: { NSWorkspace.shared.open(endpointURL) }) {
                 Image(systemName: "globe")
                     .frame(width: 16, height: 16)
@@ -2051,6 +2054,25 @@ struct MetricsView: View {
             .help("Quit Splash Menu Bar. When the app started the server, a dialog asks whether to stop it or leave it running; a server started elsewhere keeps running.")
         }
         .controlSize(.small)
+    }
+
+    /// Copy or save the benchmark image. Disabled until there is a model
+    /// and a decode speed to put on it.
+    private var shareMenu: some View {
+        Menu {
+            Button("Copy benchmark image") { onAction(.copyBenchmark) }
+            Button("Save benchmark image…") { onAction(.saveBenchmark) }
+        } label: {
+            Image(systemName: store.benchmarkCopied ? "checkmark" : "square.and.arrow.up")
+                .frame(width: 16, height: 16)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.bordered)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(!BenchmarkSnapshot.isAvailable(store: store, config: config))
+        .accessibilityLabel("Share")
+        .help("Share an image of this Mac, the model, its speeds and the decode graph. Available once the server has generated something.")
     }
 
     private func sectionLabel(_ text: LocalizedStringKey, help: LocalizedStringKey) -> some View {
@@ -2277,6 +2299,8 @@ struct Sparkline: View {
     var emptyLabel: LocalizedStringKey = "no decode samples yet"
     /// Right-click opens the line's color panel; nil disables the menu.
     var onOpenColorPanel: (() -> Void)? = nil
+    /// Behind the average's value; the shared image needs a solid fill.
+    var averageBackground = AnyShapeStyle(.regularMaterial)
 
     private let topPad: CGFloat = 6
     private let bottomPad: CGFloat = 4
@@ -2344,7 +2368,7 @@ struct Sparkline: View {
                             .foregroundColor(.primary.opacity(0.85))
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)
-                            .background(RoundedRectangle(cornerRadius: 3).fill(.regularMaterial))
+                            .background(RoundedRectangle(cornerRadius: 3).fill(averageBackground))
                             .fixedSize()
                             .position(x: plot.maxX - 26, y: y < plot.minY + 10 ? y + 8 : y - 8)
                     }

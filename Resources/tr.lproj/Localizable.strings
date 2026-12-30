@@ -706,3 +706,15 @@
 "Hide or show the quick settings section — the model and the controls that change how the server runs. Your choice is remembered between launches." = "Hızlı ayarlar bölümünü — modeli ve sunucunun çalışmasını değiştiren denetimleri — gizler veya gösterir. Seçiminiz başlatmalar arasında hatırlanır.";
 "Thinking budget %@" = "Düşünme bütçesi %@";
 "The GPU share the next Start uses (splash 1.8.1+); below 100% the GPU draws less power and answers come slower. Change it here or in Settings → Energy mode." = "Sonraki başlatmanın kullandığı GPU payı (splash 1.8.1+); %100'ün altında GPU daha az elektrik çeker ve yanıtlar daha yavaş gelir. Burada veya Ayarlar → Güç modu ile değiştirin.";
+"average decode tok/s" = "ortalama decode tok/s";
+"peak tok/s" = "en yüksek tok/s";
+"prefill tok/s" = "prefill tok/s";
+"TTFT (p50)" = "TTFT (p50)";
+"cache hit" = "önbellek isabeti";
+"Low Power Mode" = "Düşük Güç Modu";
+"Copy benchmark image" = "Benchmark görüntüsünü kopyala";
+"Save benchmark image…" = "Benchmark görüntüsünü kaydet…";
+"Share" = "Paylaş";
+"Share an image of this Mac, the model, its speeds and the decode graph. Available once the server has generated something." = "Bu Mac’i, modeli, hızlarını ve decode grafiğini gösteren bir görüntü paylaşın. Sunucu bir şey ürettikten sonra kullanılabilir.";
+"Could not create the benchmark image" = "Benchmark görüntüsü oluşturulamadı";
+"Copied the benchmark image" = "Benchmark görüntüsü kopyalandı";

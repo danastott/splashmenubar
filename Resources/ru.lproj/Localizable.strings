@@ -705,3 +705,15 @@
 "Hide or show the quick settings section — the model and the controls that change how the server runs. Your choice is remembered between launches." = "Скрывает или показывает раздел быстрых настроек — модель и элементы управления, которые меняют работу сервера. Выбор запоминается между запусками.";
 "Thinking budget %@" = "Бюджет размышления %@";
 "The GPU share the next Start uses (splash 1.8.1+); below 100% the GPU draws less power and answers come slower. Change it here or in Settings → Energy mode." = "Доля GPU, которую использует следующий запуск (splash 1.8.1+); ниже 100% GPU потребляет меньше энергии, а ответы приходят медленнее. Измените её здесь или в Настройки → Режим энергии.";
+"average decode tok/s" = "средняя скорость декодирования, ток/с";
+"peak tok/s" = "пик, ток/с";
+"prefill tok/s" = "prefill, ток/с";
+"TTFT (p50)" = "TTFT (p50)";
+"cache hit" = "попадания в кэш";
+"Low Power Mode" = "Режим энергосбережения";
+"Copy benchmark image" = "Скопировать изображение бенчмарка";
+"Save benchmark image…" = "Сохранить изображение бенчмарка…";
+"Share" = "Поделиться";
+"Share an image of this Mac, the model, its speeds and the decode graph. Available once the server has generated something." = "Поделитесь изображением с этим Mac, моделью, скоростями и графиком декодирования. Доступно после того, как сервер что-нибудь сгенерирует.";
+"Could not create the benchmark image" = "Не удалось создать изображение бенчмарка";
+"Copied the benchmark image" = "Изображение бенчмарка скопировано";

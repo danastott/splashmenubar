@@ -706,3 +706,15 @@
 "Hide or show the quick settings section — the model and the controls that change how the server runs. Your choice is remembered between launches." = "Masquer ou afficher la section des réglages rapides — le modèle et les commandes qui changent le fonctionnement du serveur. Votre choix est mémorisé entre les lancements.";
 "Thinking budget %@" = "Budget de réflexion %@";
 "The GPU share the next Start uses (splash 1.8.1+); below 100% the GPU draws less power and answers come slower. Change it here or in Settings → Energy mode." = "La part GPU qu'utilisera le prochain démarrage (splash 1.8.1+). En dessous de 100 %, le GPU consomme moins d'énergie et les réponses arrivent plus lentement. Modifiez-la ici ou dans Réglages → Mode énergie.";
+"average decode tok/s" = "tok/s de décodage en moyenne";
+"peak tok/s" = "tok/s en pointe";
+"prefill tok/s" = "tok/s de préremplissage";
+"TTFT (p50)" = "TTFT (p50)";
+"cache hit" = "succès du cache";
+"Low Power Mode" = "Mode économie d’énergie";
+"Copy benchmark image" = "Copier l’image du benchmark";
+"Save benchmark image…" = "Enregistrer l’image du benchmark…";
+"Share" = "Partager";
+"Share an image of this Mac, the model, its speeds and the decode graph. Available once the server has generated something." = "Partagez une image avec ce Mac, le modèle, ses vitesses et le graphique de décodage. Disponible dès que le serveur a généré quelque chose.";
+"Could not create the benchmark image" = "Impossible de créer l’image du benchmark";
+"Copied the benchmark image" = "Image du benchmark copiée";

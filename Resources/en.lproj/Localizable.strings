@@ -708,3 +708,15 @@
 "Hide or show the quick settings section — the model and the controls that change how the server runs. Your choice is remembered between launches." = "Hide or show the quick settings section — the model and the controls that change how the server runs. Your choice is remembered between launches.";
 "Thinking budget %@" = "Thinking budget %@";
 "The GPU share the next Start uses (splash 1.8.1+); below 100% the GPU draws less power and answers come slower. Change it here or in Settings → Energy mode." = "The GPU share the next Start uses (splash 1.8.1+); below 100% the GPU draws less power and answers come slower. Change it here or in Settings → Energy mode.";
+"average decode tok/s" = "average decode tok/s";
+"peak tok/s" = "peak tok/s";
+"prefill tok/s" = "prefill tok/s";
+"TTFT (p50)" = "TTFT (p50)";
+"cache hit" = "cache hit";
+"Low Power Mode" = "Low Power Mode";
+"Copy benchmark image" = "Copy benchmark image";
+"Save benchmark image…" = "Save benchmark image…";
+"Share" = "Share";
+"Share an image of this Mac, the model, its speeds and the decode graph. Available once the server has generated something." = "Share an image of this Mac, the model, its speeds and the decode graph. Available once the server has generated something.";
+"Could not create the benchmark image" = "Could not create the benchmark image";
+"Copied the benchmark image" = "Copied the benchmark image";
