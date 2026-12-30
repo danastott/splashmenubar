@@ -1136,6 +1136,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             _ = self?.config.save()
         })
 
+    // MARK: - Benchmark image
+
+    /// Takes the Share button's check mark down again; a new copy restarts it.
+    private var benchmarkCopiedReset: Task<Void, Never>?
+
+    @MainActor
+    private func benchmarkPNG() -> Data? {
+        var png: Data?
+        if let snapshot = BenchmarkSnapshot.make(store: store, config: config) {
+            png = BenchmarkShare.png(snapshot)
+        }
+        if png == nil {
+            AppLog.shared.log(String(localized: "Could not create the benchmark image"), level: .error)
+        }
+        return png
+    }
+
+    private func copyBenchmarkImage() {
+        Task { @MainActor in
+            guard let png = benchmarkPNG(), BenchmarkShare.copy(png) else { return }
+            AppLog.shared.log(String(localized: "Copied the benchmark image"))
+            store.benchmarkCopied = true
+            benchmarkCopiedReset?.cancel()
+            benchmarkCopiedReset = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard !Task.isCancelled else { return }
+                self?.store.benchmarkCopied = false
+            }
+        }
+    }
+
+    private func saveBenchmarkImage() {
+        Task { @MainActor in
+            // Rendered before the save panel, so it shows the figures the
+            // user chose to share, not those of whenever they press Save.
+            guard let png = benchmarkPNG() else { return }
+            let panel = NSSavePanel()
+            panel.canCreateDirectories = true
+            panel.nameFieldStringValue = BenchmarkShare.fileName
+            NSApp.activate(ignoringOtherApps: true)
+            panel.begin { response in
+                guard response == .OK, let url = panel.url else { return }
+                do {
+                    try png.write(to: url, options: .atomic)
+                } catch {
+                    AppLog.shared.log(String(
+                        format: String(localized: "Export failed: %@"),
+                        error.localizedDescription), level: .error)
+                }
+            }
+        }
+    }
+
     private func openGaugeColorPanel(id: String) {
         gaugeColorPanel.open(for: id, current: store.currentGaugeColor(id: id))
     }
@@ -1277,6 +1330,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             applyEnergyMode(percent)
         case .releaseMemory:
             releaseMemoryNow()
+        case .copyBenchmark:
+            copyBenchmarkImage()
+        case .saveBenchmark:
+            dismissPanel()
+            saveBenchmarkImage()
         case .setLoopAdapter(let choice):
             dismissPanel()
             applyLoopAdapter(choice)

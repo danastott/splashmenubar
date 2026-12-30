@@ -705,3 +705,15 @@
 "Hide or show the quick settings section — the model and the controls that change how the server runs. Your choice is remembered between launches." = "显示或隐藏快捷设置部分——模型以及改变服务器运行方式的控件。选择会在启动之间记住。";
 "Thinking budget %@" = "思考预算 %@";
 "The GPU share the next Start uses (splash 1.8.1+); below 100% the GPU draws less power and answers come slower. Change it here or in Settings → Energy mode." = "下次启动使用的 GPU 份额（splash 1.8.1+）：低于 100% 时，GPU 耗电更少，回答也会更慢。可在此处或在设置 → 能效模式中更改。";
+"average decode tok/s" = "平均解码 tok/s";
+"peak tok/s" = "峰值 tok/s";
+"prefill tok/s" = "预填充 tok/s";
+"TTFT (p50)" = "TTFT (p50)";
+"cache hit" = "缓存命中";
+"Low Power Mode" = "低电量模式";
+"Copy benchmark image" = "拷贝基准测试图片";
+"Save benchmark image…" = "存储基准测试图片…";
+"Share" = "分享";
+"Share an image of this Mac, the model, its speeds and the decode graph. Available once the server has generated something." = "分享一张包含这台 Mac、模型、速度和解码图表的图片。服务器生成过内容后可用。";
+"Could not create the benchmark image" = "无法创建基准测试图片";
+"Copied the benchmark image" = "已拷贝基准测试图片";

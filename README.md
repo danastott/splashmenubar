@@ -19,6 +19,41 @@ Want the same counters in a terminal? [splash-btop](https://github.com/danastott
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Apple%20silicon-black.svg)](https://github.com/incoai/splash)
 
+<p align="center">
+  <img src="screenshots/flyout-demo.gif" width="344" alt="The flyout while splash is generating: tok/s, prefill and cache-hit gauges, GPU, CPU and RAM bars, the decode speed graph and load statistics updating live">
+</p>
+
+## Why this one
+
+Splash has its own desktop app, and there are other community tools. This one
+is built around watching the server:
+
+- **Speed in the menu bar itself** — tok/s while a request decodes and
+  progress while it prefills, without opening anything.
+- **History, not only the current number** — graphs for decode and prefill
+  speed, cache hit, GPU, CPU, RAM, TTFT and inter-token latency.
+- **Tells you why it is slow or stopped** — thermal state and chip
+  temperature, Low Power Mode, stuck-request warnings and crash cards with
+  the server's last output.
+- **Works with the server you already run** — it attaches to a `splash serve`
+  started in a terminal.
+- **Coding harnesses** — writes the config that points Claude Code, Codex,
+  omp and others at your local model.
+- **Shareable benchmarks** — one click turns your Mac, model and speeds into
+  an image.
+- Available in 15 languages.
+
+## Share your speed
+
+The Share button at the bottom of the flyout copies or saves a 1200 × 630
+image with your chip and memory, the model, decode and prefill speed, TTFT,
+cache hit rate and the decode graph. A model served from a local folder is
+named by its last path component only.
+
+<p align="center">
+  <img src="screenshots/benchmark-card.png" width="600" alt="A benchmark image: Qwen4-35B-A3B on an Apple M4 Max with 64 GB, with decode, prefill, time to first token and cache hit figures above the decode speed graph">
+</p>
+
 ## Install
 
 With [Homebrew](https://brew.sh):
@@ -369,6 +404,13 @@ UI refresh, speed graph span, auto-restart, launch options and appearance;
   warnings & errors, memory), follow-tail, and copy/export of the filtered
   lines. A server started outside the app has no log for the app to read,
   so the window says so instead of showing an empty box.
+
+- **Benchmark image**: the share icon in the flyout's footer copies or
+  saves an image of your Mac, the model, its speeds and the decode graph
+  (see [Share your speed](#share-your-speed)). The decode figure is the
+  average of the graphed samples, or the server's average since it started
+  when there are none; a reduced GPU share or Low Power Mode is noted on
+  the image. The button stays disabled until there is a speed to show.
 
 - **Low Power Mode note**: while macOS's Low Power Mode is on (it caps the
   CPU and GPU), a one-line "Low Power Mode is on — expect slower decode"

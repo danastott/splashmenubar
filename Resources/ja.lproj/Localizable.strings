@@ -705,3 +705,15 @@
 "Hide or show the quick settings section — the model and the controls that change how the server runs. Your choice is remembered between launches." = "クイック設定セクション(モデルと、サーバーの動作を変えるコントロール)の表示と非表示を切り替えます。選択は次回起動時まで記憶されます。";
 "Thinking budget %@" = "思考トークン数 %@";
 "The GPU share the next Start uses (splash 1.8.1+); below 100% the GPU draws less power and answers come slower. Change it here or in Settings → Energy mode." = "次回の開始で使われる GPU 占有率 (splash 1.8.1+)。100% 未満では GPU の消費電力が下がり、応答は遅くなります。ここ、または設定 → 省エネモードで変更できます。";
+"average decode tok/s" = "平均デコード tok/s";
+"peak tok/s" = "最大 tok/s";
+"prefill tok/s" = "プリフィル tok/s";
+"TTFT (p50)" = "TTFT (p50)";
+"cache hit" = "キャッシュヒット";
+"Low Power Mode" = "低電力モード";
+"Copy benchmark image" = "ベンチマーク画像をコピー";
+"Save benchmark image…" = "ベンチマーク画像を保存…";
+"Share" = "共有";
+"Share an image of this Mac, the model, its speeds and the decode graph. Available once the server has generated something." = "この Mac、モデル、速度、デコードのグラフをまとめた画像を共有します。サーバが何かを生成すると利用できます。";
+"Could not create the benchmark image" = "ベンチマーク画像を作成できませんでした";
+"Copied the benchmark image" = "ベンチマーク画像をコピーしました";

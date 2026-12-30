@@ -706,3 +706,15 @@
 "Hide or show the quick settings section — the model and the controls that change how the server runs. Your choice is remembered between launches." = "Toon of verberg het gedeelte met snelinstellingen — het model en de bediening die bepaalt hoe de server draait. Je keuze wordt onthouden tussen starts.";
 "Thinking budget %@" = "Denkbudget %@";
 "The GPU share the next Start uses (splash 1.8.1+); below 100% the GPU draws less power and answers come slower. Change it here or in Settings → Energy mode." = "Het GPU-aandeel dat de volgende start gebruikt (splash 1.8.1+); onder 100% gebruikt de GPU minder stroom en komen antwoorden langzamer. Wijzig het hier of in Instellingen → Energymodus.";
+"average decode tok/s" = "gemiddelde decode tok/s";
+"peak tok/s" = "piek tok/s";
+"prefill tok/s" = "prefill tok/s";
+"TTFT (p50)" = "TTFT (p50)";
+"cache hit" = "cachetreffers";
+"Low Power Mode" = "Energiebesparingsmodus";
+"Copy benchmark image" = "Benchmarkafbeelding kopiëren";
+"Save benchmark image…" = "Benchmarkafbeelding bewaren…";
+"Share" = "Deel";
+"Share an image of this Mac, the model, its speeds and the decode graph. Available once the server has generated something." = "Deel een afbeelding met deze Mac, het model, de snelheden en de decode-grafiek. Beschikbaar zodra de server iets heeft gegenereerd.";
+"Could not create the benchmark image" = "Kan de benchmarkafbeelding niet maken";
+"Copied the benchmark image" = "Benchmarkafbeelding gekopieerd";

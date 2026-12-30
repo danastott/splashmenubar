@@ -276,6 +276,8 @@ final class MetricsStore: ObservableObject {
     /// a few seconds and then cleared (AppDelegate sets and clears it):
     /// "released", "busy" or "couldn't release", nil for no line.
     @Published var releaseOutcome: String?
+    /// The benchmark image was just copied: the Share button shows a check.
+    @Published var benchmarkCopied = false
     /// True while that request is in flight: its button is disabled.
     @Published var releaseMemoryInFlight = false
     @Published var weightsRestores = 0

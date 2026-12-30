@@ -705,3 +705,15 @@
 "Hide or show the quick settings section — the model and the controls that change how the server runs. Your choice is remembered between launches." = "빠른 설정 섹션(모델과 서버 동작을 바꾸는 컨트롤)을 표시하거나 숨깁니다. 선택 사항은 시작 사이에 기억됩니다.";
 "Thinking budget %@" = "생각 토큰 예산 %@";
 "The GPU share the next Start uses (splash 1.8.1+); below 100% the GPU draws less power and answers come slower. Change it here or in Settings → Energy mode." = "다음 시작에 쓰이는 GPU 점유율 (splash 1.8.1+); 100% 미만이면 GPU는 더 적은 전력을 쓰고 응답은 더 느려집니다. 여기서 또는 설정 → 에너지 모드에서 변경할 수 있습니다.";
+"average decode tok/s" = "평균 디코드 tok/s";
+"peak tok/s" = "최고 tok/s";
+"prefill tok/s" = "프리필 tok/s";
+"TTFT (p50)" = "TTFT (p50)";
+"cache hit" = "캐시 적중";
+"Low Power Mode" = "저전력 모드";
+"Copy benchmark image" = "벤치마크 이미지 복사";
+"Save benchmark image…" = "벤치마크 이미지 저장…";
+"Share" = "공유";
+"Share an image of this Mac, the model, its speeds and the decode graph. Available once the server has generated something." = "이 Mac, 모델, 속도, 디코드 그래프를 담은 이미지를 공유합니다. 서버가 무언가를 생성한 후에 사용할 수 있습니다.";
+"Could not create the benchmark image" = "벤치마크 이미지를 만들 수 없음";
+"Copied the benchmark image" = "벤치마크 이미지를 복사함";
