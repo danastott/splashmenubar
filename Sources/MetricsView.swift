@@ -15,8 +15,12 @@ enum MenuAction {
     case setEnergyMode(Int)
     /// Ask the server to release the model weights from memory now.
     case releaseMemory
-    /// Share the benchmark image: onto the clipboard, or into a file.
-    case copyBenchmark, saveBenchmark
+    /// Share the benchmark image: onto the clipboard, into a file, or
+    /// open in the default image viewer.
+    case copyBenchmark, saveBenchmark, openBenchmark
+    /// Run the fixed benchmark: three requests whose server-side figures
+    /// go on the share card, so two cards compare.
+    case runBenchmark
     /// Pick the Loop adapter from the flyout's Loop adapter menu; the
     /// server restarts with it. `nil`'s choice (Off) clears the flag.
     case setLoopAdapter(SettingsModel.LoopAdapterChoice)
@@ -89,8 +93,17 @@ struct MetricsView: View {
                     crashCard(info)
                 }
             }
+            if store.apiKeyMismatch {
+                // The port answered 401: a splash behind an API key the
+                // app doesn't have, or has wrong. Above the other cards —
+                // it explains every failure mode below it.
+                apiKeyMismatchCard
+            }
             if store.serverHiddenFromSplashUI, !store.serverHiddenFromSplashUISeen {
                 hiddenFromSplashUICard
+            }
+            if let err = store.benchmarkError {
+                benchmarkErrorCard(err)
             }
             if store.effectiveRunning, let warn = engineWarning {
                 warningCard(warn)
@@ -2030,6 +2043,7 @@ struct MetricsView: View {
                 .help("Stop splash and start it again with the current settings.")
             }
             Spacer()
+            benchmarkButton
             shareMenu
             Button(action: { NSWorkspace.shared.open(endpointURL) }) {
                 Image(systemName: "globe")
@@ -2056,12 +2070,78 @@ struct MetricsView: View {
         .controlSize(.small)
     }
 
-    /// Copy or save the benchmark image. Disabled until there is a model
-    /// and a decode speed to put on it.
+    /// The flyout's benchmark button: runs the fixed three-request
+    /// benchmark whose figures go on the share card. Disabled beside a
+    /// request in flight — the run needs the server to itself — and
+    /// while it runs (the icon turns into a spinner).
+    private var benchmarkButton: some View {
+        Button(action: { onAction(.runBenchmark) }) {
+            if store.benchmarkRunning {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 16, height: 16)
+            } else {
+                Image(systemName: "speedometer")
+                    .frame(width: 16, height: 16)
+            }
+        }
+        .accessibilityLabel("Run benchmark")
+        .buttonStyle(.bordered)
+        .disabled(!store.effectiveRunning || store.hasActiveRequests
+                    || store.benchmarkRunning)
+        .help(benchmarkHelp)
+    }
+
+    private var benchmarkHelp: LocalizedStringKey {
+        if store.benchmarkRunning {
+            return "Benchmark running — three fixed requests; the figures go on the benchmark image."
+        }
+        if !store.effectiveRunning {
+            return "Run benchmark: a short decode, a cold prefill and a cached-prefix TTFT — start the server first."
+        }
+        if store.hasActiveRequests {
+            return "Wait for the running request to finish — the benchmark needs the server to itself."
+        }
+        return "Run benchmark: a short decode, a cold prefill and a cached-prefix TTFT against the server, so the benchmark image's figures are comparable between machines."
+    }
+
+    /// The 401's explanation: the server wants an API key the app
+    /// doesn't have, or has wrong.
+    private var apiKeyMismatchCard: some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "key")
+                .font(.system(size: 11))
+            Text("The server requires an API key — set it in Settings → Server.")
+                .font(.system(size: 11))
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
+        }
+        .foregroundColor(.orange)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Why the last benchmark run failed, for the few seconds the
+    /// flyout shows it.
+    private func benchmarkErrorCard(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 11))
+            Text(verbatim: text)
+                .font(.system(size: 11))
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
+        }
+        .foregroundColor(.orange)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Copy, save or open the benchmark image. Disabled until there is a
+    /// model and a decode speed to put on it.
     private var shareMenu: some View {
         Menu {
             Button("Copy benchmark image") { onAction(.copyBenchmark) }
             Button("Save benchmark image…") { onAction(.saveBenchmark) }
+            Button("Open benchmark image…") { onAction(.openBenchmark) }
         } label: {
             Image(systemName: store.benchmarkCopied ? "checkmark" : "square.and.arrow.up")
                 .frame(width: 16, height: 16)

@@ -864,4 +864,22 @@ final class MetricsStoreTests: XCTestCase {
         XCTAssertEqual(Fmt.tokens(5000), "5K")
         XCTAssertEqual(Fmt.tokens(4608), "4.6K")
     }
+
+    // MARK: - The benchmark and the API key's poll state
+
+    func testActiveRequestsFlagFollowsTheDocument() {
+        let store = MetricsStore()
+        XCTAssertFalse(store.hasActiveRequests)
+        store.apply(status: activeDoc(progress: 5))
+        XCTAssertTrue(store.hasActiveRequests)
+        store.apply(status: idleDoc())
+        XCTAssertFalse(store.hasActiveRequests)
+    }
+
+    func testASuccessfulPollClearsTheKeyMismatch() {
+        let store = MetricsStore()
+        store.apiKeyMismatch = true
+        store.apply(status: idleDoc())
+        XCTAssertFalse(store.apiKeyMismatch)
+    }
 }

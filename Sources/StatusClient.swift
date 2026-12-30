@@ -338,9 +338,13 @@ struct FlexBool: Decodable {
 
 enum StatusClient {
     /// What answers (if anything) on the port: a splash server (with its
-    /// status), some other HTTP service, or nothing.
+    /// status), a splash server that requires an API key the app doesn't
+    /// have (or has wrong), some other HTTP service, or nothing.
     enum Probe {
         case splash(StatusDoc)
+        /// 401: splash's key gate answered — every route but the chat
+        /// page, /health and /ready needs the key it was started with.
+        case authRequired
         case other
         case nothing
     }
@@ -360,13 +364,18 @@ enum StatusClient {
         return URLSession(configuration: config)
     }()
 
-    /// Probe `/status` on the local port and classify the answer.
-    static func probe(port: Int, timeout: TimeInterval = 5) async -> Probe {
+    /// Probe `/status` on the local port and classify the answer. `apiKey`
+    /// is sent as a Bearer token when the server was started with one
+    /// (`--api-key` / `SPLASH_API_KEY`); a server without a key ignores it.
+    static func probe(port: Int, timeout: TimeInterval = 5,
+                      apiKey: String? = nil) async -> Probe {
         guard let url = URL(string: "http://127.0.0.1:\(port)/status") else { return .nothing }
-        let request = URLRequest(url: url, timeoutInterval: timeout)
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        Self.attachAuth(&request, apiKey: apiKey)
         do {
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else { return .nothing }
+            if http.statusCode == 401 { return .authRequired }
             guard http.statusCode == 200,
                   let doc = try? JSONDecoder().decode(StatusDoc.self, from: data),
                   isSplash(doc, port: port)
@@ -384,12 +393,23 @@ enum StatusClient {
 
     /// Fetch and decode `/status` from the local server. Returns nil on a
     /// timeout, an error, or a reply that isn't splash's: another service on
-    /// the port must not be mistaken for an "external" splash server.
-    static func fetch(port: Int, timeout: TimeInterval = 5) async -> StatusDoc? {
-        switch await probe(port: port, timeout: timeout) {
+    /// the port must not be mistaken for an "external" splash server, and a
+    /// 401 (`.authRequired`) carries no document either.
+    static func fetch(port: Int, timeout: TimeInterval = 5,
+                      apiKey: String? = nil) async -> StatusDoc? {
+        switch await probe(port: port, timeout: timeout, apiKey: apiKey) {
         case .splash(let doc): return doc
         default: return nil
         }
+    }
+
+    /// The Bearer header a keyed server wants, when a key is set. splash
+    /// accepts `Authorization: Bearer KEY` or `x-api-key: KEY`; the
+    /// direct loopback connection forwards the former (and nothing else
+    /// the caller set beyond the headers it writes itself).
+    static func attachAuth(_ request: inout URLRequest, apiKey: String?) {
+        guard let apiKey, !apiKey.isEmpty else { return }
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
     }
 
     /// The outcome of a `POST /v1/memory/release` (splash 1.3.2+).
@@ -407,12 +427,14 @@ enum StatusClient {
     /// splash 1.7.5+, the prefix cache too (written to the SSD cache first,
     /// where it takes writes). Maps the HTTP answer: 200 → released,
     /// 409 → busy, anything else (including a connection failure) → error.
-    static func releaseMemory(port: Int, timeout: TimeInterval = 5) async -> ReleaseResult {
+    static func releaseMemory(port: Int, timeout: TimeInterval = 5,
+                              apiKey: String? = nil) async -> ReleaseResult {
         guard let url = URL(string: "http://127.0.0.1:\(port)/v1/memory/release") else {
             return .error
         }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "POST"
+        Self.attachAuth(&request, apiKey: apiKey)
         do {
             let (_, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else { return .error }
@@ -445,12 +467,14 @@ enum StatusClient {
     /// answer: 200 → applied, 202 → deferred, anything else (including a
     /// connection failure) → error.
     static func setGpuShare(port: Int, percent: Int,
-                            timeout: TimeInterval = 5) async -> GpuShareResult {
+                            timeout: TimeInterval = 5,
+                            apiKey: String? = nil) async -> GpuShareResult {
         guard let url = URL(string: "http://127.0.0.1:\(port)/v1/gpu-share"),
               let body = try? JSONEncoder().encode(["percent": percent])
         else { return .error }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "POST"
+        Self.attachAuth(&request, apiKey: apiKey)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
         do {
@@ -529,6 +553,11 @@ final class DirectLoopbackProtocol: URLProtocol {
         // populated, or a POST goes out with no body at all.
         let body = method == "GET" ? nil : Self.requestBody(request)
         var head = "\(method) \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nConnection: close\r\nAccept: */*\r\n"
+        // The app's only caller-set header beyond the ones written here:
+        // the API key's Bearer token a keyed server requires.
+        if let auth = request.value(forHTTPHeaderField: "Authorization") {
+            head += "Authorization: \(auth)\r\n"
+        }
         if let body {
             head += "Content-Type: \(request.value(forHTTPHeaderField: "Content-Type") ?? "application/octet-stream")\r\n"
             head += "Content-Length: \(body.count)\r\n"
@@ -671,9 +700,10 @@ extension StatusClient {
     /// none (splash 1.9.0+). Auto Connect maps them into pi's
     /// `thinkingLevelMap`; [] when the port can't be reached, answers
     /// something else, or the server predates the field.
-    static func reasoningEfforts(port: Int) async -> [String] {
+    static func reasoningEfforts(port: Int, apiKey: String? = nil) async -> [String] {
         guard let url = URL(string: "http://127.0.0.1:\(port)/v1/models") else { return [] }
-        let request = URLRequest(url: url, timeoutInterval: 5)
+        var request = URLRequest(url: url, timeoutInterval: 5)
+        Self.attachAuth(&request, apiKey: apiKey)
         do {
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {

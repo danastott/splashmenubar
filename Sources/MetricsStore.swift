@@ -280,6 +280,23 @@ final class MetricsStore: ObservableObject {
     @Published var benchmarkCopied = false
     /// True while that request is in flight: its button is disabled.
     @Published var releaseMemoryInFlight = false
+    /// The server on the port answered 401: it requires an API key the
+    /// app doesn't have, or has wrong. A poll's probe sets it, a
+    /// successful poll clears it; the flyout's card points at Settings.
+    @Published var apiKeyMismatch = false
+    /// True while the last /status showed at least one request in
+    /// flight: the benchmark refuses to run beside one.
+    @Published var hasActiveRequests = false
+    /// The last benchmark run's figures — the share card's comparable
+    /// numbers; nil until a run has succeeded. Kept across restarts:
+    /// the card carries the run's date.
+    @Published var benchmarkResult: BenchmarkResult?
+    /// True while a benchmark run is in flight: its button shows
+    /// progress and the Share menu waits for it.
+    @Published var benchmarkRunning = false
+    /// Why the last benchmark run failed: shown inline in the flyout
+    /// for a few seconds (AppDelegate sets and clears it).
+    @Published var benchmarkError: String?
     @Published var weightsRestores = 0
     @Published var weightsRestoreFailures = 0
     /// Idle seconds after which the server releases its weights and the
@@ -861,6 +878,12 @@ final class MetricsStore: ObservableObject {
             decodeMaxTokens = nil
             decodeAgeSeconds = nil
         }
+        // A document that answers at all means the key (when one is
+        // needed) is right: the 401 card stands down.
+        apiKeyMismatch = false
+        // The benchmark needs the server to itself; the button reads
+        // this to stay disabled beside a request in flight.
+        hasActiveRequests = !(doc.active_requests ?? []).isEmpty
         evaluateStuck(doc: doc, now: Date())
         lastPollAt = Date()
     }
@@ -971,6 +994,11 @@ final class MetricsStore: ObservableObject {
         portOccupiedByOther = false
         serverVersion = nil
         versionCheckedPID = nil
+        hasActiveRequests = false
+        benchmarkError = nil
+        // The server the key card described is gone (a restart brings a
+        // new one, or none): the card stands down.
+        apiKeyMismatch = false
         prefillFraction = nil
         prefillRemainingTokens = nil
         prefillETASeconds = nil

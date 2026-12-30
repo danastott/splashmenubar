@@ -41,6 +41,21 @@ final class SettingsModel: ObservableObject {
     /// `thinkingTokenBudget` the same way.
     @Published var thinkingBudgetChoice: ThinkingBudgetChoice
     @Published var lora: String
+    /// The Extra arguments field: flags appended to the generated
+    /// `splash serve` command line. Not part of any generated flag —
+    /// `SplashConfig.extraArgs` carries it, and the app's own flags
+    /// (--model, --port, --api-key, --host) may not appear in it.
+    @Published var extraArgs: String
+    /// "Reachable from the local network" (--host 0.0.0.0). Needs an
+    /// API key: splash serves plain HTTP.
+    @Published var lanAccess: Bool
+    /// The Allowed hosts field: comma-separated --allowed-host names.
+    @Published var allowedHosts: String
+    /// The API key field (Settings › Server). Lives in the Keychain,
+    /// not the config: the form loads it from APIKeyStore and Save
+    /// writes it back (AppDelegate.applySettings); it is deliberately
+    /// not part of `asConfig` or of the config file.
+    @Published var apiKey: String
     @Published var strictThinkingMode: StrictThinkingMode
     @Published var pleFileCacheMode: PleFileCacheMode
     @Published var expertFileCache: Bool
@@ -107,6 +122,18 @@ final class SettingsModel: ObservableObject {
     /// the form doesn't edit (the flyout's pin state and position) through a
     /// Save unchanged.
     private(set) var base: SplashConfig
+    /// The model the three per-model fields (draft, LoRA, extra
+    /// arguments) currently belong to: the model field's last value.
+    /// The swap sink keeps it in step, so a Save stores the fields
+    /// under the model they were typed for.
+    private var fieldsModel: String
+    /// The override entries accumulated while the form is open (nil =
+    /// the base config's): a model-field change stashes the outgoing
+    /// model's values and loads the incoming model's.
+    private var pendingModelOverrides: [String: SplashConfig.ModelOverride]?
+    /// True while init/reload assign the fields: the swap sink must not
+    /// read a half-assigned form.
+    private var reloadingForm = true
     private var cancellables = Set<AnyCancellable>()
     /// Bumped on every rescan: a scan that finishes after a newer one
     /// started must not overwrite the newer scan's results.
@@ -311,6 +338,41 @@ final class SettingsModel: ObservableObject {
     var isValid: Bool {
         portError == nil && modelError == nil && samplingDefaultsError == nil
             && decodeGapError == nil && thinkingBudgetError == nil
+            && extraArgsError == nil && networkError == nil && apiKeyError == nil
+    }
+
+    /// Inline validation for the Extra arguments field; nil = valid. The
+    /// app generates --model, --port, --api-key and --host itself:
+    /// splash takes the last occurrence of a repeated flag, so one
+    /// carried here would override them — the field may not.
+    var extraArgsError: String? {
+        for token in SplashConfig.parseExtraArguments(extraArgs)
+        where SplashConfig.isOwnedArgumentFlag(token) {
+            return "can't carry \(token) — the app sets it"
+        }
+        return nil
+    }
+
+    /// Why the network choice can't be saved: LAN access without an API
+    /// key. The toggle is only offered with a key set; this covers
+    /// clearing the key while the toggle stays on.
+    var networkError: String? {
+        lanAccess && apiKeyIsBlank ? "needs an API key" : nil
+    }
+
+    /// Inline validation for the API key field; nil = valid. splash
+    /// refuses a start with a key holding anything but visible ASCII —
+    /// no spaces, no control characters, nothing outside ASCII
+    /// (`validate_api_key`) — and a bad key would only surface as a
+    /// failed start, so the form refuses it here.
+    var apiKeyError: String? {
+        guard !apiKeyIsBlank else { return nil }
+        for ch in apiKey {
+            guard let ascii = ch.asciiValue, (33...126).contains(Int(ascii)) else {
+                return "must be visible ASCII, with no spaces"
+            }
+        }
+        return nil
     }
 
     /// The selected model from the list (nil while Custom is shown).
@@ -345,10 +407,17 @@ final class SettingsModel: ObservableObject {
         thinkingBudgetChoice = ThinkingBudgetChoice.derive(config.thinkingTokenBudget)
         thinkingBudgetField = config.thinkingTokenBudget.map { String($0) } ?? ""
         lora = config.lora ?? ""
+        extraArgs = config.extraArgs ?? ""
+        lanAccess = config.lanAccess
+        allowedHosts = config.allowedHosts ?? ""
+        // The key comes from the Keychain, never from the config: a
+        // reload keeps whatever is stored, whatever config it is given.
+        apiKey = APIKeyStore.load() ?? ""
         strictThinkingMode = config.strictThinkingMode
         pleFileCacheMode = config.pleFileCacheMode
         expertFileCache = config.expertFileCache
         draftModel = config.draftModel ?? ""
+        fieldsModel = config.model
         maxConcurrentRequests = config.maxConcurrentRequests
         // A hand-edited file can carry a share the Energy mode picker
         // doesn't offer (any 50–100); snap to the nearest offered one, as
@@ -414,6 +483,51 @@ final class SettingsModel: ObservableObject {
                 }
             }
             .store(in: &cancellables)
+
+        // The model field's value decides which model the three per-model
+        // fields belong to: a change moves them in and out of the
+        // overrides. Immediate, not debounced like the size check: a
+        // half-typed custom id must not leave the fields belonging to a
+        // model they aren't for.
+        $model
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .removeDuplicates()
+            .sink { [weak self] id in self?.modelFieldChanged(to: id) }
+            .store(in: &cancellables)
+        reloadingForm = false
+    }
+
+    /// The model field moved to another id: the three per-model fields
+    /// belong to the model being left — store them under it — and take
+    /// the new model's saved values, blank when it has none.
+    private func modelFieldChanged(to id: String) {
+        guard !reloadingForm, id != fieldsModel else { return }
+        var overrides = pendingModelOverrides ?? base.modelOverrides
+        Self.stashModelOverride(&overrides, model: fieldsModel,
+                                draftModel: draftModel, lora: lora, extraArgs: extraArgs)
+        fieldsModel = id
+        pendingModelOverrides = overrides
+        let next = overrides[id]
+        draftModel = next?.draftModel ?? ""
+        lora = next?.lora ?? ""
+        extraArgs = next?.extraArgs ?? ""
+    }
+
+    /// Records the three fields under `model` in `overrides`, removing
+    /// an all-blank entry.
+    private static func stashModelOverride(_ overrides: inout [String: SplashConfig.ModelOverride],
+                                           model: String, draftModel: String,
+                                           lora: String, extraArgs: String) {
+        let o = SplashConfig.ModelOverride(draftModel: blank(draftModel),
+                                           lora: blank(lora),
+                                           extraArgs: blank(extraArgs))
+        if o.isEmpty { overrides.removeValue(forKey: model) } else { overrides[model] = o }
+    }
+
+    /// Whether the API key field is blank: the LAN toggle's gate — the
+    /// network choice needs a key, splash serving plain HTTP without one.
+    var apiKeyIsBlank: Bool {
+        apiKey.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     var asConfig: SplashConfig {
@@ -437,10 +551,29 @@ final class SettingsModel: ObservableObject {
         c.loopAdapter = loopAdapterChoice.storedValue(loopAdapter)
         c.thinkingTokenBudget = thinkingBudgetChoice.storedValue(thinkingBudgetValue)
         c.lora = Self.blank(lora)
+        c.extraArgs = Self.blank(extraArgs)
+        c.lanAccess = lanAccess
+        c.allowedHosts = Self.blank(allowedHosts)
         c.strictThinkingMode = strictThinkingMode
         c.pleFileCacheMode = pleFileCacheMode
         c.expertFileCache = expertFileCache
         c.draftModel = Self.blank(draftModel)
+        // The draft, LoRA and extra arguments belong to the model the
+        // form names (the swap sink keeps fieldsModel in step): store
+        // them under it, carrying the swaps made while the form was
+        // open. Every model the picker can name counts as real — the
+        // catalog plus the downloaded variants found in the cache — as
+        // does the form's model and anything a saved file carried;
+        // entries none of those carry (fragments of a custom id typed
+        // part-way) never reach the file.
+        var overrides = pendingModelOverrides ?? base.modelOverrides
+        Self.stashModelOverride(&overrides, model: c.model,
+                                draftModel: draftModel, lora: lora, extraArgs: extraArgs)
+        let knownIDs = Set(modelChoices.map { $0.id })
+        c.modelOverrides = overrides.filter {
+            knownIDs.contains($0.key) || $0.key == c.model
+                || base.modelOverrides[$0.key] != nil
+        }
         c.maxConcurrentRequests = maxConcurrentRequests
         c.gpuShare = gpuShare
         c.decodeGap = decodeGapValue
@@ -532,6 +665,10 @@ final class SettingsModel: ObservableObject {
     /// Reloads all form fields from `config`, discarding any unsaved edits
     /// and clearing the reset-to-defaults flag.
     func reload(from config: SplashConfig) {
+        // The swap sink reads a half-assigned form mid-reload: stand it
+        // down until every field is in place.
+        reloadingForm = true
+        defer { reloadingForm = false }
         base = config
         model = config.model
         customModel = !modelChoices.contains { $0.id == config.model }
@@ -551,10 +688,17 @@ final class SettingsModel: ObservableObject {
         thinkingBudgetChoice = ThinkingBudgetChoice.derive(config.thinkingTokenBudget)
         thinkingBudgetField = config.thinkingTokenBudget.map { String($0) } ?? ""
         lora = config.lora ?? ""
+        extraArgs = config.extraArgs ?? ""
+        lanAccess = config.lanAccess
+        allowedHosts = config.allowedHosts ?? ""
+        // The key comes from the Keychain, never from the config.
+        apiKey = APIKeyStore.load() ?? ""
         strictThinkingMode = config.strictThinkingMode
         pleFileCacheMode = config.pleFileCacheMode
         expertFileCache = config.expertFileCache
         draftModel = config.draftModel ?? ""
+        fieldsModel = config.model
+        pendingModelOverrides = nil
         maxConcurrentRequests = config.maxConcurrentRequests
         gpuShare = Self.nearestOfferedShare(config.gpuShare)
         decodeGap = config.decodeGap.map { String($0) } ?? ""
@@ -666,6 +810,26 @@ struct SettingsView: View {
             + "disk, or of a Hub repository as OWNER/REPO:FOLDER, e.g. sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t3, which runs Qwen4-35B-A3B's middle layers two or "
             + "three times per token. With a Hub path, splash fetches the two files into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Blank = none."
         return (Bundle.main.localizedString(forKey: key, value: nil, table: nil))
+    }
+
+    /// Help text for the API key field.
+    private static var apiKeyHelp: String {
+        String(localized: "--api-key (default: SPLASH_API_KEY): the key a server started with --api-key requires on every request. The app sends it as a Bearer token on its own requests, and starts the server it launches with it in the environment (SPLASH_API_KEY) — not the command line, where ps would show it. Stored in this Mac's Keychain, not in the config file. A server started outside the app with its own key: type the same key here. Blank = no key.")
+    }
+
+    /// Help text for the LAN access toggle.
+    private static var lanAccessHelp: String {
+        String(localized: "--host 0.0.0.0: serve on every interface, so other machines on your network can reach the server at this Mac's address; the app keeps watching it on 127.0.0.1. splash serves plain HTTP — anyone who can reach the port can read prompts and answers — so this needs an API key, which the field above sets. Changing it restarts the server.")
+    }
+
+    /// Help text for the Allowed hosts field.
+    private static var allowedHostsHelp: String {
+        String(localized: "--allowed-host: an additional HTTP Host name the server accepts, comma-separated — e.g. this Mac's .local name, so a client that reaches the server by name instead of its IP is not refused with 403. Does not change the bind address. Blank = none. Changing it restarts the server.")
+    }
+
+    /// Help text for the Extra arguments field.
+    private static var extraArgumentsHelp: String {
+        String(localized: "Flags appended to splash serve's command line after the ones the app generates — e.g. --offline, --no-webui, --queue-size 64. splash's parser takes the last occurrence of a repeated flag, so these win over the app's — except the app's own --model, --port, --api-key and --host, which this field may not carry. splash serve --help lists every option. Blank = none. Changing it restarts the server.")
     }
 
     /// The config file's path, with the home directory shown as ~.
@@ -833,6 +997,27 @@ struct SettingsView: View {
                         .font(.system(size: 10))
                         .foregroundColor(.orange)
                 }
+                SecureField("API key", text: $settings.apiKey, prompt: Text("none"))
+                    .help(Self.apiKeyHelp)
+                if let err = settings.apiKeyError {
+                    Text("API key \(err)")
+                        .font(.system(size: 10))
+                        .foregroundColor(.orange)
+                }
+                Toggle("Reachable from the local network", isOn: $settings.lanAccess)
+                    // Gated on a key — except when it is already on:
+                    // clearing the key must still leave a way to turn
+                    // the toggle off (Save then blocks on the error).
+                    .disabled(settings.apiKeyIsBlank && !settings.lanAccess)
+                    .help(Self.lanAccessHelp)
+                if let err = settings.networkError {
+                    Text("Local network \(err)")
+                        .font(.system(size: 10))
+                        .foregroundColor(.orange)
+                }
+                TextField("Allowed hosts", text: $settings.allowedHosts,
+                          prompt: Text("e.g. mymac.local"))
+                    .help(Self.allowedHostsHelp)
                 TextField("Max memory", text: $settings.maxMemory, prompt: Text("auto (e.g. 28G)"))
                     .help("--max-memory: Metal memory budget, e.g. 28G. It can only lower the automatic budget. Blank = auto.")
                 TextField("Idle release", text: $settings.idleRelease, prompt: Text("10m default (e.g. off)"))
@@ -996,6 +1181,14 @@ struct SettingsView: View {
                     Text("On").tag(PleFileCacheMode.on)
                 }
                 .help("--ple-file-cache (splash 1.8.0+ on; Off and Auto 1.8.1+): an MLX checkpoint's streamed PLE table (Qwen3.8-Flash-Next, Qwen4-35B-A3B) reads its rows' scales and biases through the macOS file cache while the Mac has room for their pages — 1.28 GB of Qwen4-35B-A3B's, outside Max memory — so a row the row cache lacks is one SSD read instead of three. On reads through the file cache while macOS reports normal memory pressure; Auto only an MLX checkpoint's table on a Mac of 48 GB or more, while its file cache is also above its floor, and as Off otherwise; Off reads every row uncached. Omitting the flag means the server's default — Auto on splash 1.8.1+; a GGUF's rows read uncached either way.")
+                TextField("Extra arguments", text: $settings.extraArgs,
+                          prompt: Text("e.g. --offline --no-webui"))
+                    .help(Self.extraArgumentsHelp)
+                if let err = settings.extraArgsError {
+                    Text("Extra arguments \(err)")
+                        .font(.system(size: 10))
+                        .foregroundColor(.orange)
+                }
             } header: {
                 Text("splash serve — advanced")
             } footer: {

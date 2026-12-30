@@ -6,6 +6,19 @@ import XCTest
 /// Hugging Face cache lookup the Finder links use, and SettingsModel's
 /// "reset to defaults".
 final class SplashConfigTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        // The API key lives in the Keychain in production; these tests
+        // build forms that read an empty in-memory one, never the
+        // real store.
+        APIKeyStore.override = .some(nil)
+    }
+
+    override func tearDown() {
+        APIKeyStore.override = nil
+        super.tearDown()
+    }
+
     func testNewAppFieldsRoundTrip() throws {
         var c = SplashConfig.default
         c.launchAtLogin = true
@@ -1159,5 +1172,184 @@ final class SplashConfigTests: XCTestCase {
         XCTAssertFalse(form.asConfig.quickSettingsShown)
         form.quickSettingsShown = true
         XCTAssertTrue(form.asConfig.quickSettingsShown)
+    }
+
+    // MARK: - Extra arguments, LAN access, per-model overrides
+
+    func testParseExtraArguments() {
+        XCTAssertEqual(SplashConfig.parseExtraArguments(nil), [])
+        XCTAssertEqual(SplashConfig.parseExtraArguments("   "), [])
+        XCTAssertEqual(SplashConfig.parseExtraArguments("--offline --no-webui"),
+                       ["--offline", "--no-webui"])
+        XCTAssertEqual(SplashConfig.parseExtraArguments("  --offline   --no-webui  "),
+                       ["--offline", "--no-webui"])
+        // Quotes group a value with spaces; the other quote character
+        // passes through inside.
+        XCTAssertEqual(SplashConfig.parseExtraArguments("--chat-template-file \"my file.txt\""),
+                       ["--chat-template-file", "my file.txt"])
+        XCTAssertEqual(SplashConfig.parseExtraArguments("--tag 'a b\"c'"),
+                       ["--tag", "a b\"c"])
+        // An unterminated quote runs to the end.
+        XCTAssertEqual(SplashConfig.parseExtraArguments("--offline \"unclosed"),
+                       ["--offline", "unclosed"])
+        // A quoted run keeps its inner whitespace.
+        XCTAssertEqual(SplashConfig.parseExtraArguments("--msg \"a  b\" --offline"),
+                       ["--msg", "a  b", "--offline"])
+    }
+
+    func testOwnedArgumentFlags() {
+        for owned in ["--model", "--port", "--api-key", "--host",
+                      "--model=x", "--port=1", "--host=0.0.0.0"] {
+            XCTAssertTrue(SplashConfig.isOwnedArgumentFlag(owned), owned)
+        }
+        // --model-dir and --hostname are not the app's flags: the
+        // comparison is exact, not a prefix.
+        for free in ["--offline", "--no-webui", "--queue-size", "64",
+                     "--hostname", "--hostx", "--model-dir", ""] {
+            XCTAssertFalse(SplashConfig.isOwnedArgumentFlag(free), free)
+        }
+    }
+
+    func testAllowedHostNames() {
+        XCTAssertEqual(SplashConfig.allowedHostNames(nil), [])
+        XCTAssertEqual(SplashConfig.allowedHostNames(""), [])
+        XCTAssertEqual(SplashConfig.allowedHostNames("  "), [])
+        XCTAssertEqual(SplashConfig.allowedHostNames("a.local,b.local"),
+                       ["a.local", "b.local"])
+        XCTAssertEqual(SplashConfig.allowedHostNames(" a.local , b.local "),
+                       ["a.local", "b.local"])
+        XCTAssertEqual(SplashConfig.allowedHostNames("a.local b.local"),
+                       ["a.local", "b.local"])
+        XCTAssertEqual(SplashConfig.allowedHostNames("a.local,,b.local,"),
+                       ["a.local", "b.local"])
+    }
+
+    func testServeArgumentsLANAndAllowedHosts() throws {
+        var c = SplashConfig.default
+        let plain = c.serveArguments(launchVersion: "1.9.3")
+        XCTAssertFalse(plain.contains("--host"))
+        XCTAssertFalse(plain.contains("--allowed-host"))
+        c.lanAccess = true
+        c.allowedHosts = "mymac.local, other.local"
+        let args = c.serveArguments(launchVersion: "1.9.3")
+        let hostIdx = try XCTUnwrap(args.firstIndex(of: "--host"))
+        XCTAssertEqual(args[hostIdx + 1], "0.0.0.0")
+        let allowed = args.enumerated()
+            .filter { $0.element == "--allowed-host" }
+            .map { args[$0.offset + 1] }
+        XCTAssertEqual(allowed, ["mymac.local", "other.local"])
+        // The network options travel with the port.
+        let portIdx = try XCTUnwrap(args.firstIndex(of: "--port"))
+        XCTAssertEqual(args[portIdx + 2], "--host")
+    }
+
+    func testServeArgumentsExtraArgsAppendAndDropOwnedFlags() throws {
+        var c = SplashConfig.default
+        c.extraArgs = ("--model EVIL --port 9999 --api-key KKEY --host HH.HH.HH.HH "
+                       + "--offline --queue-size 64")
+        let args = c.serveArguments(launchVersion: "1.9.3")
+        // The owned flags never pass from the field, in any spelling…
+        XCTAssertEqual(args.filter { $0 == "--model" }.count, 1)
+        XCTAssertEqual(args.filter { $0 == "--port" }.count, 1)
+        XCTAssertFalse(args.contains("--api-key"))
+        XCTAssertFalse(args.contains("--host"))
+        // …and neither do their values: a value left standing would be
+        // a stray positional argument splash refuses.
+        for stray in ["EVIL", "9999", "KKEY", "HH.HH.HH.HH"] {
+            XCTAssertFalse(args.contains(stray), stray)
+        }
+        // The `--flag=value` spelling carries its own value, and a free
+        // flag after an owned one is not eaten with it.
+        var v = SplashConfig.default
+        v.extraArgs = "--model=EVIL2 --offline"
+        let args2 = v.serveArguments(launchVersion: "1.9.3")
+        XCTAssertFalse(args2.contains("EVIL2"))
+        XCTAssertEqual(Array(args2.suffix(1)), ["--offline"])
+        // …the free ones do, last and in order.
+        XCTAssertEqual(Array(args.suffix(3)), ["--offline", "--queue-size", "64"])
+    }
+
+    func testLegacyFileMovesItsValuesUnderTheModel() throws {
+        let json: [String: Any] = [
+            "model": "owner/repo:V", "port": 8000,
+            "draftModel": "draft-x", "lora": "/tmp/lora-x",
+            "extraArgs": "--offline",
+        ]
+        // The decode stays faithful; the migration is load()'s step.
+        let decoded = try JSONDecoder().decode(SplashConfig.self,
+                                               from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertTrue(decoded.modelOverrides.isEmpty)
+        let c = SplashConfig.migrateModelOverrides(decoded)
+        // The effective values stand where they always were…
+        XCTAssertEqual(c.draftModel, "draft-x")
+        XCTAssertEqual(c.lora, "/tmp/lora-x")
+        XCTAssertEqual(c.extraArgs, "--offline")
+        // …and a copy now sits under the model they belong to, so a
+        // switch away from it and back keeps them.
+        let moved = try XCTUnwrap(c.modelOverrides["owner/repo:V"])
+        XCTAssertEqual(moved.draftModel, "draft-x")
+        XCTAssertEqual(moved.lora, "/tmp/lora-x")
+        XCTAssertEqual(moved.extraArgs, "--offline")
+        // A file that already carries the dict is not migrated over.
+        let migrated = SplashConfig.migrateModelOverrides(c)
+        XCTAssertEqual(migrated, c)
+    }
+
+    func testSavedOverridesStaySaved() throws {
+        let json: [String: Any] = [
+            "model": "a", "port": 8000,
+            "draftModel": "draft-a",
+            "modelOverrides": [
+                "a": ["draftModel": "draft-a"],
+                "b": ["lora": "/tmp/lora-b"],
+            ],
+        ]
+        let c = try JSONDecoder().decode(SplashConfig.self,
+                                         from: JSONSerialization.data(withJSONObject: json))
+        // A file that already carries the dict is not migrated over.
+        XCTAssertEqual(c.modelOverrides.count, 2)
+        XCTAssertEqual(c.modelOverrides["a"]?.draftModel, "draft-a")
+        XCTAssertEqual(c.modelOverrides["b"]?.lora, "/tmp/lora-b")
+        XCTAssertNil(c.modelOverrides["b"]?.draftModel)
+    }
+
+    func testNewFieldsRoundTrip() throws {
+        var c = SplashConfig.default
+        c.extraArgs = "--offline"
+        c.lanAccess = true
+        c.allowedHosts = "a.local,b.local"
+        c.modelOverrides["owner/repo:V"] = SplashConfig.ModelOverride(draftModel: "d",
+                                                                      lora: "/l",
+                                                                      extraArgs: "--offline")
+        let back = try JSONDecoder().decode(SplashConfig.self,
+                                            from: JSONEncoder().encode(c))
+        XCTAssertEqual(back, c)
+    }
+
+    func testWrongTypedNewFieldsReadAsDefaults() throws {
+        let json: [String: Any] = [
+            "model": "m", "port": 8000,
+            "extraArgs": 5,               // Wrong type: none.
+            "lanAccess": "yes",           // Not a bool: off.
+            "allowedHosts": ["a"],        // Not a string: none.
+            "modelOverrides": ["x": 5],   // A bad entry: the dict reads as empty.
+        ]
+        let c = try JSONDecoder().decode(SplashConfig.self,
+                                         from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertNil(c.extraArgs)
+        XCTAssertFalse(c.lanAccess)
+        XCTAssertNil(c.allowedHosts)
+        XCTAssertEqual(c.modelOverrides, [:])
+    }
+
+    func testSetModelOverrideStoresAndDrops() {
+        var c = SplashConfig.default
+        c.setModelOverride(SplashConfig.ModelOverride(draftModel: "d"), for: "m1")
+        XCTAssertEqual(c.modelOverrides["m1"]?.draftModel, "d")
+        // An all-blank override is dropped, not stored.
+        c.setModelOverride(SplashConfig.ModelOverride(), for: "m1")
+        XCTAssertNil(c.modelOverrides["m1"])
+        c.setModelOverride(nil, for: "m2")
+        XCTAssertNil(c.modelOverrides["m2"])
     }
 }
