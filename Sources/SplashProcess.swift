@@ -697,6 +697,10 @@ struct SplashConfig: Codable, Equatable {
     /// own default (no cap).
     static let thinkingTokenBudgetGate = "1.7.2"
 
+    /// The first splash that knows `--gpu-share` and `POST /v1/gpu-share`
+    /// (Energy mode): an older or unknown version omits the flag.
+    static let gpuShareGate = "1.8.1"
+
     /// The full `splash serve` argument list for this configuration, as it
     /// would launch from an install of `launchVersion` — the version of the
     /// CLI or bundle about to run, nil when it can't be determined. The
@@ -745,7 +749,13 @@ struct SplashConfig: Codable, Equatable {
         if disableANE { args.append("--disable-ane") }
         if let v = clean(maxCacheDisk) { args += ["--max-cache-disk", v] }
         if let v = clean(cacheHistorySpacing) { args += ["--cache-history-spacing", v] }
-        if let v = clean(loopAdapter) { args += ["--loop-adapter", v] }
+        // --loop-adapter is Qwen4-35B-A3B's alone and splash refuses another
+        // model's start with it, so an adapter chosen on Qwen4 stays in the
+        // config for the next Qwen4 start and leaves every other model's
+        // command line.
+        if let v = clean(loopAdapter), SplashModels.takesLoopAdapter(model) {
+            args += ["--loop-adapter", v]
+        }
         // --thinking-token-budget: the server's budget for a request that
         // sets none. Older and unknown versions keep their own default (no
         // cap); so do 0, a negative and nil.
@@ -806,7 +816,7 @@ struct SplashConfig: Codable, Equatable {
         }
         // --gpu-share (splash 1.8.1+): the server's default is 100, so only
         // a share below it passes; 100 and out-of-range values never do.
-        if SplashVersion.isAtLeast(launchVersion, "1.8.1"),
+        if SplashVersion.isAtLeast(launchVersion, Self.gpuShareGate),
            let share = gpuShare, (50...99).contains(share) {
             args += ["--gpu-share", String(share)]
         }

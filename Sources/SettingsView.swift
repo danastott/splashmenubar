@@ -652,8 +652,8 @@ struct SettingsView: View {
             + "passes runs them twice and Three passes three times. On a 32-core M5 Max with the MLX 4-bit model that measured 230 tok/s plain, 178 with two passes and 137 "
             + "with three, and three passes take about 1.8 times the KV and state of the plain model per token. Custom… takes another Looped Qwen4 adapter — a folder holding "
             + "loop_adapter_mlx.json and loop_adapter_mlx.safetensors, as Looped-Qwen4-35B-A3B ships them, or a Hub repository as OWNER/REPO:FOLDER. With a Hub path, splash "
-            + "downloads the adapter into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Only Qwen4-35B-A3B takes a loop adapter; another family's start "
-            + "is refused."
+            + "downloads the adapter into the Hub cache when the server starts, unless HF_HUB_OFFLINE is set. Only Qwen4-35B-A3B takes a loop adapter; another family starts "
+            + "without it."
         return (Bundle.main.localizedString(forKey: key, value: nil, table: nil))
     }
 
@@ -914,15 +914,15 @@ struct SettingsView: View {
                     Text("Three passes").tag(SettingsModel.LoopAdapterChoice.three)
                     Text("Custom…").tag(SettingsModel.LoopAdapterChoice.custom)
                 }
-                .disabled(!SplashModels.takesNVFP4KV(settings.modelID))
+                .disabled(!SplashModels.takesLoopAdapter(settings.modelID))
                 .help(Self.loopAdapterHelp)
                 if settings.loopAdapterChoice == .custom {
                     TextField("Loop adapter", text: $settings.loopAdapter,
                               prompt: Text("none (e.g. OWNER/REPO:FOLDER)"))
                         .help(Self.loopAdapterCustomHelp)
                 }
-                if !SplashModels.takesNVFP4KV(settings.modelID) {
-                    Text("Loop adapter is Qwen4-35B-A3B's — another model's start is refused")
+                if !SplashModels.takesLoopAdapter(settings.modelID) {
+                    Text("Loop adapter is Qwen4-35B-A3B's — on another model the server starts without it")
                         .font(.system(size: 10))
                         .foregroundColor(.orange)
                 }

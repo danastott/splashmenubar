@@ -1800,13 +1800,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Resolves `launchVersion` off the main thread (the CLI's version is a
     /// `splash --version` subprocess): at launch and after every in-app
-    /// install or update — the moments the launch version can change.
+    /// install or update — the moments the launch version can change. The
+    /// flyout reads the same answer from the store, so the quick settings
+    /// that need a version still show while no server runs, even with the
+    /// update check off.
     private func refreshLaunchVersion() {
         Task { @MainActor [weak self] in
             let version = await Task.detached(priority: .utility) {
                 SplashInstaller.installedVersion()
             }.value
             self?.launchVersion = version
+            self?.store.installedVersion = version
         }
     }
 

@@ -217,11 +217,17 @@ UI refresh, speed graph span, auto-restart, launch options and appearance;
     Energy mode, Loop adapter, Thinking budget and Free memory now.
     Collapse it with its chevron, or hide it in Settings → App → Flyout
     sections; the Server section below keeps the read-only rows (input
-    types, ANE, strict thinking, memory fits, SSD cache, health, weights)
+    types, ANE, strict thinking, memory fits, SSD cache, health, weights).
+    With no server running — stopped, or crashed on a start — it still
+    offers the Model menu, Energy mode, Thinking budget and, for a
+    Qwen4-35B-A3B model, Loop adapter, so the next Start can be set
+    before pressing it: a pick is just saved, with no restart to ask
+    about. Free memory now needs a running server
   - **Energy mode**: the share of the time the engine keeps the GPU at
     work, as the server reports it, and a menu that changes it live —
     High Performance (100%), Balanced (75%) or Power Saver (50%), the
-    share that is none of those reading as its own percentage. The pick
+    share that is none of those reading as its own percentage. With no
+    server it shows the saved share, the next Start's. The pick
     goes to the server straight away (`POST /v1/gpu-share`), no restart,
     and is saved so the next start keeps it; a share the server refuses
     leaves the settings alone (splash 1.8.1+, and only while the server
@@ -235,11 +241,15 @@ UI refresh, speed graph span, auto-restart, launch options and appearance;
   - **Loop adapter**: Off, Two passes, Three passes or Custom… — the
     looped Qwen4-35B-A3B the server runs (Settings → Loop adapter).
     Picking one restarts the server with it, after asking first; shown
-    only for a Qwen4-35B-A3B model, the only family that takes one
+    only for a Qwen4-35B-A3B model, the only family that takes one. On
+    any other model the start leaves a saved adapter off, so the server
+    starts without it instead of refusing the start; the choice is kept
+    and applies again when you switch back to Qwen4-35B-A3B
   - **Thinking budget**: No cap, 1,024, 4,096, 16,384 tokens or
     Custom… — the cap on a request's thinking (Settings → Thinking
     budget). Picking one restarts the server with it, after asking
-    first; shown only on splash 1.7.2+, which knows the flag
+    first; shown only on splash 1.7.2+, which knows the flag (the
+    installed one, while no server runs)
   - **Strict thinking**: the strict-thinking mode the server reports in
     effect — auto (holds only the requests that offer tools, an agent's
     turns) or on (holds every thinking request); shown only while the
@@ -426,7 +436,7 @@ edits the full `splash serve` command line, persisted to
 | Thinking budget | `--thinking-token-budget` | the most thinking tokens a request may spend before splash closes its thinking and the model answers with what is left of the output limit (splash 1.7.2+): No cap (default), 1,024, 4,096 or 16,384 tokens, or Custom… for any positive count. It is the budget a Chat Completions or Responses request that sets no `thinking_token_budget` of its own gets, and the one adaptive thinking (`thinking: {"type": "adaptive"}`) gets; a Messages request with enabled thinking keeps its own `budget_tokens`, and text completions refuse a budget with 400. An older or unknown version omits the flag |
 | Expert file cache | `--expert-file-cache on` | let macOS cache the expert reads of a model that streams experts from the SSD during decode (splash 1.9.1+; off by default, which omits the flag). Repeated reads can be faster, but a miss can take longer; the cached pages count toward system memory outside Max memory and macOS reclaims them under pressure |
 | Draft model | `--draft-model` | the speculative-decoding draft, a Hub repository or local directory, in place of the family's default (splash 1.9.1+); e.g. `meta-models/Muse-Glimmer-1.5-30B-INT4-assistant`, Muse Glimmer's packed INT4 assistant (its default is the BF16 one); blank = the default |
-| Loop adapter | `--loop-adapter` | Off, Two passes, Three passes or Custom… — a looped Qwen4-35B-A3B, whose middle layers 12 to 27 run again for each token: Two passes and Three passes are the published adapters (`sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t2` and `:mlx/default_t3`), and Custom… takes another adapter's folder, local or `OWNER/REPO:FOLDER` (splash 1.7.7+; Hub 1.7.8+). On a 32-core M5 Max with the MLX 4-bit model that measured 230 tok/s plain, 178 with two passes and 137 with three, three passes taking about 1.8 times the KV and state per token. Qwen4-35B-A3B only: another family's start is refused |
+| Loop adapter | `--loop-adapter` | Off, Two passes, Three passes or Custom… — a looped Qwen4-35B-A3B, whose middle layers 12 to 27 run again for each token: Two passes and Three passes are the published adapters (`sliderforthewin/Looped-Qwen4-35B-A3B:mlx/default_t2` and `:mlx/default_t3`), and Custom… takes another adapter's folder, local or `OWNER/REPO:FOLDER` (splash 1.7.7+; Hub 1.7.8+). On a 32-core M5 Max with the MLX 4-bit model that measured 230 tok/s plain, 178 with two passes and 137 with three, three passes taking about 1.8 times the KV and state per token. Qwen4-35B-A3B only: on another family the flag is left off and the server starts without it, and the saved choice applies again when you switch back |
 | LoRA adapter directory | `--lora` | a local PEFT LoRA adapter directory for a Hub or local model, applied at runtime without changing its weights (splash 1.8.1+); not supported on an oQh checkpoint, which splash refuses to start with it; blank = none |
 | Concurrency limit | `--max-concurrent-requests` | `1`–`64` (`4` (default) omits the flag). Above 8 needs splash 1.9.0+: an older or unknown version is capped at 8. The picker offers 32, 48 and 64 only on a Mac with more than 36 GB of memory (each lane costs memory); a saved value it doesn't list stays selectable |
 | Prompt step time | `--decode-gap` | milliseconds, `1`–`30000`, the longest a prompt's prefill step runs while other requests generate, and the longest a generation step beside it may take (splash 1.9.0+; blank = the server's 500 ms default, which omits the flag; an older or unknown version omits it too). Lower keeps other answers' output smoother and slows prompts; higher the reverse |
