@@ -273,6 +273,13 @@ enum SplashModels {
         id.lowercased().contains("qwen4-35b-a3b")
     }
 
+    /// Whether `id` takes a looped adapter (`--loop-adapter`): Qwen4-35B-A3B's
+    /// alone, like its 4-bit KV. splash refuses another model's start with
+    /// one, so the flag stays off every other model's command line.
+    static func takesLoopAdapter(_ id: String) -> Bool {
+        takesNVFP4KV(id)
+    }
+
     /// Whether `id` is a Muse Glimmer 1.5 build, the model whose KV splash
     /// 1.9.1+ can store as 4-bit (`--kv-format q4_gs32_zpf16`), from a GGUF
     /// or a checkpoint; other models refuse the format.

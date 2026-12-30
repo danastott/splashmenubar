@@ -357,18 +357,54 @@ final class MetricsViewTests: XCTestCase {
         XCTAssertFalse(MetricsView.showsLoopAdapter(model: ""))
     }
 
-    /// The Thinking budget row needs a server that knows the flag:
+    /// The Thinking budget row needs a splash that knows the flag:
     /// `SplashConfig.thinkingTokenBudgetGate` or newer. Nil (not yet
     /// resolved) and older versions hide it rather than offer a change
     /// the start would drop.
     func testThinkingBudgetRowIsVersionGated() {
-        XCTAssertTrue(MetricsView.showsThinkingBudget(serverVersion: "1.7.2"))
-        XCTAssertTrue(MetricsView.showsThinkingBudget(serverVersion: "1.8.1"))
-        XCTAssertTrue(MetricsView.showsThinkingBudget(serverVersion: "1.10.0"))
-        XCTAssertFalse(MetricsView.showsThinkingBudget(serverVersion: "1.7.1"))
-        XCTAssertFalse(MetricsView.showsThinkingBudget(serverVersion: "1.6.9"))
-        XCTAssertFalse(MetricsView.showsThinkingBudget(serverVersion: nil))
-        XCTAssertFalse(MetricsView.showsThinkingBudget(serverVersion: "unknown"))
+        XCTAssertTrue(MetricsView.showsThinkingBudget(version: "1.7.2"))
+        XCTAssertTrue(MetricsView.showsThinkingBudget(version: "1.8.1"))
+        XCTAssertTrue(MetricsView.showsThinkingBudget(version: "1.10.0"))
+        XCTAssertFalse(MetricsView.showsThinkingBudget(version: "1.7.1"))
+        XCTAssertFalse(MetricsView.showsThinkingBudget(version: "1.6.9"))
+        XCTAssertFalse(MetricsView.showsThinkingBudget(version: nil))
+        XCTAssertFalse(MetricsView.showsThinkingBudget(version: "unknown"))
+    }
+
+    /// With no server running the Energy mode row stands on the share the
+    /// next Start uses — the saved one, 100 when unset — instead of
+    /// vanishing with the server's report, and only when the installed
+    /// splash takes the flag. A running server's own report still rules,
+    /// and none (an older server) keeps the row hidden.
+    func testEnergyModeRowStandsOnTheSavedShareWithNoServer() {
+        // Stopped: the config's share, or 100 unset.
+        XCTAssertEqual(MetricsView.energyModePercent(serverShare: nil, configShare: 75,
+                                                     running: false, version: "1.9.3"), 75)
+        XCTAssertEqual(MetricsView.energyModePercent(serverShare: nil, configShare: nil,
+                                                     running: false, version: "1.8.1"), 100)
+        // A stale server report never outranks the config once it's down.
+        XCTAssertEqual(MetricsView.energyModePercent(serverShare: 50, configShare: 75,
+                                                     running: false, version: "1.9.3"), 75)
+        // An installed splash that predates --gpu-share, or an unresolved
+        // version, has nothing to set.
+        XCTAssertNil(MetricsView.energyModePercent(serverShare: nil, configShare: 75,
+                                                   running: false, version: "1.8.0"))
+        XCTAssertNil(MetricsView.energyModePercent(serverShare: nil, configShare: 75,
+                                                   running: false, version: nil))
+        // Running: the server's report, whatever the config says.
+        XCTAssertEqual(MetricsView.energyModePercent(serverShare: 50, configShare: 75,
+                                                     running: true, version: "1.9.3"), 50)
+        XCTAssertNil(MetricsView.energyModePercent(serverShare: nil, configShare: 75,
+                                                   running: true, version: "1.9.3"))
+
+        // The stopped row's tooltip is about the next Start, with no
+        // paused time to report; the label is the same one.
+        let up = MetricsView.energyModeRow(percent: 75, pausedMs: 75_000, running: true)!
+        let down = MetricsView.energyModeRow(percent: 75, pausedMs: 75_000, running: false)!
+        XCTAssertEqual(up.value, down.value)
+        XCTAssertNotEqual(up.help, down.help)
+        XCTAssertTrue(down.help.contains("next Start"))
+        XCTAssertFalse(down.help.contains("Paused"))
     }
 
     /// The "Free memory now" button shows only while the server is up and

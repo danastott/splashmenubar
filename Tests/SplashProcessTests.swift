@@ -869,6 +869,7 @@ final class SplashProcessTests: XCTestCase {
         // The whole matrix at once, in argument order: --lora right after
         // --loop-adapter, --gpu-share after --max-concurrent-requests.
         var all = SplashConfig.default
+        all.model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"  // the loop adapter's model
         all.loopAdapter = "owner/repo:mlx/default_t3"
         all.lora = "/tmp/lora"
         all.strictThinkingMode = .auto
@@ -877,7 +878,7 @@ final class SplashProcessTests: XCTestCase {
         all.gpuShare = 75
         XCTAssertEqual(all.serveArguments(launchVersion: "1.8.1"), [
             "splash", "serve",
-            "--model", "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M",
+            "--model", "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M",
             "--port", "8000",
             "--loop-adapter", "owner/repo:mlx/default_t3",
             "--lora", "/tmp/lora",

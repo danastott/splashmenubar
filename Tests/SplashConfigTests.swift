@@ -495,6 +495,7 @@ final class SplashConfigTests: XCTestCase {
         c.weights = "auto"
         c.shutdownTimeout = 10
         c.cacheHistorySpacing = "4K"
+        c.model = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"  // the loop adapter's model
         c.loopAdapter = "owner/repo:mlx/default_t3"
         c.thinkingTokenBudget = 8192
         c.strictThinkingMode = .on
@@ -502,7 +503,7 @@ final class SplashConfigTests: XCTestCase {
         // 1.8.1 values don't — the 1.7.x list below stands alone.
         XCTAssertEqual(c.serveArguments(launchVersion: "1.8.0"), [
             "splash", "serve",
-            "--model", "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M",
+            "--model", "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M",
             "--port", "8000",
             "--cache-history-spacing", "4K",
             "--loop-adapter", "owner/repo:mlx/default_t3",
@@ -547,6 +548,30 @@ final class SplashConfigTests: XCTestCase {
         d.disableANE = true
         XCTAssertTrue(d.serveArguments(launchVersion: nil).contains("--disable-ane"))
         XCTAssertFalse(d.serveArguments(launchVersion: nil).contains("--recalibrate-ane"))
+    }
+
+    /// --loop-adapter is Qwen4-35B-A3B's alone and splash refuses another
+    /// model's start with it ("a loop adapter runs on a Qwen4 target
+    /// alone"), so a saved adapter must not follow a switch to another
+    /// model onto its command line. It stays in the config: back on Qwen4
+    /// the same adapter passes again.
+    func testServeArgumentsLoopAdapterIsQwen4Only() {
+        var c = SplashConfig.default
+        c.loopAdapter = "owner/repo:mlx/default_t3"
+        for model in ["unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF:UD-IQ2_XXS",
+                      "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M"] {
+            c.model = model
+            let args = c.serveArguments(launchVersion: "1.9.3")
+            XCTAssertFalse(args.contains("--loop-adapter"), model)
+            XCTAssertFalse(args.contains("owner/repo:mlx/default_t3"), model)
+        }
+        for model in ["unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M",
+                      "mlx-community/Qwen4-35B-A3B-4bit"] {
+            c.model = model
+            let args = c.serveArguments(launchVersion: "1.9.3")
+            let i = args.firstIndex(of: "--loop-adapter")
+            XCTAssertEqual(i.map { args[$0 + 1] }, "owner/repo:mlx/default_t3", model)
+        }
     }
 
     /// The splash 1.8.0 additions: nvfp4 rides along only on a

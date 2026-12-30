@@ -1243,26 +1243,33 @@ struct MetricsView: View {
     }
 
     /// The quick settings section: the Model menu and the controls that
-    /// change how the server runs, in one group — Energy mode as the server
-    /// reports it (splash 1.8.1+; applied live), the two that restart the
-    /// server, and the memory release.
+    /// change how the server runs, in one group — Energy mode (splash
+    /// 1.8.1+; applied live), the two that restart the server, and the
+    /// memory release. All but the release are settings of the next Start
+    /// too, so they stay while no server runs, read from the saved config
+    /// and gated on the installed splash's version.
     private var quickSettings: some View {
-        VStack(spacing: 4) {
+        let running = store.effectiveRunning
+        let version = store.serverVersion ?? store.installedVersion
+        return VStack(spacing: 4) {
             HStack(spacing: 6) {
                 Text("Model")
                     .font(.system(size: 11))
                 Spacer()
                 modelMenu
             }
-            if let g = Self.energyModeRow(percent: store.gpuSharePercent,
-                                          pausedMs: store.gpuSharePausedMs) {
-                energyModeRow(value: g.value, help: g.help)
+            if let p = Self.energyModePercent(serverShare: store.gpuSharePercent,
+                                              configShare: config.gpuShare,
+                                              running: running, version: version),
+               let g = Self.energyModeRow(percent: p, pausedMs: store.gpuSharePausedMs,
+                                          running: running) {
+                energyModeRow(percent: p, value: g.value, help: g.help)
             }
             if Self.showsLoopAdapter(model: store.modelFromStatus ?? store.readyModel
                                             ?? config.model) {
                 loopAdapterRow
             }
-            if Self.showsThinkingBudget(serverVersion: store.serverVersion) {
+            if Self.showsThinkingBudget(version: version) {
                 thinkingBudgetRow
             }
             if Self.showsReleaseMemory(running: store.effectiveRunning,
@@ -1399,13 +1406,32 @@ struct MetricsView: View {
     /// Energy mode writes 50, 75 or 100; a hand-edited config need not).
     /// The tooltip is the old GPU share row's, adding the paused time
     /// when the server reports it and the row below 100%.
-    static func energyModeRow(percent: Int?, pausedMs: Double?) -> (value: String, help: String)? {
+    static func energyModeRow(percent: Int?, pausedMs: Double?, running: Bool = true)
+        -> (value: String, help: String)? {
         guard let percent else { return nil }
+        // No server, so no report: the tooltip says the share is the next
+        // Start's, not the server's.
+        guard running else {
+            return (energyModeLabel(percent),
+                    String(localized: "The GPU share the next Start uses (splash 1.8.1+); below 100% the GPU draws less power and answers come slower. Change it here or in Settings → Energy mode."))
+        }
         var help = String(localized: "GPU share (splash 1.8.1+): the share of the time the engine keeps the GPU at work, as the server reports it. Below 100% each command — prefill or decode — owes the engine a pause, so the GPU draws less power and the fans may slow down while answers come about that much slower. Change it in Settings → Energy mode.")
         if percent < 100, let pausedMs {
             help += " " + String(localized: "Paused \(pausedText(pausedMs)) since start.")
         }
         return (energyModeLabel(percent), help)
+    }
+
+    /// The share the Energy mode row stands on. A running server's own
+    /// report — nil until it reports one, as an older server never does, and
+    /// the row stays hidden. With no server, the share the next Start uses
+    /// (the config's, 100 when unset) so the row is still there to set it,
+    /// as long as the installed splash takes `--gpu-share` (1.8.1+).
+    static func energyModePercent(serverShare: Int?, configShare: Int?, running: Bool,
+                                  version: String?) -> Int? {
+        if running { return serverShare }
+        guard SplashVersion.isAtLeast(version, SplashConfig.gpuShareGate) else { return nil }
+        return configShare ?? 100
     }
 
     /// One of the Energy mode picker's labels, or "NN%" for a share it
@@ -1500,21 +1526,21 @@ struct MetricsView: View {
 
     /// Whether the flyout offers the Loop adapter row: only a
     /// Qwen4-35B-A3B build takes one (Settings disables its picker for
-    /// any other family, and splash refuses another family's start), read
+    /// any other family, and the start leaves the flag off), read
     /// off the model the server is serving, else the ready one, else the
     /// configured one.
     static func showsLoopAdapter(model: String?) -> Bool {
         guard let model, !model.isEmpty else { return false }
-        return SplashModels.takesNVFP4KV(model)
+        return SplashModels.takesLoopAdapter(model)
     }
 
-    /// Whether the flyout offers the Thinking budget row: the running
-    /// server must know `--thinking-token-budget`
-    /// (`SplashConfig.thinkingTokenBudgetGate`). Nil and older versions
-    /// don't, so the row stays hidden rather than offer a change the
-    /// start would drop.
-    static func showsThinkingBudget(serverVersion: String?) -> Bool {
-        SplashVersion.isAtLeast(serverVersion, SplashConfig.thinkingTokenBudgetGate)
+    /// Whether the flyout offers the Thinking budget row: the splash that
+    /// serves, or with no server the one installed, must know
+    /// `--thinking-token-budget` (`SplashConfig.thinkingTokenBudgetGate`).
+    /// Nil and older versions don't, so the row stays hidden rather than
+    /// offer a change the start would drop.
+    static func showsThinkingBudget(version: String?) -> Bool {
+        SplashVersion.isAtLeast(version, SplashConfig.thinkingTokenBudgetGate)
     }
 
     /// Whether the flyout offers the "Free memory now" button: the server
@@ -1700,14 +1726,14 @@ struct MetricsView: View {
         return "The model splash is serving (Hugging Face repo:variant); context window \(context) tokens (prompt + output for one request). Click to switch model — the server restarts with it — or open the model's folder in Finder; Custom… opens Settings."
     }
 
-    /// The Energy mode row: the server's reported share as a menu of the
-    /// three presets Settings offers. Picking one asks the server to take
-    /// it live (`POST /v1/gpu-share`) — no restart — and the app
+    /// The Energy mode row: the share as a menu of the three presets
+    /// Settings offers — the server's reported one, or with no server the
+    /// saved one the next Start uses. Picking one asks a running server to
+    /// take it live (`POST /v1/gpu-share`) — no restart — and the app
     /// persists it so the next start keeps it. The share that is not a
     /// preset shows as "NN%", with a menu row of its own checked.
-    private func energyModeRow(value: String, help: String) -> some View {
-        let current = store.gpuSharePercent
-        return HStack(spacing: 6) {
+    private func energyModeRow(percent current: Int, value: String, help: String) -> some View {
+        HStack(spacing: 6) {
             Text("Energy mode")
                 .font(.system(size: 11))
             Spacer()
