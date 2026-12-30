@@ -747,3 +747,6 @@
 "The API key couldn't be stored in the Keychain; the app keeps using the key as it was. The other settings still saved." = "API anahtarı Anahtar Zinciri'nde saklanamadı; uygulama anahtarı olduğu gibi kullanmaya devam eder. Diğer ayarlar yine de kaydedildi.";
 "API key %@" = "API anahtarı %@";
 "LAN access needs an API key — the server starts on 127.0.0.1 instead" = "Yerel ağ erişimi bir API anahtarı gerektirir — sunucu bunun yerine 127.0.0.1'de başlar";
+"Open benchmark image…" = "Benchmark görüntüsünü aç…";
+"Opened the benchmark image" = "Benchmark görüntüsü açıldı";
+"Could not open the benchmark image" = "Benchmark görüntüsü açılamadı";

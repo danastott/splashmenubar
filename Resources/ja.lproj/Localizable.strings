@@ -746,3 +746,6 @@
 "The API key couldn't be stored in the Keychain; the app keeps using the key as it was. The other settings still saved." = "APIキーをキーチェーンに保存できませんでした。アプリは従来どおりのキーを使い続けます。他の設定は保存されました。";
 "API key %@" = "APIキー %@";
 "LAN access needs an API key — the server starts on 127.0.0.1 instead" = "ローカルネットワークへのアクセスには APIキーが必要です — サーバは代わりに 127.0.0.1 で起動します";
+"Open benchmark image…" = "ベンチマーク画像を開く…";
+"Opened the benchmark image" = "ベンチマーク画像を開きました";
+"Could not open the benchmark image" = "ベンチマーク画像を開けませんでした";

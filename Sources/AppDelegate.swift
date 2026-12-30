@@ -1205,6 +1205,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func openBenchmarkImage() {
+        Task { @MainActor in
+            // Rendered before opening, so the viewer shows the figures
+            // the user chose to share, not those of whenever the viewer
+            // gets around to reading the file.
+            guard let png = benchmarkPNG() else { return }
+            // A fresh file per open: the viewer may still hold the
+            // previous one, and rewriting a file open in it would prompt.
+            let url = URL(fileURLWithPath: NSTemporaryDirectory())
+                .appendingPathComponent("splash-benchmark-\(Int(Date().timeIntervalSince1970)).png")
+            do {
+                try png.write(to: url, options: .atomic)
+            } catch {
+                AppLog.shared.log(String(
+                    format: String(localized: "Export failed: %@"),
+                    error.localizedDescription), level: .error)
+                return
+            }
+            guard NSWorkspace.shared.open(url) else {
+                AppLog.shared.log(String(localized: "Could not open the benchmark image"),
+                                  level: .error)
+                return
+            }
+            AppLog.shared.log(String(localized: "Opened the benchmark image"))
+        }
+    }
+
     // MARK: - Benchmark run
 
     /// Runs the fixed three-request benchmark — a short decode, a cold
@@ -1438,6 +1465,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .saveBenchmark:
             dismissPanel()
             saveBenchmarkImage()
+        case .openBenchmark:
+            dismissPanel()
+            openBenchmarkImage()
         case .runBenchmark:
             // The panel stays open: the button shows the run's progress,
             // and the card takes the figures when it finishes.

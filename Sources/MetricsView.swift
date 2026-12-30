@@ -15,8 +15,9 @@ enum MenuAction {
     case setEnergyMode(Int)
     /// Ask the server to release the model weights from memory now.
     case releaseMemory
-    /// Share the benchmark image: onto the clipboard, or into a file.
-    case copyBenchmark, saveBenchmark
+    /// Share the benchmark image: onto the clipboard, into a file, or
+    /// open in the default image viewer.
+    case copyBenchmark, saveBenchmark, openBenchmark
     /// Run the fixed benchmark: three requests whose server-side figures
     /// go on the share card, so two cards compare.
     case runBenchmark
@@ -2134,12 +2135,13 @@ struct MetricsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Copy or save the benchmark image. Disabled until there is a model
-    /// and a decode speed to put on it.
+    /// Copy, save or open the benchmark image. Disabled until there is a
+    /// model and a decode speed to put on it.
     private var shareMenu: some View {
         Menu {
             Button("Copy benchmark image") { onAction(.copyBenchmark) }
             Button("Save benchmark image…") { onAction(.saveBenchmark) }
+            Button("Open benchmark image…") { onAction(.openBenchmark) }
         } label: {
             Image(systemName: store.benchmarkCopied ? "checkmark" : "square.and.arrow.up")
                 .frame(width: 16, height: 16)

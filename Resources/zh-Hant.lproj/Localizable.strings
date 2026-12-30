@@ -747,3 +747,6 @@
 "The API key couldn't be stored in the Keychain; the app keeps using the key as it was. The other settings still saved." = "API 金鑰無法儲存到鑰匙圈；App 仍會使用原本的金鑰。其他設定仍照常儲存。";
 "API key %@" = "API 金鑰 %@";
 "LAN access needs an API key — the server starts on 127.0.0.1 instead" = "區域網路存取需要 API 金鑰 — 伺服器改為在 127.0.0.1 上啟動";
+"Open benchmark image…" = "開啟效能測試圖片…";
+"Opened the benchmark image" = "已開啟效能測試圖片";
+"Could not open the benchmark image" = "無法開啟效能測試圖片";

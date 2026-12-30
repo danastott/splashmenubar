@@ -747,3 +747,6 @@
 "The API key couldn't be stored in the Keychain; the app keeps using the key as it was. The other settings still saved." = "Der API-Schlüssel ließ sich nicht im Schlüsselbund speichern; die App behält den Schlüssel, wie er war. Die anderen Einstellungen wurden trotzdem gespeichert.";
 "API key %@" = "API-Schlüssel %@";
 "LAN access needs an API key — the server starts on 127.0.0.1 instead" = "LAN-Zugriff braucht einen API-Schlüssel — der Server startet stattdessen auf 127.0.0.1";
+"Open benchmark image…" = "Benchmark-Bild öffnen …";
+"Opened the benchmark image" = "Das Benchmark-Bild geöffnet";
+"Could not open the benchmark image" = "Das Benchmark-Bild ließ sich nicht öffnen";

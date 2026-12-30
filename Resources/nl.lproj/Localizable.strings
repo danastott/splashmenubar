@@ -747,3 +747,6 @@
 "The API key couldn't be stored in the Keychain; the app keeps using the key as it was. The other settings still saved." = "De API-sleutel kon niet in de sleutelbos worden opgeslagen; de app gebruikt de sleutel zoals hij was. De andere instellingen zijn nog steeds opgeslagen.";
 "API key %@" = "API-sleutel %@";
 "LAN access needs an API key — the server starts on 127.0.0.1 instead" = "LAN-toegang vereist een API-sleutel — de server start in plaats daarvan op 127.0.0.1";
+"Open benchmark image…" = "Benchmarkafbeelding openen…";
+"Opened the benchmark image" = "De benchmarkafbeelding is geopend";
+"Could not open the benchmark image" = "De benchmarkafbeelding kon niet worden geopend";

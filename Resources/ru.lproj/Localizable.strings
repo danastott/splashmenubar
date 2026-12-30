@@ -746,3 +746,6 @@
 "The API key couldn't be stored in the Keychain; the app keeps using the key as it was. The other settings still saved." = "API-ключ не удалось сохранить в связку ключей; приложение продолжает использовать ключ как был. Остальные настройки всё равно сохранены.";
 "API key %@" = "API-ключ %@";
 "LAN access needs an API key — the server starts on 127.0.0.1 instead" = "Доступ из локальной сети требует API-ключ — сервер запустится на 127.0.0.1 вместо этого";
+"Open benchmark image…" = "Открыть изображение бенчмарка…";
+"Opened the benchmark image" = "Изображение бенчмарка открыто";
+"Could not open the benchmark image" = "Не удалось открыть изображение бенчмарка";

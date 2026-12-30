@@ -746,3 +746,6 @@
 "The API key couldn't be stored in the Keychain; the app keeps using the key as it was. The other settings still saved." = "API 키를 키체인에 저장할 수 없습니다. 앱은 기존 키를 계속 사용합니다. 다른 설정은 그대로 저장되었습니다.";
 "API key %@" = "API 키 %@";
 "LAN access needs an API key — the server starts on 127.0.0.1 instead" = "로컬 네트워크 접근에는 API 키가 필요합니다 — 서버 대신 127.0.0.1에서 시작합니다";
+"Open benchmark image…" = "벤치마크 이미지 열기…";
+"Opened the benchmark image" = "벤치마크 이미지를 열었습니다";
+"Could not open the benchmark image" = "벤치마크 이미지를 열 수 없습니다";

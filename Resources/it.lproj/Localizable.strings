@@ -747,3 +747,6 @@
 "The API key couldn't be stored in the Keychain; the app keeps using the key as it was. The other settings still saved." = "La chiave API non è potuta essere conservata nel Portachiavi; l'app continua a usare la chiave com'era. Le altre impostazioni sono state comunque salvate.";
 "API key %@" = "Chiave API %@";
 "LAN access needs an API key — the server starts on 127.0.0.1 instead" = "L'accesso alla rete locale richiede una chiave API — il server parte su 127.0.0.1 invece";
+"Open benchmark image…" = "Apri immagine del benchmark…";
+"Opened the benchmark image" = "Immagine del benchmark aperta";
+"Could not open the benchmark image" = "Impossibile aprire l’immagine del benchmark";
