@@ -81,7 +81,8 @@ final class BenchmarkCardTests: XCTestCase {
         BenchmarkResult(decodeTps: 123.4, prefillTps: 567.8,
                         coldTTFTSeconds: 1.5, cachedTTFTSeconds: 0.25,
                         date: Date(timeIntervalSince1970: 0),
-                        model: model, splashVersion: "1.9.3")
+                        model: model, splashVersion: "1.9.3",
+                        cycles: 3, durationSeconds: 30)
     }
 
     func testBenchmarkFiguresWinOverTheTraffic() throws {

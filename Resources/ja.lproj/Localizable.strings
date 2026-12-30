@@ -749,3 +749,10 @@
 "Open benchmark image…" = "ベンチマーク画像を開く…";
 "Opened the benchmark image" = "ベンチマーク画像を開きました";
 "Could not open the benchmark image" = "ベンチマーク画像を開けませんでした";
+"1 s" = "1秒";
+"5 s" = "5秒";
+"30 s" = "30秒";
+"1 m" = "1分";
+"5 m" = "5分";
+"10 m" = "10分";
+"Benchmark for %@" = "ベンチマーク：%@";

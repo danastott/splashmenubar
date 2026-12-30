@@ -854,6 +854,17 @@ final class MetricsStoreTests: XCTestCase {
         XCTAssertNil(MetricsStore.concurrencyHold(from: budgetPlan(8, [(4096, nil)])))
     }
 
+    /// The benchmark's TTFT figures are tens of milliseconds when the
+    /// prefix cache hits: Fmt.ms keeps them readable where one-decimal
+    /// seconds would round to "0.0s", and switches to seconds above a
+    /// second.
+    func testLatencyFormattingSwitchesToMilliseconds() {
+        XCTAssertEqual(Fmt.ms(20.5), "20.5 ms")
+        XCTAssertEqual(Fmt.ms(850), "850 ms")
+        XCTAssertEqual(Fmt.ms(1200), "1.2 s")
+        XCTAssertEqual(Fmt.ms(nil), "—")
+    }
+
     /// The token counts at typical context sizes render as round binary
     /// K/M; odd counts fall back to the decimal rendering.
     func testTypicalContextTokenFormatting() {

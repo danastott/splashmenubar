@@ -750,3 +750,10 @@
 "Open benchmark image…" = "Benchmark görüntüsünü aç…";
 "Opened the benchmark image" = "Benchmark görüntüsü açıldı";
 "Could not open the benchmark image" = "Benchmark görüntüsü açılamadı";
+"1 s" = "1 sn";
+"5 s" = "5 sn";
+"30 s" = "30 sn";
+"1 m" = "1 dk";
+"5 m" = "5 dk";
+"10 m" = "10 dk";
+"Benchmark for %@" = "%@ için benchmark";

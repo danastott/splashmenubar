@@ -22,6 +22,8 @@ final class BenchmarkRunnerTests: XCTestCase {
         XCTAssertEqual(f.promptMS, 1250.5)
         XCTAssertEqual(f.promptPerSecond, 639.7)
         XCTAssertEqual(f.predictedPerSecond, 99.9)
+        XCTAssertEqual(f.predictedMS, 640.0)
+        XCTAssertEqual(f.promptTokens, 800)
         XCTAssertEqual(f.completionTokens, 64)
     }
 
@@ -43,6 +45,43 @@ final class BenchmarkRunnerTests: XCTestCase {
         XCTAssertEqual(BenchmarkRunner.errorMessage(in: d), "missing key")
         XCTAssertNil(BenchmarkRunner.errorMessage(in: Data(#"{"error": {"code": 1}}"#.utf8)))
         XCTAssertNil(BenchmarkRunner.errorMessage(in: Data("not json".utf8)))
+    }
+
+    /// The aggregate is totals over totals for the rates — a sustained
+    /// rate, not an average of per-cycle averages — and means for the
+    /// times to first token.
+    func testAggregateCombinesCyclesAsTotalsAndMeans() throws {
+        let cycles = [
+            BenchmarkRunner.CycleFigures(decodeTokens: 100, decodeMS: 1000,
+                                         coldPromptTokens: 800, coldPromptMS: 400,
+                                         cachedPromptMS: 20),
+            BenchmarkRunner.CycleFigures(decodeTokens: 60, decodeMS: 1000,
+                                         coldPromptTokens: 800, coldPromptMS: 800,
+                                         cachedPromptMS: 40),
+        ]
+        let r = BenchmarkRunner.aggregate(cycles, durationSeconds: 30,
+                                          model: "m", splashVersion: nil)
+        XCTAssertEqual(r.cycles, 2)
+        XCTAssertEqual(r.durationSeconds, 30)
+        XCTAssertEqual(r.decodeTps, 80, accuracy: 0.0001, "160 tokens over 2 s")
+        XCTAssertEqual(r.prefillTps, 1600 / 1.2, accuracy: 0.0001,
+                       "1600 prompt tokens over 1.2 s")
+        XCTAssertEqual(r.coldTTFTSeconds, 0.6, accuracy: 0.0001, "mean(400, 800)")
+        XCTAssertEqual(r.cachedTTFTSeconds, 0.03, accuracy: 0.0001, "mean(20, 40)")
+    }
+
+    /// The run repeats the cycle until the duration elapses: at least
+    /// one cycle, and a duration no shorter than asked (the last cycle
+    /// runs to completion).
+    func testRunRepeatsTheCycleUntilTheDurationElapses() async throws {
+        try await withMockServer(mode: "ok") { port, _ in
+            let result = try await BenchmarkRunner.run(port: port, apiKey: nil,
+                                                       model: "test-model",
+                                                       splashVersion: nil,
+                                                       duration: 0.25, timeout: 10)
+            XCTAssertGreaterThanOrEqual(result.cycles, 1)
+            XCTAssertGreaterThanOrEqual(result.durationSeconds, 0.25)
+        }
     }
 
     /// The three runs are fixed: the same prompts and lengths every
@@ -178,14 +217,22 @@ final class BenchmarkRunnerTests: XCTestCase {
     /// the server's own figures come back.
     func testRunMakesThreeRequestsAndReturnsServerFigures() async throws {
         try await withMockServer(mode: "ok") { port, bodies in
+            // Duration 0: the loop runs its one guaranteed cycle, so the
+            // request log below is exactly the cycle's three requests.
             let result = try await BenchmarkRunner.run(port: port, apiKey: nil,
                                                        model: "test-model",
                                                        splashVersion: "1.9.3",
-                                                       timeout: 10)
+                                                       duration: 0, timeout: 10)
             XCTAssertEqual(result.model, "test-model")
+            XCTAssertEqual(result.cycles, 1)
             XCTAssertEqual(result.splashVersion, "1.9.3")
             XCTAssertEqual(result.decodeTps, 100)
-            XCTAssertEqual(result.prefillTps, 40)
+            // The aggregate computes rates as totals over totals, so
+            // the fixture's own numbers decide: 800 prompt tokens over
+            // the mock's 250 ms prefill (its prompt_per_second field is
+            // deliberately inconsistent — the pure aggregate test pins
+            // the arithmetic).
+            XCTAssertEqual(result.prefillTps, 3200, accuracy: 0.0001)
             XCTAssertEqual(result.coldTTFTSeconds, 0.25, accuracy: 0.0001)
             XCTAssertEqual(result.cachedTTFTSeconds, 0.25, accuracy: 0.0001)
 

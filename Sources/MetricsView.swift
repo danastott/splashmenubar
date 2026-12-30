@@ -18,9 +18,10 @@ enum MenuAction {
     /// Share the benchmark image: onto the clipboard, into a file, or
     /// open in the default image viewer.
     case copyBenchmark, saveBenchmark, openBenchmark
-    /// Run the fixed benchmark: three requests whose server-side figures
+    /// Run the benchmark for the chosen duration (seconds): the three
+    /// fixed requests repeat until it elapses, and the aggregate figures
     /// go on the share card, so two cards compare.
-    case runBenchmark
+    case runBenchmark(Int)
     /// Pick the Loop adapter from the flyout's Loop adapter menu; the
     /// server restarts with it. `nil`'s choice (Off) clears the flag.
     case setLoopAdapter(SettingsModel.LoopAdapterChoice)
@@ -104,6 +105,9 @@ struct MetricsView: View {
             }
             if let err = store.benchmarkError {
                 benchmarkErrorCard(err)
+            }
+            if let notice = store.benchmarkNotice {
+                benchmarkNoticeCard(notice)
             }
             if store.effectiveRunning, let warn = engineWarning {
                 warningCard(warn)
@@ -2070,26 +2074,55 @@ struct MetricsView: View {
         .controlSize(.small)
     }
 
-    /// The flyout's benchmark button: runs the fixed three-request
-    /// benchmark whose figures go on the share card. Disabled beside a
-    /// request in flight — the run needs the server to itself — and
-    /// while it runs (the icon turns into a spinner).
+    /// The flyout's benchmark menu: pick how long the run lasts and the
+    /// fixed cycle repeats for it, its aggregate figures going on the
+    /// share card. Disabled beside a request in flight — the run needs
+    /// the server to itself — and while it runs (the icon turns into a
+    /// spinner, then a check mark for as long as the result row is up —
+    /// the Share button's check mark pattern).
     private var benchmarkButton: some View {
-        Button(action: { onAction(.runBenchmark) }) {
+        Menu {
+            ForEach(BenchmarkRunner.durations, id: \.self) { seconds in
+                Button(String(format: String(localized: "Benchmark for %@"),
+                              durationLabel(seconds))) {
+                    onAction(.runBenchmark(seconds))
+                }
+            }
+        } label: {
             if store.benchmarkRunning {
                 ProgressView()
                     .controlSize(.small)
+                    .frame(width: 16, height: 16)
+            } else if store.benchmarkNotice != nil {
+                Image(systemName: "checkmark")
                     .frame(width: 16, height: 16)
             } else {
                 Image(systemName: "speedometer")
                     .frame(width: 16, height: 16)
             }
         }
-        .accessibilityLabel("Run benchmark")
+        .menuStyle(.button)
         .buttonStyle(.bordered)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("Run benchmark")
         .disabled(!store.effectiveRunning || store.hasActiveRequests
                     || store.benchmarkRunning)
         .help(benchmarkHelp)
+    }
+
+    /// The menu item for one offered duration.
+    private func durationLabel(_ seconds: Int) -> String {
+        switch seconds {
+        case 1: return String(localized: "1 s")
+        case 5: return String(localized: "5 s")
+        case 10: return String(localized: "10 s")
+        case 30: return String(localized: "30 s")
+        case 60: return String(localized: "1 m")
+        case 300: return String(localized: "5 m")
+        case 600: return String(localized: "10 m")
+        default: return "\(seconds) s"
+        }
     }
 
     private var benchmarkHelp: LocalizedStringKey {
@@ -2117,6 +2150,20 @@ struct MetricsView: View {
             Spacer(minLength: 0)
         }
         .foregroundColor(.orange)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// What the last benchmark run measured, for the few seconds the
+    /// flyout shows it: the run's only in-flyout feedback.
+    private func benchmarkNoticeCard(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "checkmark.circle")
+                .font(.system(size: 11))
+            Text(verbatim: text)
+                .font(.system(size: 11))
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
+        }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

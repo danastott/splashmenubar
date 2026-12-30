@@ -297,6 +297,10 @@ final class MetricsStore: ObservableObject {
     /// Why the last benchmark run failed: shown inline in the flyout
     /// for a few seconds (AppDelegate sets and clears it).
     @Published var benchmarkError: String?
+    /// What the last benchmark run measured: shown inline in the flyout
+    /// for a few seconds after the run finishes — the run's only
+    /// in-flyout feedback; the figures also stay on the share card.
+    @Published var benchmarkNotice: String?
     @Published var weightsRestores = 0
     @Published var weightsRestoreFailures = 0
     /// Idle seconds after which the server releases its weights and the
@@ -996,6 +1000,7 @@ final class MetricsStore: ObservableObject {
         versionCheckedPID = nil
         hasActiveRequests = false
         benchmarkError = nil
+        benchmarkNotice = nil
         // The server the key card described is gone (a restart brings a
         // new one, or none): the card stands down.
         apiKeyMismatch = false

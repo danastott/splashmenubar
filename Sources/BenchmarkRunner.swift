@@ -6,8 +6,9 @@
 // block every chat reply carries): two runs of the same fixed prompt on
 // the same server compare directly, and loopback noise stays out of
 // them. The requests are plain non-streaming JSON posts — no SSE
-// parsing, and the whole run is three requests the server sees in a
-// row, which is why it refuses to run beside a request in flight.
+// parsing — and the run repeats the fixed three-request cycle for the
+// chosen duration (at least once), which is why it refuses to run
+// beside a request in flight.
 
 import Foundation
 
@@ -33,6 +34,12 @@ struct BenchmarkResult: Equatable {
     /// put one model's numbers under another's name.
     var model: String
     var splashVersion: String?
+    /// How many cycles the run completed: one cycle is the three fixed
+    /// requests; a short run is a single cycle.
+    var cycles: Int
+    /// Seconds the run actually took — at least the requested duration,
+    /// because the last cycle runs to completion.
+    var durationSeconds: Double
 }
 
 /// Why a benchmark run could not finish. The user-facing text is
@@ -74,6 +81,9 @@ enum BenchmarkRunner {
     /// request may still pay for loading the weights from disk.
     static let requestTimeout: TimeInterval = 240
 
+    /// The run durations the menu offers, in seconds.
+    static let durations: [Int] = [1, 5, 10, 30, 60, 300, 600]
+
     /// A session that goes straight to 127.0.0.1 (the benchmark only
     /// ever runs against the local server), bypassing the system proxy
     /// exactly like the poll's.
@@ -84,26 +94,77 @@ enum BenchmarkRunner {
         return URLSession(configuration: config)
     }()
 
-    /// Runs the three requests in order — a short decode, a cold
-    /// prefill (a fresh `cache_salt`, so the prefix cache cannot serve
-    /// it), and the same prompt again with the prefix now cached — and
-    /// returns their server-side figures. Throws before any figure is
-    /// complete; a cancelled task stops between requests.
+    /// Runs the fixed cycle — a short decode, a cold prefill (a fresh
+    /// `cache_salt`, so the prefix cache cannot serve it), and the same
+    /// prompt again with the prefix now cached — over and over until
+    /// `duration` seconds have passed (at least once), and returns the
+    /// run's aggregate server-side figures. Throws on the first bad
+    /// cycle; a cancelled task stops between cycles.
     static func run(port: Int, apiKey: String?, model: String,
-                    splashVersion: String?,
+                    splashVersion: String?, duration: TimeInterval = 1,
                     timeout: TimeInterval = requestTimeout) async throws -> BenchmarkResult {
+        let start = Date()
+        var cycles: [CycleFigures] = []
+        repeat {
+            try Task.checkCancellation()
+            cycles.append(try await cycle(port: port, apiKey: apiKey,
+                                          timeout: timeout))
+        } while Date().timeIntervalSince(start) < duration
+        return aggregate(cycles, durationSeconds: Date().timeIntervalSince(start),
+                         model: model, splashVersion: splashVersion)
+    }
+
+    /// One cycle's raw figures, before `aggregate` combines them.
+    struct CycleFigures {
+        /// The decode run's completion tokens and generation time.
+        var decodeTokens: Int
+        var decodeMS: Double
+        /// The cold prefill's prompt tokens and time to first token.
+        var coldPromptTokens: Int
+        var coldPromptMS: Double
+        /// The cached repeat's time to first token.
+        var cachedPromptMS: Double
+    }
+
+    /// The run's figures from its cycles: each rate is its tokens over
+    /// its total time — a sustained rate, not an average of averages —
+    /// and each time to first token is the mean over the cycles.
+    static func aggregate(_ cycles: [CycleFigures], durationSeconds: Double,
+                          model: String, splashVersion: String?) -> BenchmarkResult {
+        let decodeTokens = cycles.reduce(0) { $0 + $1.decodeTokens }
+        let decodeSeconds = cycles.reduce(0.0) { $0 + $1.decodeMS / 1000 }
+        let promptTokens = cycles.reduce(0) { $0 + $1.coldPromptTokens }
+        let promptSeconds = cycles.reduce(0.0) { $0 + $1.coldPromptMS / 1000 }
+        let meanColdMS = cycles.map { $0.coldPromptMS }.reduce(0, +) / Double(cycles.count)
+        let meanCachedMS = cycles.map { $0.cachedPromptMS }.reduce(0, +) / Double(cycles.count)
+        return BenchmarkResult(
+            decodeTps: decodeSeconds > 0 ? Double(decodeTokens) / decodeSeconds : 0,
+            prefillTps: promptSeconds > 0 ? Double(promptTokens) / promptSeconds : 0,
+            coldTTFTSeconds: meanColdMS / 1000,
+            cachedTTFTSeconds: meanCachedMS / 1000,
+            date: Date(),
+            model: model,
+            splashVersion: splashVersion,
+            cycles: cycles.count,
+            durationSeconds: durationSeconds)
+    }
+
+    /// One cycle: the three fixed requests in order, each with its
+    /// guard, returning the raw figures for `aggregate`.
+    private static func cycle(port: Int, apiKey: String?,
+                              timeout: TimeInterval) async throws -> CycleFigures {
         // 1. The decode run.
         let decode = try await chat(port: port, apiKey: apiKey, timeout: timeout, body: [
             "messages": [["role": "user", "content": decodePrompt]],
             "max_tokens": decodeMaxTokens,
             "ignore_eos": true,
         ])
-        guard let decodeTps = decode.predictedPerSecond, decodeTps.isFinite, decodeTps > 0,
-              (decode.completionTokens ?? 0) >= 2 else {
+        guard let decodeMS = decode.predictedMS, decodeMS.isFinite, decodeMS > 0,
+              let decodeTokens = decode.completionTokens, decodeTokens >= 2 else {
             throw BenchmarkFailure.serverTooOld
         }
 
-        // 2. The cold prefill: a salt no earlier run used, so the
+        // 2. The cold prefill: a salt no earlier cycle used, so the
         //    prefix cache misses and the whole prompt is prefilled.
         try Task.checkCancellation()
         let salt = UUID().uuidString
@@ -112,8 +173,8 @@ enum BenchmarkRunner {
             "max_tokens": prefillMaxTokens,
             "cache_salt": salt,
         ])
-        guard let coldTTFTms = cold.promptMS, coldTTFTms.isFinite, coldTTFTms > 0,
-              let prefillTps = cold.promptPerSecond, prefillTps.isFinite, prefillTps > 0
+        guard let coldPromptMS = cold.promptMS, coldPromptMS.isFinite, coldPromptMS > 0,
+              let coldPromptTokens = cold.promptTokens, coldPromptTokens > 0
         else {
             throw BenchmarkFailure.serverTooOld
         }
@@ -127,19 +188,16 @@ enum BenchmarkRunner {
             "max_tokens": prefillMaxTokens,
             "cache_salt": salt,
         ])
-        guard let cachedTTFTms = cached.promptMS, cachedTTFTms.isFinite, cachedTTFTms > 0
+        guard let cachedPromptMS = cached.promptMS, cachedPromptMS.isFinite, cachedPromptMS > 0
         else {
             throw BenchmarkFailure.serverTooOld
         }
 
-        return BenchmarkResult(
-            decodeTps: decodeTps,
-            prefillTps: prefillTps,
-            coldTTFTSeconds: coldTTFTms / 1000,
-            cachedTTFTSeconds: cachedTTFTms / 1000,
-            date: Date(),
-            model: model,
-            splashVersion: splashVersion)
+        return CycleFigures(decodeTokens: decodeTokens,
+                            decodeMS: decodeMS,
+                            coldPromptTokens: coldPromptTokens,
+                            coldPromptMS: coldPromptMS,
+                            cachedPromptMS: cachedPromptMS)
     }
 
     /// The figures one benchmark request's reply carries.
@@ -151,6 +209,10 @@ enum BenchmarkRunner {
         var promptPerSecond: Double?
         /// `timings.predicted_per_second` — the decode rate.
         var predictedPerSecond: Double?
+        /// `timings.predicted_ms` — the generation's total time.
+        var predictedMS: Double?
+        /// `timings.prompt_n` — the prompt's token count.
+        var promptTokens: Int?
         /// `usage.completion_tokens`.
         var completionTokens: Int?
 
@@ -165,6 +227,8 @@ enum BenchmarkRunner {
                 promptMS: timings?["prompt_ms"] as? Double,
                 promptPerSecond: timings?["prompt_per_second"] as? Double,
                 predictedPerSecond: timings?["predicted_per_second"] as? Double,
+                predictedMS: timings?["predicted_ms"] as? Double,
+                promptTokens: timings?["prompt_n"] as? Int,
                 completionTokens: usage?["completion_tokens"] as? Int)
         }
     }

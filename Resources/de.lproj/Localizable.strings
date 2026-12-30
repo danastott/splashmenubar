@@ -750,3 +750,10 @@
 "Open benchmark image…" = "Benchmark-Bild öffnen …";
 "Opened the benchmark image" = "Das Benchmark-Bild geöffnet";
 "Could not open the benchmark image" = "Das Benchmark-Bild ließ sich nicht öffnen";
+"1 s" = "1 s";
+"5 s" = "5 s";
+"30 s" = "30 s";
+"1 m" = "1 min";
+"5 m" = "5 min";
+"10 m" = "10 min";
+"Benchmark for %@" = "Benchmark für %@";
